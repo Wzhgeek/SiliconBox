@@ -1,0 +1,172 @@
+import uuid
+from datetime import datetime
+
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.models.simulation import SimulationRun
+from app.models.simulation import WorldState
+from app.models.timeline import TimelineEvent
+
+
+def create_simulation_run(
+    db: Session,
+    *,
+    project_id: uuid.UUID,
+    run_name: str,
+    scenario_type: str,
+    max_rounds: int,
+    config_json: dict,
+    summary_json: dict,
+    status: str = "success",
+    current_round: int = 0,
+    stop_reason: str | None = None,
+    parent_run_id: uuid.UUID | None = None,
+    based_on_branch_id: uuid.UUID | None = None,
+    commit: bool = True,
+) -> SimulationRun:
+    run = SimulationRun(
+        id=uuid.uuid4(),
+        project_id=project_id,
+        parent_run_id=parent_run_id,
+        based_on_branch_id=based_on_branch_id,
+        run_name=run_name,
+        scenario_type=scenario_type,
+        status=status,
+        max_rounds=max_rounds,
+        current_round=current_round,
+        stop_reason=stop_reason,
+        config_json=config_json,
+        summary_json=summary_json,
+        started_at=datetime.utcnow(),
+        finished_at=datetime.utcnow(),
+    )
+    db.add(run)
+    if commit:
+        db.commit()
+        db.refresh(run)
+    else:
+        db.flush()
+    return run
+
+
+def create_world_states(db: Session, states: list[WorldState], commit: bool = True) -> list[WorldState]:
+    db.add_all(states)
+    if commit:
+        db.commit()
+        for item in states:
+            db.refresh(item)
+    else:
+        db.flush()
+    return states
+
+
+def create_simulation_timeline_events(db: Session, events: list[TimelineEvent], commit: bool = True) -> list[TimelineEvent]:
+    db.add_all(events)
+    if commit:
+        db.commit()
+        for item in events:
+            db.refresh(item)
+    else:
+        db.flush()
+    return events
+
+
+def get_simulation_run(db: Session, run_id: uuid.UUID) -> SimulationRun | None:
+    return db.get(SimulationRun, run_id)
+
+
+def find_rerun_by_branch_id(db: Session, branch_id: uuid.UUID) -> SimulationRun | None:
+    stmt = text(
+        """
+        SELECT
+          id, project_id, parent_run_id, based_on_branch_id, run_name, scenario_type, status,
+          max_rounds, current_round, stop_reason, config_json, summary_json, created_at, started_at, finished_at
+        FROM simulation_runs
+        WHERE based_on_branch_id = :branch_id
+        ORDER BY created_at DESC
+        LIMIT 1
+        """
+    )
+    row = db.execute(stmt, {"branch_id": str(branch_id)}).mappings().first()
+    if not row:
+        return None
+    return SimulationRun(
+        id=row["id"],
+        project_id=row["project_id"],
+        parent_run_id=row["parent_run_id"],
+        based_on_branch_id=row["based_on_branch_id"],
+        run_name=row["run_name"],
+        scenario_type=row["scenario_type"],
+        status=row["status"],
+        max_rounds=row["max_rounds"],
+        current_round=row["current_round"],
+        stop_reason=row["stop_reason"],
+        config_json=row["config_json"],
+        summary_json=row["summary_json"],
+        created_at=row["created_at"],
+        started_at=row["started_at"],
+        finished_at=row["finished_at"],
+    )
+
+
+def list_world_states(db: Session, run_id: uuid.UUID) -> list[WorldState]:
+    stmt = text(
+        """
+        SELECT id, project_id, run_id, branch_id, round_no, snapshot_json, state_hash, is_checkpoint, created_at
+        FROM world_states
+        WHERE run_id = :run_id
+        ORDER BY round_no ASC
+        """
+    )
+    rows = db.execute(stmt, {"run_id": str(run_id)}).mappings().all()
+    return [
+        WorldState(
+            id=row["id"],
+            project_id=row["project_id"],
+            run_id=row["run_id"],
+            branch_id=row["branch_id"],
+            round_no=row["round_no"],
+            snapshot_json=row["snapshot_json"],
+            state_hash=row["state_hash"],
+            is_checkpoint=row["is_checkpoint"],
+            created_at=row["created_at"],
+        )
+        for row in rows
+    ]
+
+
+def list_run_timeline_events(db: Session, run_id: uuid.UUID) -> list[TimelineEvent]:
+    stmt = text(
+        """
+        SELECT
+          id, project_id, run_id, branch_id, event_code, event_type, title, description,
+          happened_at_label, happened_at_ts, round_no, importance_score, cause_event_ids,
+          related_entity_ids, payload_json, created_at
+        FROM timeline_events
+        WHERE run_id = :run_id
+        ORDER BY round_no ASC, created_at ASC
+        """
+    )
+    rows = db.execute(stmt, {"run_id": str(run_id)}).mappings().all()
+    return [
+        TimelineEvent(
+            id=row["id"],
+            project_id=row["project_id"],
+            run_id=row["run_id"],
+            branch_id=row["branch_id"],
+            event_code=row["event_code"],
+            event_type=row["event_type"],
+            title=row["title"],
+            description=row["description"],
+            happened_at_label=row["happened_at_label"],
+            happened_at_ts=row["happened_at_ts"],
+            round_no=row["round_no"],
+            importance_score=float(row["importance_score"]) if row["importance_score"] is not None else None,
+            cause_event_ids=row["cause_event_ids"],
+            related_entity_ids=row["related_entity_ids"],
+            payload_json=row["payload_json"],
+            created_at=row["created_at"],
+        )
+        for row in rows
+    ]
