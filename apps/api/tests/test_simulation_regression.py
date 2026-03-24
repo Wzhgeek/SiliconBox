@@ -37,6 +37,20 @@ class SimulationRegressionTest(unittest.TestCase):
             _agent("investigator", ["collect", "verify"]),
             _agent("suspect", ["hide", "deny"]),
         ]
+        entities = [
+            SimpleNamespace(id=agents[0].entity_id, name="调查者", entity_type="person", entity_code="person_001", summary="调查者", attrs_json={}),
+            SimpleNamespace(id=agents[1].entity_id, name="嫌疑人", entity_type="person", entity_code="person_002", summary="嫌疑人", attrs_json={}),
+        ]
+        relationships = [
+            SimpleNamespace(
+                id=uuid.uuid4(),
+                from_entity_id=agents[0].entity_id,
+                to_entity_id=agents[1].entity_id,
+                relation_type="suspects",
+                weight=0.4,
+                attrs_json={},
+            )
+        ]
         orchestrator = SimulationOrchestrator()
         config = SimulationRunConfig(
             scenario_type="case_reasoning",
@@ -96,6 +110,8 @@ class SimulationRegressionTest(unittest.TestCase):
                 run_id=uuid.uuid4(),
                 config=config,
                 agents=agents,
+                entities=entities,
+                relationships=relationships,
             )
 
         self.assertEqual(len(states), 1)
@@ -115,6 +131,8 @@ class SimulationRegressionTest(unittest.TestCase):
         self.assertEqual(first_payload["llm_raw_reflection"]["provider"], "deepseek")
         self.assertIn("决策总结：优先收集证据。", events[0].description)
         self.assertIn("决策理由：证据不足，先补充客观线索。", events[0].description)
+        self.assertIn("graph_snapshot", states[0].snapshot_json)
+        self.assertGreaterEqual(len(states[0].snapshot_json["graph_snapshot"]["nodes"]), 2)
 
     def test_rule_engine_applies_information_and_role_constraints(self) -> None:
         witness = _agent("witness", ["speak", "withhold"])
@@ -213,6 +231,7 @@ class SimulationRegressionTest(unittest.TestCase):
         self.assertGreater(next_state.metrics["witness_cooperation"], 0.15)
         self.assertGreater(next_state.metrics["tension_level"], 0.1)
         self.assertEqual(len(next_state.relationship_deltas), 2)
+        self.assertIn("graph_snapshot", next_state.to_dict())
         investigator_state = next(item for item in next_state.agent_states if item["agent_id"] == str(investigator.id))
         self.assertEqual(investigator_state["selected_action"], "collect")
         self.assertIn("collect", investigator_state["last_actions"])
@@ -249,6 +268,52 @@ class SimulationRegressionTest(unittest.TestCase):
         self.assertEqual(context.memory_trace["pressure_level"], 0.42)
         self.assertEqual(context.memory_trace["knowledge_score"], 0.35)
         self.assertEqual(context.memory_trace["recent_event_titles"], ["调查者核验线索", "证人补充证词"])
+
+    def test_context_builder_reads_evolved_graph_snapshot(self) -> None:
+        investigator = _agent("investigator", ["collect", "verify"])
+        witness = _agent("witness", ["speak", "withhold"])
+        world_state = WorldStateSnapshot(
+            round_no=2,
+            agent_states=[
+                {
+                    "agent_id": str(investigator.id),
+                    "entity_id": str(investigator.entity_id),
+                    "selected_action": "collect",
+                    "last_actions": ["collect"],
+                    "pressure_level": 0.22,
+                    "knowledge_score": 0.25,
+                }
+            ],
+            graph_snapshot={
+                "nodes": [
+                    {"id": str(investigator.entity_id), "label": "调查者", "type": "person", "attrs": {}},
+                    {"id": str(witness.entity_id), "label": "证人", "type": "person", "attrs": {}},
+                ],
+                "edges": [
+                    {
+                        "id": "dynamic:1",
+                        "source": str(investigator.entity_id),
+                        "target": str(witness.entity_id),
+                        "type": "pressure_up",
+                        "weight": 0.2,
+                        "attrs": {"source_type": "simulation_delta"},
+                    }
+                ],
+            },
+            metrics={"investigation_progress": 2, "tension_level": 0.35},
+        )
+
+        context = build_agent_context(
+            agent=investigator,
+            world_state=world_state,
+            recent_events=[],
+            intervention_context=None,
+        )
+
+        self.assertEqual(len(context.observation.known_entities), 2)
+        self.assertEqual(len(context.observation.known_relations), 1)
+        self.assertEqual(len(context.observation.graph_neighbors), 1)
+        self.assertEqual(context.memory_trace["graph_neighbor_count"], 1)
 
 
 if __name__ == "__main__":

@@ -16,4 +16,8 @@ def update_beliefs(state: dict) -> dict:
         beliefs.append("pressure_is_increasing")
     if float(memory_trace.get("knowledge_score", 0.1)) > 0.2:
         beliefs.append("knowledge_scope_has_expanded")
+    if len(agent_context["observation"].get("known_relations", [])) > 2:
+        beliefs.append("relationship_context_is_getting_richer")
+    if any(edge.get("type") in {"pressure_up", "conflict"} for edge in agent_context["observation"].get("known_relations", [])):
+        beliefs.append("graph_indicates_rising_conflict")
     return {"belief_updates": {"beliefs": beliefs}}

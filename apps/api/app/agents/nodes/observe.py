@@ -8,6 +8,9 @@ def observe(state: dict) -> dict:
     summary = {
         "round_no": observation["round_no"],
         "visible_event_count": len(observation.get("visible_event_ids", [])),
+        "known_entity_count": len(observation.get("known_entities", [])),
+        "known_relation_count": len(observation.get("known_relations", [])),
+        "graph_neighbor_count": len(observation.get("graph_neighbors", [])),
         "active_metrics": observation.get("local_metrics", {}),
         "intervention_active": bool(observation.get("intervention_hints")),
         "recent_action_memory": memory_trace.get("last_actions", []),
