@@ -11,6 +11,9 @@ from fastapi.testclient import TestClient
 from app.api.routes import projects as projects_route
 from app.db.session import get_db
 from app.main import create_app
+from app.schemas.extraction import GraphEdge
+from app.schemas.extraction import GraphNode
+from app.schemas.extraction import GraphResponse
 
 
 class SimulationApiTest(unittest.TestCase):
@@ -236,6 +239,53 @@ class SimulationApiTest(unittest.TestCase):
         self.assertIn("event: round_started", body)
         self.assertIn("event: simulation_completed", body)
         self.assertIn("event: simulation_result", body)
+
+    def test_simulation_graph_endpoints_return_dynamic_graph_payload(self) -> None:
+        project_id = uuid.uuid4()
+        run_id = uuid.uuid4()
+        graph = GraphResponse(
+            nodes=[
+                GraphNode(
+                    id="entity-1",
+                    label="嫌疑人A",
+                    type="person",
+                    attrs={"dynamic_state": {"exposure_score": 0.42}},
+                ),
+                GraphNode(
+                    id="event-1",
+                    label="investigator 执行 collect 第1轮",
+                    type="simulation_event",
+                    attrs={"round_no": 1, "decision_source": "llm_deepseek"},
+                ),
+            ],
+            edges=[
+                GraphEdge(
+                    id="delta:1",
+                    source="entity-1",
+                    target="entity-1",
+                    type="pressure_up",
+                    weight=1.0,
+                    attrs={"source_type": "simulation_delta"},
+                )
+            ],
+            stats={"node_count": 2, "edge_count": 1},
+            metadata={"run_id": str(run_id), "graph_mode": "simulation_round", "round_no": 1},
+        )
+
+        with (
+            patch.object(projects_route, "get_project", return_value=SimpleNamespace(id=project_id)),
+            patch.object(projects_route, "SimulationGraphService") as graph_service_cls,
+        ):
+            graph_service_cls.return_value.get_run_graph.return_value = graph
+            run_graph_response = self.client.get(f"/api/v1/projects/{project_id}/simulations/{run_id}/graph")
+            graph_service_cls.return_value.get_round_graph.return_value = graph
+            round_graph_response = self.client.get(f"/api/v1/projects/{project_id}/simulations/{run_id}/graph/rounds/1")
+
+        self.assertEqual(run_graph_response.status_code, 200)
+        self.assertEqual(round_graph_response.status_code, 200)
+        self.assertEqual(run_graph_response.json()["data"]["metadata"]["run_id"], str(run_id))
+        self.assertEqual(round_graph_response.json()["data"]["nodes"][1]["type"], "simulation_event")
+        self.assertEqual(round_graph_response.json()["data"]["edges"][0]["attrs"]["source_type"], "simulation_delta")
 
 
 if __name__ == "__main__":

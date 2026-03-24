@@ -56,6 +56,7 @@ from app.schemas.simulation import SimulationRoundItem
 from app.schemas.simulation import SimulationRoundsResponse
 from app.schemas.simulation import WorldStateItem
 from app.services.simulation_service import SimulationService
+from app.services.simulation_graph_service import SimulationGraphService
 from app.schemas.branch import BranchItem
 from app.schemas.branch import InterventionApplyRequest
 from app.schemas.branch import InterventionApplyResponse
@@ -233,6 +234,41 @@ def get_graph_endpoint(
             stats={"node_count": len(nodes), "edge_count": len(edges)},
         )
     )
+
+
+@router.get("/{project_id}/simulations/{run_id}/graph", response_model=ApiResponse[GraphResponse])
+def get_simulation_graph_endpoint(
+    project_id: uuid.UUID,
+    run_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> ApiResponse[GraphResponse]:
+    project = get_project(db, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="project not found")
+    service = SimulationGraphService(db)
+    try:
+        graph = service.get_run_graph(project_id, run_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return ApiResponse(data=graph)
+
+
+@router.get("/{project_id}/simulations/{run_id}/graph/rounds/{round_no}", response_model=ApiResponse[GraphResponse])
+def get_simulation_round_graph_endpoint(
+    project_id: uuid.UUID,
+    run_id: uuid.UUID,
+    round_no: int,
+    db: Session = Depends(get_db),
+) -> ApiResponse[GraphResponse]:
+    project = get_project(db, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="project not found")
+    service = SimulationGraphService(db)
+    try:
+        graph = service.get_round_graph(project_id, run_id, round_no)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return ApiResponse(data=graph)
 
 
 @router.get("/{project_id}/timeline", response_model=ApiResponse[list[TimelineEventItem]])

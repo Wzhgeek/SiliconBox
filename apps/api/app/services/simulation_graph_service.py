@@ -1,0 +1,182 @@
+from __future__ import annotations
+
+import uuid
+from collections import defaultdict
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from app.repositories.agent import list_agents
+from app.repositories.extraction import list_entities
+from app.repositories.extraction import list_relationships
+from app.repositories.project import get_project
+from app.repositories.simulation import get_simulation_run
+from app.repositories.simulation import list_run_timeline_events
+from app.repositories.simulation import list_world_states
+from app.schemas.extraction import GraphEdge
+from app.schemas.extraction import GraphNode
+from app.schemas.extraction import GraphResponse
+
+
+class SimulationGraphService:
+    def __init__(self, db: Session):
+        self.db = db
+
+    def get_run_graph(self, project_id: uuid.UUID, run_id: uuid.UUID) -> GraphResponse:
+        return self._build_graph(project_id=project_id, run_id=run_id, round_no=None)
+
+    def get_round_graph(self, project_id: uuid.UUID, run_id: uuid.UUID, round_no: int) -> GraphResponse:
+        return self._build_graph(project_id=project_id, run_id=run_id, round_no=round_no)
+
+    def _build_graph(
+        self,
+        *,
+        project_id: uuid.UUID,
+        run_id: uuid.UUID,
+        round_no: int | None,
+    ) -> GraphResponse:
+        project = get_project(self.db, project_id)
+        if not project:
+            raise ValueError("project not found")
+
+        run = get_simulation_run(self.db, run_id)
+        if not run or run.project_id != project_id:
+            raise ValueError("simulation run not found")
+
+        entities = list_entities(self.db, project_id)
+        relationships = list_relationships(self.db, project_id)
+        agents = list_agents(self.db, project_id)
+        agent_entity_map = {str(agent.id): str(agent.entity_id) for agent in agents}
+
+        all_states = list_world_states(self.db, run_id)
+        all_events = list_run_timeline_events(self.db, run_id)
+        states = [item for item in all_states if round_no is None or item.round_no <= round_no]
+        events = [item for item in all_events if round_no is None or (item.round_no or 0) <= round_no]
+
+        selected_state = states[-1] if states else None
+        state_snapshot = selected_state.snapshot_json if selected_state else {}
+        entity_state_map = {
+            item["entity_id"]: item
+            for item in state_snapshot.get("entity_states", [])
+            if item.get("entity_id")
+        }
+        agent_state_map = {
+            item["entity_id"]: item
+            for item in state_snapshot.get("agent_states", [])
+            if item.get("entity_id")
+        }
+
+        nodes = [
+            GraphNode(
+                id=str(entity.id),
+                label=entity.name,
+                type=entity.entity_type,
+                attrs={
+                    **(entity.attrs_json or {}),
+                    "entity_code": entity.entity_code,
+                    "summary": entity.summary,
+                    "description": entity.description,
+                    "dynamic_state": entity_state_map.get(str(entity.id), {}),
+                    "agent_state": agent_state_map.get(str(entity.id), {}),
+                },
+            )
+            for entity in entities
+        ]
+
+        entity_id_set = {node.id for node in nodes}
+        edges = [
+            GraphEdge(
+                id=str(rel.id),
+                source=str(rel.from_entity_id),
+                target=str(rel.to_entity_id),
+                type=rel.relation_type,
+                weight=rel.weight,
+                attrs={
+                    **(rel.attrs_json or {}),
+                    "relation_code": rel.relation_code,
+                    "confidence_score": rel.confidence_score,
+                    "source_type": "extraction",
+                },
+            )
+            for rel in relationships
+            if str(rel.from_entity_id) in entity_id_set and str(rel.to_entity_id) in entity_id_set
+        ]
+
+        relationship_deltas: list[dict[str, Any]] = []
+        for state in states:
+            relationship_deltas.extend(state.snapshot_json.get("relationship_deltas", []))
+
+        delta_counts: dict[tuple[str, str, str], int] = defaultdict(int)
+        for index, delta in enumerate(relationship_deltas, start=1):
+            source = agent_entity_map.get(str(delta.get("from_agent_id") or ""))
+            target = str(delta.get("to_entity_id") or "")
+            impact = str(delta.get("impact") or "dynamic")
+            if not source or not target or source not in entity_id_set or target not in entity_id_set:
+                continue
+            delta_counts[(source, target, impact)] += 1
+            edges.append(
+                GraphEdge(
+                    id=f"delta:{index}",
+                    source=source,
+                    target=target,
+                    type=impact,
+                    weight=float(delta_counts[(source, target, impact)]),
+                    attrs={
+                        "source_type": "simulation_delta",
+                        "action_type": delta.get("action_type"),
+                        "impact": impact,
+                    },
+                )
+            )
+
+        for event in events:
+            event_node_id = f"event:{event.id}"
+            nodes.append(
+                GraphNode(
+                    id=event_node_id,
+                    label=event.title,
+                    type="simulation_event",
+                    attrs={
+                        "event_code": event.event_code,
+                        "event_type": event.event_type,
+                        "round_no": event.round_no,
+                        "importance_score": event.importance_score,
+                        "decision_source": (event.payload_json or {}).get("decision_source"),
+                        "decision_summary": (event.payload_json or {}).get("decision_summary"),
+                    },
+                )
+            )
+            for related_entity_id in event.related_entity_ids or []:
+                related_entity_key = str(related_entity_id)
+                if related_entity_key not in entity_id_set:
+                    continue
+                edges.append(
+                    GraphEdge(
+                        id=f"event-link:{event.id}:{related_entity_key}",
+                        source=event_node_id,
+                        target=related_entity_key,
+                        type="involves",
+                        attrs={
+                            "source_type": "simulation_event",
+                            "round_no": event.round_no,
+                        },
+                    )
+                )
+
+        effective_round = selected_state.round_no if selected_state else 0
+        return GraphResponse(
+            nodes=nodes,
+            edges=edges,
+            stats={"node_count": len(nodes), "edge_count": len(edges)},
+            metadata={
+                "project_id": str(project_id),
+                "run_id": str(run_id),
+                "round_no": effective_round,
+                "requested_round_no": round_no,
+                "base_node_count": len(entities),
+                "base_edge_count": len(relationships),
+                "event_node_count": len(events),
+                "dynamic_edge_count": len(edges) - len(relationships),
+                "graph_mode": "simulation_round" if round_no is not None else "simulation_run",
+            },
+        )

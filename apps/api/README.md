@@ -119,3 +119,37 @@ SSE 事件顺序通常为：
 - `round_started` 会带当前轮开始时的 world state
 - `decision_results` 会带每个 agent 的候选动作、summary、rationale、priority/risk
 - `round_completed` 会带 accepted actions、事件列表、下一轮 state、branches
+
+## Dynamic Simulation Graph APIs
+
+后端现在支持把“静态抽取图谱 + 模拟轮次增量”合并成动态图谱，适合前端展示图谱随推演逐轮扩展：
+
+```bash
+curl http://127.0.0.1:8000/api/v1/projects/<project_id>/simulations/<run_id>/graph
+curl http://127.0.0.1:8000/api/v1/projects/<project_id>/simulations/<run_id>/graph/rounds/1
+```
+
+返回内容包括：
+
+- `nodes`
+  - 抽取得到的实体节点
+  - 模拟过程中生成的 `simulation_event` 事件节点
+- `edges`
+  - 抽取得到的基础关系边
+  - 基于 `relationship_deltas` 累积出的动态图谱边
+  - 事件节点到相关实体的 `involves` 边
+- `metadata`
+  - `graph_mode`
+  - `run_id`
+  - `round_no`
+  - `requested_round_no`
+  - `event_node_count`
+  - `dynamic_edge_count`
+
+节点中的 `attrs.dynamic_state` / `attrs.agent_state` 会带当前轮次下的状态信息，例如：
+
+- `exposure_score`
+- `last_round_visible`
+- `pressure_level`
+- `knowledge_score`
+- `selected_action`
