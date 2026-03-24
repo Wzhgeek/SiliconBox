@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
+from dataclasses import asdict
 
 from app.models.branch import HypothesisBranch
 from app.models.simulation import WorldState
@@ -9,6 +10,7 @@ from app.models.timeline import TimelineEvent
 from app.simulation.branch_engine import BranchEngine
 from app.simulation.decision_engine import DecisionEngine
 from app.simulation.event_engine import EventEngine
+from app.simulation.graph_judge_engine import GraphJudgeEngine
 from app.simulation.rule_engine import RuleEngine
 from app.simulation.schemas import SimulationRunConfig
 from app.simulation.schemas import SimulationStepResult
@@ -21,6 +23,7 @@ class SimulationOrchestrator:
         self.decision_engine = DecisionEngine()
         self.rule_engine = RuleEngine()
         self.event_engine = EventEngine()
+        self.graph_judge_engine = GraphJudgeEngine()
         self.state_updater = StateUpdater()
         self.branch_engine = BranchEngine()
 
@@ -100,6 +103,12 @@ class SimulationOrchestrator:
                 intervention_context=config.intervention_context,
                 rule_notes=rule_result.conflict_notes,
             )
+            graph_updates = self.graph_judge_engine.evaluate(
+                graph_snapshot=current_state.graph_snapshot,
+                accepted_actions=rule_result.accepted_actions,
+                events=events,
+                agents_by_id=agents_by_id,
+            )
 
             event_rows = [
                 TimelineEvent(
@@ -126,6 +135,7 @@ class SimulationOrchestrator:
                 events=events,
                 agents=agents,
                 scenario_type=config.scenario_type,
+                graph_updates=graph_updates,
             )
             next_state.recent_event_ids = [str(item.id) for item in event_rows]
 
@@ -172,6 +182,13 @@ class SimulationOrchestrator:
                         "round_no": round_no,
                         "accepted_actions": [item.to_dict() for item in rule_result.accepted_actions],
                         "events": events,
+                        "graph_updates": {
+                            "new_nodes": [asdict(item) for item in graph_updates.new_nodes],
+                            "new_edges": [asdict(item) for item in graph_updates.new_edges],
+                            "updated_edges": [asdict(item) for item in graph_updates.updated_edges],
+                            "rejected_updates": graph_updates.rejected_updates,
+                            "notes": graph_updates.notes,
+                        },
                         "state": next_state.to_dict(),
                         "branches": [
                             {
@@ -193,6 +210,7 @@ class SimulationOrchestrator:
                 accepted_actions=rule_result.accepted_actions,
                 events=events,
                 next_state=next_state,
+                graph_updates=graph_updates,
                 branches=branch_result.branches,
             )
             total_accepted_actions += len(step_result.accepted_actions)

@@ -207,10 +207,38 @@ class BranchEvaluationResult:
 
 
 @dataclass(slots=True)
+class GraphNodeProposal:
+    node_id: str
+    label: str
+    node_type: str
+    attrs: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(slots=True)
+class GraphEdgeProposal:
+    edge_id: str
+    source: str
+    target: str
+    edge_type: str
+    weight: float | None = None
+    attrs: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(slots=True)
+class GraphJudgeResult:
+    new_nodes: list[GraphNodeProposal] = field(default_factory=list)
+    new_edges: list[GraphEdgeProposal] = field(default_factory=list)
+    updated_edges: list[GraphEdgeProposal] = field(default_factory=list)
+    rejected_updates: list[dict[str, Any]] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+
+
+@dataclass(slots=True)
 class SimulationStepResult:
     round_no: int
     decision_results: list[DecisionResult]
     accepted_actions: list[CandidateAction]
     events: list[dict[str, Any]]
     next_state: WorldStateSnapshot
+    graph_updates: GraphJudgeResult | None = None
     branches: list[BranchCandidate] = field(default_factory=list)

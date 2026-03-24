@@ -52,3 +52,25 @@ def build_reflection_prompt(agent_context: dict, candidate_actions: list[dict]) 
         f"\nagent_context={agent_context}"
         f"\ncandidate_actions={candidate_actions}"
     )
+
+
+def build_graph_judge_prompt(graph_snapshot: dict, accepted_actions: list[dict], events: list[dict]) -> str:
+    prompt_context = {
+        "graph_snapshot": {
+            "nodes": graph_snapshot.get("nodes", [])[:12],
+            "edges": graph_snapshot.get("edges", [])[:16],
+        },
+        "accepted_actions": accepted_actions[:10],
+        "events": events[:10],
+    }
+    return (
+        "你是多智能体模拟中的客观图谱裁决器。"
+        "你的职责不是扮演角色，而是根据本轮已经发生的动作和事件，判断是否应该客观地新增节点、新增边或更新已有边。"
+        "只有在信息足够时才允许形成图谱更新；证据不足时应写入 rejected_updates。"
+        "不要输出 Markdown，不要解释，不要输出代码块。"
+        "只返回一个 JSON 对象，格式为："
+        '{"new_nodes":[{"label":"...","node_type":"...","attrs":{}}],"new_edges":[{"source":"...","target":"...","edge_type":"...","weight":0.0,"attrs":{}}],"updated_edges":[{"source":"...","target":"...","edge_type":"...","weight":0.0,"attrs":{}}],"rejected_updates":[{"reason":"...","action_type":"..."}],"notes":["..."]}。'
+        "如果不应新增或更新图谱，也必须返回空数组而不是省略字段。"
+        "new_edges 和 updated_edges 的 source/target 必须引用已有节点 id，或者引用本次 new_nodes 中将被创建的新节点。"
+        f"\njudge_context={prompt_context}"
+    )
