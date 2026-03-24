@@ -221,6 +221,49 @@
         }
       }
     },
+    "/api/v1/projects/{project_id}/dashboard": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Get Project Dashboard Endpoint",
+        "operationId": "get_project_dashboard_endpoint_api_v1_projects__project_id__dashboard_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_ProjectDashboard_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{project_id}/documents": {
       "post": {
         "tags": [
@@ -1261,6 +1304,57 @@
       }
     },
     "/api/v1/projects/{project_id}/agents/{agent_id}": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Get Agent Detail Endpoint",
+        "operationId": "get_agent_detail_endpoint_api_v1_projects__project_id__agents__agent_id__get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Agent Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AgentDetailResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
       "patch": {
         "tags": [
           "projects"
@@ -1357,6 +1451,112 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_dict_str__str__"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/agents/{agent_id}/memory": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Get Agent Memory Endpoint",
+        "operationId": "get_agent_memory_endpoint_api_v1_projects__project_id__agents__agent_id__memory_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Agent Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AgentMemoryResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/agents/{agent_id}/sessions": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Get Agent Sessions Endpoint",
+        "operationId": "get_agent_sessions_endpoint_api_v1_projects__project_id__agents__agent_id__sessions_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Agent Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AgentSessionsResponse_"
                 }
               }
             }
@@ -2081,6 +2281,51 @@
         ],
         "title": "AgentCreateRequest"
       },
+      "AgentDetailResponse": {
+        "properties": {
+          "agent": {
+            "$ref": "#/components/schemas/AgentItem"
+          },
+          "entity_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Name"
+          },
+          "latest_state": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Latest State"
+          },
+          "memory_view": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Memory View"
+          },
+          "beliefs_view": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Beliefs View"
+          },
+          "trajectory": {
+            "items": {
+              "$ref": "#/components/schemas/AgentTrajectoryPoint"
+            },
+            "type": "array",
+            "title": "Trajectory"
+          }
+        },
+        "type": "object",
+        "required": [
+          "agent"
+        ],
+        "title": "AgentDetailResponse"
+      },
       "AgentInitRequest": {
         "properties": {
           "provider": {
@@ -2219,6 +2464,209 @@
         ],
         "title": "AgentItem"
       },
+      "AgentMemoryResponse": {
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Agent Id"
+          },
+          "entity_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Name"
+          },
+          "memory_view": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Memory View"
+          },
+          "beliefs_view": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Beliefs View"
+          },
+          "latest_state": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Latest State"
+          }
+        },
+        "type": "object",
+        "required": [
+          "agent_id"
+        ],
+        "title": "AgentMemoryResponse"
+      },
+      "AgentSessionRound": {
+        "properties": {
+          "round_no": {
+            "type": "integer",
+            "title": "Round No"
+          },
+          "session_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Key"
+          },
+          "observation_summary": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Observation Summary"
+          },
+          "belief_updates": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Belief Updates"
+          },
+          "candidate_actions": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Candidate Actions"
+          },
+          "final_decision": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Final Decision"
+          },
+          "reflection_notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Reflection Notes"
+          },
+          "llm_raw_plan": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Llm Raw Plan"
+          },
+          "llm_raw_reflection": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Llm Raw Reflection"
+          }
+        },
+        "type": "object",
+        "required": [
+          "round_no"
+        ],
+        "title": "AgentSessionRound"
+      },
+      "AgentSessionsResponse": {
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Agent Id"
+          },
+          "entity_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Name"
+          },
+          "rounds": {
+            "items": {
+              "$ref": "#/components/schemas/AgentSessionRound"
+            },
+            "type": "array",
+            "title": "Rounds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "agent_id"
+        ],
+        "title": "AgentSessionsResponse"
+      },
+      "AgentTrajectoryPoint": {
+        "properties": {
+          "round_no": {
+            "type": "integer",
+            "title": "Round No"
+          },
+          "selected_action": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Action"
+          },
+          "last_actions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Last Actions"
+          },
+          "pressure_level": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pressure Level"
+          },
+          "knowledge_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Knowledge Score"
+          },
+          "visible_event_titles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Visible Event Titles"
+          },
+          "belief_hints": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Belief Hints"
+          }
+        },
+        "type": "object",
+        "required": [
+          "round_no"
+        ],
+        "title": "AgentTrajectoryPoint"
+      },
       "AgentUpdateRequest": {
         "properties": {
           "role_type": {
@@ -2333,6 +2781,28 @@
         "type": "object",
         "title": "AgentUpdateRequest"
       },
+      "ApiResponse_AgentDetailResponse_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "ok"
+          },
+          "data": {
+            "$ref": "#/components/schemas/AgentDetailResponse"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponse[AgentDetailResponse]"
+      },
       "ApiResponse_AgentInitResponse_": {
         "properties": {
           "code": {
@@ -2376,6 +2846,50 @@
           "data"
         ],
         "title": "ApiResponse[AgentItem]"
+      },
+      "ApiResponse_AgentMemoryResponse_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "ok"
+          },
+          "data": {
+            "$ref": "#/components/schemas/AgentMemoryResponse"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponse[AgentMemoryResponse]"
+      },
+      "ApiResponse_AgentSessionsResponse_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "ok"
+          },
+          "data": {
+            "$ref": "#/components/schemas/AgentSessionsResponse"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponse[AgentSessionsResponse]"
       },
       "ApiResponse_DocumentCreateResponse_": {
         "properties": {
@@ -2574,6 +3088,28 @@
           "data"
         ],
         "title": "ApiResponse[JobItem]"
+      },
+      "ApiResponse_ProjectDashboard_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "ok"
+          },
+          "data": {
+            "$ref": "#/components/schemas/ProjectDashboard"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponse[ProjectDashboard]"
       },
       "ApiResponse_ProjectDetail_": {
         "properties": {
@@ -3996,6 +4532,66 @@
         ],
         "title": "ProjectCreateRequest"
       },
+      "ProjectDashboard": {
+        "properties": {
+          "project": {
+            "$ref": "#/components/schemas/ProjectItem"
+          },
+          "counts": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Counts"
+          },
+          "graph_stats": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Graph Stats"
+          },
+          "latest_run": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Run"
+          },
+          "latest_round_summary": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Round Summary"
+          },
+          "scenario_template": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scenario Template"
+          }
+        },
+        "type": "object",
+        "required": [
+          "project",
+          "counts",
+          "graph_stats"
+        ],
+        "title": "ProjectDashboard"
+      },
       "ProjectDetail": {
         "properties": {
           "id": {
@@ -4058,6 +4654,60 @@
           "job_count": {
             "type": "integer",
             "title": "Job Count"
+          },
+          "entity_count": {
+            "type": "integer",
+            "title": "Entity Count",
+            "default": 0
+          },
+          "relationship_count": {
+            "type": "integer",
+            "title": "Relationship Count",
+            "default": 0
+          },
+          "agent_count": {
+            "type": "integer",
+            "title": "Agent Count",
+            "default": 0
+          },
+          "simulation_run_count": {
+            "type": "integer",
+            "title": "Simulation Run Count",
+            "default": 0
+          },
+          "branch_count": {
+            "type": "integer",
+            "title": "Branch Count",
+            "default": 0
+          },
+          "intervention_count": {
+            "type": "integer",
+            "title": "Intervention Count",
+            "default": 0
+          },
+          "latest_run_summary": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Run Summary"
+          },
+          "latest_report_summary": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Report Summary"
           }
         },
         "type": "object",
@@ -4294,6 +4944,14 @@
             },
             "type": "array",
             "title": "Events"
+          },
+          "round_summaries": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Round Summaries"
           }
         },
         "type": "object",
@@ -4311,6 +4969,18 @@
           },
           "round": {
             "$ref": "#/components/schemas/SimulationRoundItem"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
           }
         },
         "type": "object",
@@ -4362,6 +5032,14 @@
             },
             "type": "array",
             "title": "Rounds"
+          },
+          "round_summaries": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Round Summaries"
           }
         },
         "type": "object",

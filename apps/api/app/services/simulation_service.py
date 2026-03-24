@@ -2,6 +2,7 @@ import uuid
 from collections import defaultdict
 from collections.abc import Callable
 
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.repositories.agent import list_agents
@@ -17,6 +18,7 @@ from app.repositories.simulation import list_run_timeline_events
 from app.repositories.simulation import list_world_states
 from app.simulation.orchestrator import SimulationOrchestrator
 from app.simulation.schemas import SimulationRunConfig
+from app.simulation.scenario_templates import get_scenario_template
 
 
 class SimulationService:
@@ -151,3 +153,180 @@ class SimulationService:
         if round_item is None:
             raise ValueError("simulation round not found")
         return {"run": rounds["run"], "round": round_item}
+
+    def get_project_dashboard(self, project_id: uuid.UUID) -> dict:
+        project = get_project(self.db, project_id)
+        if not project:
+            raise ValueError("project not found")
+        counts_row = self.db.execute(
+            text(
+                """
+                SELECT
+                  (SELECT count(*) FROM documents WHERE project_id = :project_id) AS document_count,
+                  (SELECT count(*) FROM jobs WHERE project_id = :project_id) AS job_count,
+                  (SELECT count(*) FROM entities WHERE project_id = :project_id) AS entity_count,
+                  (SELECT count(*) FROM relationships WHERE project_id = :project_id) AS relationship_count,
+                  (SELECT count(*) FROM agents WHERE project_id = :project_id) AS agent_count,
+                  (SELECT count(*) FROM simulation_runs WHERE project_id = :project_id) AS simulation_run_count,
+                  (SELECT count(*) FROM hypothesis_branches WHERE project_id = :project_id) AS branch_count,
+                  (SELECT count(*) FROM interventions WHERE project_id = :project_id) AS intervention_count,
+                  (SELECT count(*) FROM reports WHERE project_id = :project_id) AS report_count
+                """
+            ),
+            {"project_id": str(project_id)},
+        ).mappings().one()
+        latest_run = self.db.execute(
+            text(
+                """
+                SELECT id, run_name, status, current_round, max_rounds, summary_json, created_at
+                FROM simulation_runs
+                WHERE project_id = :project_id
+                ORDER BY created_at DESC
+                LIMIT 1
+                """
+            ),
+            {"project_id": str(project_id)},
+        ).mappings().first()
+        latest_report = self.db.execute(
+            text(
+                """
+                SELECT id, title, report_type, status, report_json, created_at
+                FROM reports
+                WHERE project_id = :project_id
+                ORDER BY created_at DESC
+                LIMIT 1
+                """
+            ),
+            {"project_id": str(project_id)},
+        ).mappings().first()
+        return {
+            "counts": {
+                key: int(value or 0)
+                for key, value in dict(counts_row).items()
+            },
+            "graph_stats": {
+                "node_count": int(counts_row["entity_count"] or 0),
+                "edge_count": int(counts_row["relationship_count"] or 0),
+            },
+            "latest_run": dict(latest_run) if latest_run else None,
+            "latest_round_summary": (latest_run["summary_json"] or {}).get("round_summaries", [])[-1] if latest_run else None,
+            "latest_report": dict(latest_report) if latest_report else None,
+            "scenario_template": get_scenario_template(project.scenario_type),
+        }
+
+    def get_agent_detail(self, project_id: uuid.UUID, agent_id: uuid.UUID) -> dict:
+        project = get_project(self.db, project_id)
+        if not project:
+            raise ValueError("project not found")
+        agents = list_agents(self.db, project_id)
+        agent = next((item for item in agents if item.id == agent_id), None)
+        if agent is None:
+            raise ValueError("agent not found")
+        entities = {str(item.id): item for item in list_entities(self.db, project_id)}
+        runs = self.db.execute(
+            text(
+                """
+                SELECT id, summary_json, created_at
+                FROM simulation_runs
+                WHERE project_id = :project_id
+                ORDER BY created_at DESC
+                LIMIT 5
+                """
+            ),
+            {"project_id": str(project_id)},
+        ).mappings().all()
+        latest_state = {}
+        trajectory = []
+        if runs:
+            states = list_world_states(self.db, runs[0]["id"])
+            latest_snapshot = states[-1].snapshot_json if states else {}
+            latest_state = next(
+                (item for item in latest_snapshot.get("agent_states", []) if item.get("agent_id") == str(agent_id)),
+                {},
+            )
+            for state in states:
+                snapshot = state.snapshot_json
+                agent_state = next(
+                    (item for item in snapshot.get("agent_states", []) if item.get("agent_id") == str(agent_id)),
+                    {},
+                )
+                trajectory.append(
+                    {
+                        "round_no": state.round_no,
+                        "selected_action": agent_state.get("selected_action"),
+                        "last_actions": list(agent_state.get("last_actions", [])),
+                        "pressure_level": agent_state.get("pressure_level"),
+                        "knowledge_score": agent_state.get("knowledge_score"),
+                        "visible_event_titles": list(agent_state.get("recent_event_titles", [])),
+                        "belief_hints": list(agent.beliefs_json or []),
+                    }
+                )
+        memory_view = {
+            "current_beliefs": list(agent.beliefs_json or []),
+            "goals": list(agent.goals_json or []),
+            "knowledge_scope": list(agent.knowledge_scope_json or []),
+            "recent_trajectory_count": len(trajectory),
+        }
+        beliefs_view = {
+            "traits": list(agent.traits_json or []),
+            "relations": list(agent.relations_json or []),
+            "action_space": list(agent.action_space_json or []),
+        }
+        return {
+            "agent": agent,
+            "entity_name": getattr(entities.get(str(agent.entity_id)), "name", None),
+            "latest_state": latest_state,
+            "memory_view": memory_view,
+            "beliefs_view": beliefs_view,
+            "trajectory": trajectory,
+        }
+
+    def get_agent_memory(self, project_id: uuid.UUID, agent_id: uuid.UUID) -> dict:
+        detail = self.get_agent_detail(project_id, agent_id)
+        return {
+            "agent_id": agent_id,
+            "entity_name": detail["entity_name"],
+            "memory_view": detail["memory_view"],
+            "beliefs_view": detail["beliefs_view"],
+            "latest_state": detail["latest_state"],
+        }
+
+    def get_agent_sessions(self, project_id: uuid.UUID, agent_id: uuid.UUID) -> dict:
+        detail = self.get_agent_detail(project_id, agent_id)
+        runs = self.db.execute(
+            text(
+                """
+                SELECT id
+                FROM simulation_runs
+                WHERE project_id = :project_id
+                ORDER BY created_at DESC
+                LIMIT 1
+                """
+            ),
+            {"project_id": str(project_id)},
+        ).mappings().all()
+        rounds = []
+        if runs:
+            states = list_world_states(self.db, runs[0]["id"])
+            for state in states:
+                for log in state.snapshot_json.get("agent_cognition_logs", []):
+                    if log.get("agent_id") != str(agent_id):
+                        continue
+                    rounds.append(
+                        {
+                            "round_no": state.round_no,
+                            "session_key": log.get("session_key"),
+                            "observation_summary": dict(log.get("observation_summary") or {}),
+                            "belief_updates": dict(log.get("belief_updates") or {}),
+                            "candidate_actions": list(log.get("candidate_actions") or []),
+                            "final_decision": dict(log.get("final_decision") or {}),
+                            "reflection_notes": list(log.get("reflection_notes") or []),
+                            "llm_raw_plan": dict(log.get("llm_raw_plan") or {}),
+                            "llm_raw_reflection": dict(log.get("llm_raw_reflection") or {}),
+                        }
+                    )
+        return {
+            "agent_id": agent_id,
+            "entity_name": detail["entity_name"],
+            "rounds": rounds,
+        }

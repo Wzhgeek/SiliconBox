@@ -136,6 +136,10 @@ class SimulationRegressionTest(unittest.TestCase):
         self.assertIn("决策总结：优先收集证据。", events[0].description)
         self.assertIn("决策理由：证据不足，先补充客观线索。", events[0].description)
         self.assertIn("graph_snapshot", states[0].snapshot_json)
+        self.assertIn("agent_cognition_logs", states[0].snapshot_json)
+        self.assertEqual(states[0].snapshot_json["agent_cognition_logs"][0]["observation_summary"]["round_no"], 1)
+        self.assertEqual(states[0].snapshot_json["agent_cognition_logs"][0]["belief_updates"]["beliefs"][0], "initial_belief")
+        self.assertEqual(states[0].snapshot_json["agent_cognition_logs"][0]["llm_raw_plan"]["provider"], "deepseek")
         self.assertGreaterEqual(len(states[0].snapshot_json["graph_snapshot"]["nodes"]), 2)
 
     def test_rule_engine_applies_information_and_role_constraints(self) -> None:

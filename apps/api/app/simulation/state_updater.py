@@ -14,6 +14,7 @@ class StateUpdater:
         events: list[dict],
         agents: list,
         scenario_type: str,
+        decision_results: list | None = None,
         graph_updates=None,
     ) -> WorldStateSnapshot:
         metrics = dict(current_state.metrics)
@@ -133,11 +134,37 @@ class StateUpdater:
             entity_states=entity_states,
             relationship_deltas=relationship_deltas,
             graph_snapshot=graph_snapshot,
+            agent_cognition_logs=self._build_agent_cognition_logs(decision_results or []),
             active_variables=active_variables[-8:],
             recent_event_ids=[],
             metrics=metrics,
             branch_source=current_state.branch_source,
         )
+
+    def _build_agent_cognition_logs(self, decision_results: list) -> list[dict]:
+        logs = []
+        for result in decision_results:
+            logs.append(
+                {
+                    "agent_id": result.agent_id,
+                    "observation_summary": dict(result.observation_summary or {}),
+                    "belief_updates": dict(result.belief_updates or {}),
+                    "candidate_actions": [action.to_dict() for action in result.candidate_actions],
+                    "final_decision": {
+                        "summary": result.decision_summary,
+                        "confidence": result.decision_confidence,
+                        "selected_action_type": result.selected_action_type,
+                        "rationale": result.decision_rationale,
+                        "priority_score": result.priority_score,
+                        "risk_score": result.risk_score,
+                    },
+                    "reflection_notes": list(result.reflection_notes or []),
+                    "llm_raw_plan": dict(result.llm_raw_plan or {}),
+                    "llm_raw_reflection": dict(result.llm_raw_reflection or {}),
+                    "session_key": f"agent-{result.agent_id}",
+                }
+            )
+        return logs
 
     def _update_graph_snapshot(
         self,

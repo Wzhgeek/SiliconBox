@@ -46,6 +46,7 @@ from app.schemas.extraction import TimelineEventItem
 from app.schemas.project import DemoImportRequest
 from app.schemas.project import DocumentCreateResponse
 from app.schemas.project import DocumentItem
+from app.schemas.project import ProjectDashboard
 from app.schemas.project import ProjectCreateRequest
 from app.schemas.project import ProjectDetail
 from app.schemas.project import ProjectItem
@@ -60,9 +61,12 @@ from app.repositories.agent import list_agents
 from app.repositories.agent import update_agent
 from app.models.agent import Agent
 from app.schemas.agent import AgentCreateRequest
+from app.schemas.agent import AgentDetailResponse
 from app.schemas.agent import AgentInitRequest
 from app.schemas.agent import AgentInitResponse
 from app.schemas.agent import AgentItem
+from app.schemas.agent import AgentMemoryResponse
+from app.schemas.agent import AgentSessionsResponse
 from app.schemas.agent import AgentUpdateRequest
 from app.services.agent_service import AgentInitializationService
 from app.services.extraction_service import ExtractionService
@@ -145,10 +149,34 @@ def get_project_endpoint(project_id: uuid.UUID, db: Session = Depends(get_db)) -
     if not project:
         raise HTTPException(status_code=404, detail="project not found")
     counts = project_summary_counts(db, project_id)
+    dashboard = SimulationService(db).get_project_dashboard(project_id)
     return ApiResponse(
         data=ProjectDetail(
             **ProjectItem.model_validate(project).model_dump(),
             **counts,
+            latest_run_summary=dashboard["latest_round_summary"],
+            latest_report_summary=dashboard["latest_report"],
+        )
+    )
+
+
+@router.get("/{project_id}/dashboard", response_model=ApiResponse[ProjectDashboard])
+def get_project_dashboard_endpoint(
+    project_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> ApiResponse[ProjectDashboard]:
+    project = get_project(db, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="project not found")
+    dashboard = SimulationService(db).get_project_dashboard(project_id)
+    return ApiResponse(
+        data=ProjectDashboard(
+            project=ProjectItem.model_validate(project),
+            counts=dashboard["counts"],
+            graph_stats=dashboard["graph_stats"],
+            latest_run=dashboard["latest_run"],
+            latest_round_summary=dashboard["latest_round_summary"],
+            scenario_template=dashboard["scenario_template"],
         )
     )
 
@@ -517,6 +545,66 @@ def list_agents_endpoint(
     return ApiResponse(data=items)
 
 
+@router.get("/{project_id}/agents/{agent_id}", response_model=ApiResponse[AgentDetailResponse])
+def get_agent_detail_endpoint(
+    project_id: uuid.UUID,
+    agent_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> ApiResponse[AgentDetailResponse]:
+    project = get_project(db, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="project not found")
+    service = SimulationService(db)
+    try:
+        detail = service.get_agent_detail(project_id, agent_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return ApiResponse(
+        data=AgentDetailResponse(
+            agent=AgentItem.model_validate(detail["agent"]),
+            entity_name=detail["entity_name"],
+            latest_state=detail["latest_state"],
+            memory_view=detail["memory_view"],
+            beliefs_view=detail["beliefs_view"],
+            trajectory=detail["trajectory"],
+        )
+    )
+
+
+@router.get("/{project_id}/agents/{agent_id}/memory", response_model=ApiResponse[AgentMemoryResponse])
+def get_agent_memory_endpoint(
+    project_id: uuid.UUID,
+    agent_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> ApiResponse[AgentMemoryResponse]:
+    project = get_project(db, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="project not found")
+    service = SimulationService(db)
+    try:
+        detail = service.get_agent_memory(project_id, agent_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return ApiResponse(data=AgentMemoryResponse(**detail))
+
+
+@router.get("/{project_id}/agents/{agent_id}/sessions", response_model=ApiResponse[AgentSessionsResponse])
+def get_agent_sessions_endpoint(
+    project_id: uuid.UUID,
+    agent_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> ApiResponse[AgentSessionsResponse]:
+    project = get_project(db, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="project not found")
+    service = SimulationService(db)
+    try:
+        detail = service.get_agent_sessions(project_id, agent_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return ApiResponse(data=AgentSessionsResponse(**detail))
+
+
 @router.post("/{project_id}/agents", response_model=ApiResponse[AgentItem])
 def create_agent_endpoint(
     project_id: uuid.UUID,
@@ -629,6 +717,7 @@ def get_simulation_endpoint(
             run=SimulationRunItem.model_validate(detail["run"]),
             states=[WorldStateItem.model_validate(item) for item in detail["states"]],
             events=[TimelineEventItem.model_validate(item) for item in detail["events"]],
+            round_summaries=list((detail["run"].summary_json or {}).get("round_summaries", [])),
         )
     )
 
@@ -658,6 +747,7 @@ def list_simulation_rounds_endpoint(
                 )
                 for item in detail["rounds"]
             ],
+            round_summaries=list((detail["run"].summary_json or {}).get("round_summaries", [])),
         )
     )
 
@@ -688,6 +778,14 @@ def get_simulation_round_endpoint(
                 round_no=round_item["round_no"],
                 state=WorldStateItem.model_validate(round_item["state"]) if round_item["state"] else None,
                 events=[TimelineEventItem.model_validate(event) for event in round_item["events"]],
+            ),
+            summary=next(
+                (
+                    item
+                    for item in (detail["run"].summary_json or {}).get("round_summaries", [])
+                    if item.get("round_no") == round_no
+                ),
+                None,
             ),
         )
     )

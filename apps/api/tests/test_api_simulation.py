@@ -72,6 +72,7 @@ class SimulationApiTest(unittest.TestCase):
             summary_json={
                 "decision_source_counts": {"llm_deepseek": 4},
                 "latest_decisions": [{"summary": "优先收集证据", "selected_action_type": "collect"}],
+                "round_summaries": [{"round_no": 1, "narrative_summary": "第1轮总结"}],
             },
             created_at=now,
             started_at=now,
@@ -132,6 +133,7 @@ class SimulationApiTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         payload = response.json()["data"]
         self.assertEqual(payload["run"]["summary_json"]["decision_source_counts"]["llm_deepseek"], 4)
+        self.assertEqual(payload["round_summaries"][0]["round_no"], 1)
         self.assertEqual(payload["events"][0]["payload_json"]["decision_summary"], "优先收集证据")
         self.assertEqual(payload["events"][0]["payload_json"]["decision_rationale"], "证据不足，先补充客观线索。")
         self.assertEqual(payload["events"][0]["payload_json"]["llm_raw_plan"]["provider"], "deepseek")
@@ -152,7 +154,7 @@ class SimulationApiTest(unittest.TestCase):
             current_round=2,
             stop_reason="completed",
             config_json={"provider": "rule"},
-            summary_json={},
+            summary_json={"round_summaries": [{"round_no": 1, "narrative_summary": "r1 summary"}]},
             created_at=now,
             started_at=now,
             finished_at=now,
@@ -205,6 +207,8 @@ class SimulationApiTest(unittest.TestCase):
         self.assertEqual(rounds_response.status_code, 200)
         self.assertEqual(round_response.status_code, 200)
         self.assertEqual(rounds_response.json()["data"]["rounds"][0]["round_no"], 1)
+        self.assertEqual(rounds_response.json()["data"]["round_summaries"][0]["narrative_summary"], "r1 summary")
+        self.assertEqual(round_response.json()["data"]["summary"]["round_no"], 1)
         self.assertEqual(round_response.json()["data"]["round"]["events"][0]["event_code"], "sim_round_01")
 
     def test_stream_endpoint_emits_sse_events(self) -> None:
@@ -269,7 +273,7 @@ class SimulationApiTest(unittest.TestCase):
                 )
             ],
             stats={"node_count": 2, "edge_count": 1},
-            metadata={"run_id": str(run_id), "graph_mode": "simulation_round", "round_no": 1},
+            metadata={"run_id": str(run_id), "graph_mode": "simulation_round", "round_no": 1, "graph_explanation": {"source_of_truth": "world_state_graph_snapshot"}},
         )
 
         with (
@@ -284,6 +288,7 @@ class SimulationApiTest(unittest.TestCase):
         self.assertEqual(run_graph_response.status_code, 200)
         self.assertEqual(round_graph_response.status_code, 200)
         self.assertEqual(run_graph_response.json()["data"]["metadata"]["run_id"], str(run_id))
+        self.assertIn("graph_explanation", run_graph_response.json()["data"]["metadata"])
         self.assertEqual(round_graph_response.json()["data"]["nodes"][1]["type"], "simulation_event")
         self.assertEqual(round_graph_response.json()["data"]["edges"][0]["attrs"]["source_type"], "simulation_delta")
 

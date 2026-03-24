@@ -62,6 +62,8 @@ class DecisionEngine:
                 DecisionResult(
                     agent_id=context.agent_id,
                     candidate_actions=actions,
+                    observation_summary=dict(graph_result.get("observation_summary") or {}),
+                    belief_updates=dict(graph_result.get("belief_updates") or {}),
                     decision_summary=final_decision.get("summary"),
                     decision_confidence=final_decision.get("confidence"),
                     selected_action_type=selected_action_type,

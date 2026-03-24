@@ -36,6 +36,51 @@ class AgentItem(BaseModel):
     updated_at: datetime
 
 
+class AgentTrajectoryPoint(BaseModel):
+    round_no: int
+    selected_action: str | None = None
+    last_actions: list[str] = Field(default_factory=list)
+    pressure_level: float | None = None
+    knowledge_score: float | None = None
+    visible_event_titles: list[str] = Field(default_factory=list)
+    belief_hints: list[str] = Field(default_factory=list)
+
+
+class AgentDetailResponse(BaseModel):
+    agent: AgentItem
+    entity_name: str | None = None
+    latest_state: dict = Field(default_factory=dict)
+    memory_view: dict = Field(default_factory=dict)
+    beliefs_view: dict = Field(default_factory=dict)
+    trajectory: list[AgentTrajectoryPoint] = Field(default_factory=list)
+
+
+class AgentMemoryResponse(BaseModel):
+    agent_id: UUID
+    entity_name: str | None = None
+    memory_view: dict = Field(default_factory=dict)
+    beliefs_view: dict = Field(default_factory=dict)
+    latest_state: dict = Field(default_factory=dict)
+
+
+class AgentSessionRound(BaseModel):
+    round_no: int
+    session_key: str | None = None
+    observation_summary: dict = Field(default_factory=dict)
+    belief_updates: dict = Field(default_factory=dict)
+    candidate_actions: list[dict] = Field(default_factory=list)
+    final_decision: dict = Field(default_factory=dict)
+    reflection_notes: list[str] = Field(default_factory=list)
+    llm_raw_plan: dict = Field(default_factory=dict)
+    llm_raw_reflection: dict = Field(default_factory=dict)
+
+
+class AgentSessionsResponse(BaseModel):
+    agent_id: UUID
+    entity_name: str | None = None
+    rounds: list[AgentSessionRound] = Field(default_factory=list)
+
+
 class AgentCreateRequest(BaseModel):
     entity_id: UUID
     role_type: str = Field(min_length=1, max_length=32)
