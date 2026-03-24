@@ -29,6 +29,20 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 
 建议在 `apps/api` 目录执行第 4 步。
 
+## 文件存储约定
+
+上传或导入的项目材料会保存在项目级目录：
+
+```bash
+data/uploads/<project_code>/documents/
+```
+
+这样做的目的是：
+
+- 项目隔离明确
+- 便于后续增加原始文件下载与预览
+- 删除项目时可以同步清理项目文件目录
+
 ## 健康检查
 
 ```bash
@@ -94,6 +108,36 @@ curl http://127.0.0.1:8000/api/v1/projects/<project_id>/simulations/<run_id>/rou
 - `llm_raw_plan`
 - `llm_raw_reflection`
 
+## Project Management APIs
+
+项目管理目前支持：
+
+```bash
+POST   /api/v1/projects
+GET    /api/v1/projects
+GET    /api/v1/projects/{project_id}
+PATCH  /api/v1/projects/{project_id}
+DELETE /api/v1/projects/{project_id}
+```
+
+`PATCH` 可用于项目重命名、描述更新、状态更新。
+
+## Document File APIs
+
+文档管理目前支持：
+
+```bash
+GET /api/v1/projects/{project_id}/documents
+GET /api/v1/projects/{project_id}/documents/{document_id}
+GET /api/v1/projects/{project_id}/documents/{document_id}/download
+GET /api/v1/projects/{project_id}/documents/{document_id}/preview
+```
+
+其中：
+
+- `download` 返回原始文件附件
+- `preview` 对 `txt/md/json` 返回文本预览，对 `pdf` 返回浏览器可内联预览的文件响应
+
 ## Simulation SSE Stream
 
 后端也支持通过 SSE 实时接收模拟推进过程，适合前端做动态演化展示：
@@ -153,3 +197,36 @@ curl http://127.0.0.1:8000/api/v1/projects/<project_id>/simulations/<run_id>/gra
 - `pressure_level`
 - `knowledge_score`
 - `selected_action`
+
+## Neo4j Graph Management APIs
+
+静态项目图谱现在以 Neo4j 为主存储与管理接口：
+
+```bash
+GET    /api/v1/projects/{project_id}/graph
+POST   /api/v1/projects/{project_id}/graph/sync
+POST   /api/v1/projects/{project_id}/graph/nodes
+PATCH  /api/v1/projects/{project_id}/graph/nodes/{node_id}
+DELETE /api/v1/projects/{project_id}/graph/nodes/{node_id}
+POST   /api/v1/projects/{project_id}/graph/edges
+PATCH  /api/v1/projects/{project_id}/graph/edges/{edge_id}
+DELETE /api/v1/projects/{project_id}/graph/edges/{edge_id}
+```
+
+说明：
+
+- `graph/sync` 会把 PostgreSQL 中抽取出的实体与关系同步到 Neo4j
+- `GET /graph` 会优先读取 Neo4j 图谱
+- 手动图谱编辑接口当前直接操作 Neo4j
+
+## Agent CRUD APIs
+
+角色管理目前支持：
+
+```bash
+POST   /api/v1/projects/{project_id}/agents/init
+GET    /api/v1/projects/{project_id}/agents
+POST   /api/v1/projects/{project_id}/agents
+PATCH  /api/v1/projects/{project_id}/agents/{agent_id}
+DELETE /api/v1/projects/{project_id}/agents/{agent_id}
+```

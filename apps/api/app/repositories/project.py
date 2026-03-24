@@ -43,6 +43,34 @@ def create_project(
     return project
 
 
+def update_project(
+    db: Session,
+    project: Project,
+    *,
+    name: str | None = None,
+    description: str | None = None,
+    status: str | None = None,
+    demo_dataset_code: str | None = None,
+) -> Project:
+    if name is not None:
+        project.name = name
+    if description is not None:
+        project.description = description
+    if status is not None:
+        project.status = status
+    if demo_dataset_code is not None:
+        project.demo_dataset_code = demo_dataset_code
+    db.add(project)
+    db.commit()
+    db.refresh(project)
+    return project
+
+
+def delete_project(db: Session, project: Project) -> None:
+    db.delete(project)
+    db.commit()
+
+
 def create_document(
     db: Session,
     *,
@@ -130,4 +158,3 @@ def project_summary_counts(db: Session, project_id: uuid.UUID) -> dict[str, int]
         "document_count": int(document_count),
         "job_count": int(job_count),
     }
-
