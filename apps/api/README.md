@@ -338,6 +338,7 @@ simulation 详情和 round 接口现在会直接返回每轮总结，便于做�
 POST /api/v1/projects/{project_id}/reports
 GET  /api/v1/projects/{project_id}/reports
 GET  /api/v1/projects/{project_id}/reports/{report_id}
+GET  /api/v1/projects/{project_id}/reports/{report_id}/download
 POST /api/v1/projects/{project_id}/reports/{report_id}/chat
 ```
 
@@ -367,3 +368,32 @@ POST /api/v1/projects/{project_id}/reports/{report_id}/chat
 - 报告 markdown
 - round summaries
 - turning points / citations
+
+`download` 当前支持：
+
+- 默认 `md`
+- `?format=json`
+
+## Demo Showcase Script
+
+如果你要从“项目创建 -> demo 导入 -> extract -> agents/init -> simulation -> dynamic graph -> report -> report chat”一键走通，可以直接运行：
+
+```bash
+cd apps/api
+chmod +x scripts/demo_showcase.sh
+./scripts/demo_showcase.sh
+```
+
+可选环境变量：
+
+```bash
+API_BASE_URL=http://127.0.0.1:8000/api/v1
+PROJECT_ID=<existing_project_id>
+PROJECT_NAME=Demo Showcase Project
+SCENARIO_TYPE=case_reasoning
+DEMO_DATASET_CODE=case_demo_001
+RUN_NAME=demo_showcase_run
+MAX_ROUNDS=2
+REPORT_TYPE=summary
+REPORT_QUESTION=请总结这次演化的关键转折和最重要的角色。
+```

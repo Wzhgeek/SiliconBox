@@ -244,6 +244,31 @@ class SimulationApiTest(unittest.TestCase):
         self.assertIn("event: simulation_completed", body)
         self.assertIn("event: simulation_result", body)
 
+    def test_agent_interactions_endpoint_returns_aggregate_payload(self) -> None:
+        project_id = uuid.uuid4()
+        run_id = uuid.uuid4()
+
+        with (
+            patch.object(projects_route, "get_project", return_value=SimpleNamespace(id=project_id)),
+            patch.object(projects_route, "SimulationService") as simulation_service_cls,
+        ):
+            simulation_service_cls.return_value.get_agent_interactions.return_value = {
+                "run_id": run_id,
+                "interaction_matrix": [
+                    {"source_agent_id": "a1", "target_agent_id": "a2", "action_type": "question", "count": 2}
+                ],
+                "influence_edges": [
+                    {"source_agent_id": "a1", "target_agent_id": "a2", "relation_type": "pressure_up", "round_no": 1}
+                ],
+                "agent_compare": [
+                    {"agent_id": "a1", "interaction_count": 2}
+                ],
+            }
+            response = self.client.get(f"/api/v1/projects/{project_id}/simulations/{run_id}/agent-interactions")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["data"]["interaction_matrix"][0]["count"], 2)
+
     def test_simulation_graph_endpoints_return_dynamic_graph_payload(self) -> None:
         project_id = uuid.uuid4()
         run_id = uuid.uuid4()

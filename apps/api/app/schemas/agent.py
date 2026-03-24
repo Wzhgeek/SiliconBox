@@ -81,6 +81,13 @@ class AgentSessionsResponse(BaseModel):
     rounds: list[AgentSessionRound] = Field(default_factory=list)
 
 
+class AgentInteractionsResponse(BaseModel):
+    run_id: UUID
+    interaction_matrix: list[dict] = Field(default_factory=list)
+    influence_edges: list[dict] = Field(default_factory=list)
+    agent_compare: list[dict] = Field(default_factory=list)
+
+
 class AgentCreateRequest(BaseModel):
     entity_id: UUID
     role_type: str = Field(min_length=1, max_length=32)

@@ -1574,6 +1574,68 @@
         }
       }
     },
+    "/api/v1/projects/{project_id}/graph/nodes/{node_id}/promote-to-agent": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Promote Graph Node To Agent Endpoint",
+        "operationId": "promote_graph_node_to_agent_endpoint_api_v1_projects__project_id__graph_nodes__node_id__promote_to_agent_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "node_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Node Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AgentItem_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{project_id}/simulations": {
       "post": {
         "tags": [
@@ -1778,6 +1840,59 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_SimulationRoundDetailResponse_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/simulations/{run_id}/agent-interactions": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Get Agent Interactions Endpoint",
+        "operationId": "get_agent_interactions_endpoint_api_v1_projects__project_id__simulations__run_id__agent_interactions_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_AgentInteractionsResponse_"
                 }
               }
             }
@@ -2316,6 +2431,67 @@
         }
       }
     },
+    "/api/v1/projects/{project_id}/reports/{report_id}/download": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Download Report Endpoint",
+        "operationId": "download_report_endpoint_api_v1_projects__project_id__reports__report_id__download_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Report Id"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "md",
+              "title": "Format"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{project_id}/reports/{report_id}/chat": {
       "post": {
         "tags": [
@@ -2578,6 +2754,44 @@
           "roles"
         ],
         "title": "AgentInitResponse"
+      },
+      "AgentInteractionsResponse": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Run Id"
+          },
+          "interaction_matrix": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Interaction Matrix"
+          },
+          "influence_edges": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Influence Edges"
+          },
+          "agent_compare": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Agent Compare"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id"
+        ],
+        "title": "AgentInteractionsResponse"
       },
       "AgentItem": {
         "properties": {
@@ -3034,6 +3248,28 @@
           "data"
         ],
         "title": "ApiResponse[AgentInitResponse]"
+      },
+      "ApiResponse_AgentInteractionsResponse_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "ok"
+          },
+          "data": {
+            "$ref": "#/components/schemas/AgentInteractionsResponse"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponse[AgentInteractionsResponse]"
       },
       "ApiResponse_AgentItem_": {
         "properties": {

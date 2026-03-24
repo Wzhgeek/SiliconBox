@@ -68,6 +68,10 @@ class SimulationService:
                 "intervention_context": intervention_context or {},
                 "parent_run_id": str(parent_run_id) if parent_run_id else None,
                 "based_on_branch_id": str(based_on_branch_id) if based_on_branch_id else None,
+                "base_graph_summary": {
+                    "entity_count": len(entities),
+                    "relationship_count": len(relationships),
+                },
             },
             summary_json={},
             current_round=max_rounds,
@@ -336,4 +340,78 @@ class SimulationService:
             "agent_id": agent_id,
             "entity_name": detail["entity_name"],
             "rounds": rounds,
+        }
+
+    def get_agent_interactions(self, project_id: uuid.UUID, run_id: uuid.UUID) -> dict:
+        detail = self.get_run_detail(project_id, run_id)
+        project_agents = {str(item.id): item for item in list_agents(self.db, project_id)}
+        states = detail["states"]
+        events_by_round: dict[int, list] = defaultdict(list)
+        for event in detail["events"]:
+            if event.round_no is not None:
+                events_by_round[event.round_no].append(event)
+
+        interaction_counts: dict[tuple[str, str, str], int] = defaultdict(int)
+        influence_edges: list[dict] = []
+        agent_compare: dict[str, dict] = {}
+        for state in states:
+            snapshot = state.snapshot_json
+            agent_states = {item.get("agent_id"): item for item in snapshot.get("agent_states", [])}
+            for delta in snapshot.get("relationship_deltas", []):
+                source_agent_id = str(delta.get("from_agent_id") or "")
+                target_entity_id = str(delta.get("to_entity_id") or "")
+                target_agent_id = next(
+                    (agent_id for agent_id, agent in project_agents.items() if str(agent.entity_id) == target_entity_id),
+                    None,
+                )
+                if not source_agent_id or not target_agent_id:
+                    continue
+                action_type = str(delta.get("action_type") or "unknown")
+                interaction_counts[(source_agent_id, target_agent_id, action_type)] += 1
+                influence_edges.append(
+                    {
+                        "source_agent_id": source_agent_id,
+                        "target_agent_id": target_agent_id,
+                        "relation_type": delta.get("impact"),
+                        "action_type": action_type,
+                        "round_no": state.round_no,
+                        "weight": interaction_counts[(source_agent_id, target_agent_id, action_type)],
+                        "cause_event_codes": [event.event_code for event in events_by_round.get(state.round_no, [])[:2]],
+                    }
+                )
+            for agent_id, state_item in agent_states.items():
+                if not agent_id:
+                    continue
+                agent_compare.setdefault(
+                    agent_id,
+                    {
+                        "agent_id": agent_id,
+                        "role_type": getattr(project_agents.get(agent_id), "role_type", None),
+                        "selected_action_history": [],
+                        "pressure_trend": [],
+                        "knowledge_trend": [],
+                        "interaction_count": 0,
+                    },
+                )
+                agent_compare[agent_id]["selected_action_history"].append(state_item.get("selected_action"))
+                agent_compare[agent_id]["pressure_trend"].append(state_item.get("pressure_level"))
+                agent_compare[agent_id]["knowledge_trend"].append(state_item.get("knowledge_score"))
+
+        for edge in influence_edges:
+            agent_compare[edge["source_agent_id"]]["interaction_count"] += 1
+
+        interaction_matrix = [
+            {
+                "source_agent_id": source,
+                "target_agent_id": target,
+                "action_type": action_type,
+                "count": count,
+            }
+            for (source, target, action_type), count in sorted(interaction_counts.items())
+        ]
+        return {
+            "run_id": run_id,
+            "interaction_matrix": interaction_matrix,
+            "influence_edges": influence_edges,
+            "agent_compare": list(agent_compare.values()),
         }

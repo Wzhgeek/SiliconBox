@@ -174,6 +174,8 @@ class ManagementApiTest(unittest.TestCase):
             create_resp = self.client.post(f"/api/v1/projects/{project_id}/reports", json={"run_id": str(run_id)})
             list_resp = self.client.get(f"/api/v1/projects/{project_id}/reports")
             detail_resp = self.client.get(f"/api/v1/projects/{project_id}/reports/{report_id}")
+            download_md_resp = self.client.get(f"/api/v1/projects/{project_id}/reports/{report_id}/download")
+            download_json_resp = self.client.get(f"/api/v1/projects/{project_id}/reports/{report_id}/download?format=json")
             chat_resp = self.client.post(
                 f"/api/v1/projects/{project_id}/reports/{report_id}/chat",
                 json={"message": "总结一下"},
@@ -182,7 +184,10 @@ class ManagementApiTest(unittest.TestCase):
         self.assertEqual(create_resp.status_code, 200)
         self.assertEqual(list_resp.status_code, 200)
         self.assertEqual(detail_resp.status_code, 200)
+        self.assertEqual(download_md_resp.status_code, 200)
+        self.assertEqual(download_json_resp.status_code, 200)
         self.assertEqual(chat_resp.status_code, 200)
+        self.assertIn("attachment;", download_md_resp.headers.get("content-disposition", ""))
         self.assertEqual(chat_resp.json()["data"]["source_method"], "rule_report_chat")
 
     def test_document_download_and_preview_endpoints(self) -> None:
@@ -298,6 +303,35 @@ class ManagementApiTest(unittest.TestCase):
         self.assertEqual(update_edge_resp.status_code, 200)
         self.assertEqual(delete_node_resp.status_code, 200)
         self.assertEqual(delete_edge_resp.status_code, 200)
+
+    def test_promote_graph_node_to_agent_endpoint(self) -> None:
+        project_id = uuid.uuid4()
+        entity_id = uuid.uuid4()
+        agent = SimpleNamespace(
+            id=uuid.uuid4(),
+            project_id=project_id,
+            entity_id=entity_id,
+            role_type="investigator",
+            status="active",
+            goals_json=[],
+            beliefs_json=[],
+            traits_json=[],
+            knowledge_scope_json=[],
+            relations_json=[],
+            action_space_json=[],
+            persona_json={},
+            init_source="manual",
+            created_at="2026-03-24T00:00:00Z",
+            updated_at="2026-03-24T00:00:00Z",
+        )
+        with patch.object(projects_route, "GraphService") as graph_service_cls:
+            graph_service_cls.return_value.promote_node_to_agent.return_value = agent
+            response = self.client.post(
+                f"/api/v1/projects/{project_id}/graph/nodes/{entity_id}/promote-to-agent",
+                json={"entity_id": str(entity_id), "role_type": "investigator"},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["data"]["entity_id"], str(entity_id))
 
 
 if __name__ == "__main__":

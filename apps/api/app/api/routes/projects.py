@@ -14,6 +14,7 @@ from fastapi import HTTPException
 from fastapi import Query
 from fastapi import UploadFile
 from fastapi.responses import FileResponse
+from fastapi.responses import JSONResponse
 from fastapi.responses import PlainTextResponse
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
@@ -64,6 +65,7 @@ from app.schemas.agent import AgentCreateRequest
 from app.schemas.agent import AgentDetailResponse
 from app.schemas.agent import AgentInitRequest
 from app.schemas.agent import AgentInitResponse
+from app.schemas.agent import AgentInteractionsResponse
 from app.schemas.agent import AgentItem
 from app.schemas.agent import AgentMemoryResponse
 from app.schemas.agent import AgentSessionsResponse
@@ -612,6 +614,21 @@ def get_agent_sessions_endpoint(
     return ApiResponse(data=AgentSessionsResponse(**detail))
 
 
+@router.post("/{project_id}/graph/nodes/{node_id}/promote-to-agent", response_model=ApiResponse[AgentItem])
+def promote_graph_node_to_agent_endpoint(
+    project_id: uuid.UUID,
+    node_id: str,
+    payload: AgentCreateRequest,
+    db: Session = Depends(get_db),
+) -> ApiResponse[AgentItem]:
+    service = GraphService(db)
+    try:
+        agent = service.promote_node_to_agent(project_id, node_id, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return ApiResponse(data=AgentItem.model_validate(agent))
+
+
 @router.post("/{project_id}/agents", response_model=ApiResponse[AgentItem])
 def create_agent_endpoint(
     project_id: uuid.UUID,
@@ -796,6 +813,23 @@ def get_simulation_round_endpoint(
             ),
         )
     )
+
+
+@router.get("/{project_id}/simulations/{run_id}/agent-interactions", response_model=ApiResponse[AgentInteractionsResponse])
+def get_agent_interactions_endpoint(
+    project_id: uuid.UUID,
+    run_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> ApiResponse[AgentInteractionsResponse]:
+    project = get_project(db, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="project not found")
+    service = SimulationService(db)
+    try:
+        detail = service.get_agent_interactions(project_id, run_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return ApiResponse(data=AgentInteractionsResponse(**detail))
 
 
 @router.post("/{project_id}/simulations/stream")
@@ -1015,6 +1049,33 @@ def get_report_endpoint(
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return ApiResponse(data=ReportItem.model_validate(item))
+
+
+@router.get("/{project_id}/reports/{report_id}/download")
+def download_report_endpoint(
+    project_id: uuid.UUID,
+    report_id: uuid.UUID,
+    format: str = Query(default="md"),
+    db: Session = Depends(get_db),
+):
+    service = ReportService(db)
+    try:
+        item = service.get(project_id=project_id, report_id=report_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    safe_title = item.title.replace("/", "-").replace("\\", "-").strip() or "report"
+    if format == "json":
+        filename = f"{safe_title}.json"
+        return JSONResponse(
+            content=item.report_json,
+            headers={"Content-Disposition": _content_disposition("attachment", filename)},
+        )
+    filename = f"{safe_title}.md"
+    return PlainTextResponse(
+        content=item.markdown_content or "",
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": _content_disposition("attachment", filename)},
+    )
 
 
 @router.post("/{project_id}/reports/{report_id}/chat", response_model=ApiResponse[ReportChatResponse])
