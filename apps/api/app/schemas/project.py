@@ -13,6 +13,13 @@ class ProjectCreateRequest(BaseModel):
     demo_dataset_code: str | None = None
 
 
+class ProjectUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    description: str | None = None
+    status: str | None = None
+    demo_dataset_code: str | None = None
+
+
 class ProjectItem(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -54,6 +61,14 @@ class DocumentCreateResponse(BaseModel):
     parse_status: str
 
 
+class DocumentFileResponse(BaseModel):
+    document_id: UUID
+    filename: str
+    content_type: str
+    storage_path: str
+    mode: str
+
+
 class DemoImportRequest(BaseModel):
     demo_dataset_code: str
 
@@ -72,4 +87,3 @@ class JobItem(BaseModel):
     started_at: datetime | None = None
     finished_at: datetime | None = None
     created_at: datetime
-

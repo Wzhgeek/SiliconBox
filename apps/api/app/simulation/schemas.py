@@ -22,6 +22,7 @@ class WorldStateSnapshot:
     agent_states: list[dict[str, Any]] = field(default_factory=list)
     entity_states: list[dict[str, Any]] = field(default_factory=list)
     relationship_deltas: list[dict[str, Any]] = field(default_factory=list)
+    graph_snapshot: dict[str, Any] = field(default_factory=dict)
     active_variables: list[dict[str, Any]] = field(default_factory=list)
     recent_event_ids: list[str] = field(default_factory=list)
     metrics: dict[str, Any] = field(default_factory=dict)
@@ -33,6 +34,7 @@ class WorldStateSnapshot:
             "agent_states": self.agent_states,
             "entity_states": self.entity_states,
             "relationship_deltas": self.relationship_deltas,
+            "graph_snapshot": self.graph_snapshot,
             "active_variables": self.active_variables,
             "recent_event_ids": self.recent_event_ids,
             "metrics": self.metrics,
@@ -47,6 +49,7 @@ class Observation:
     visible_events: list[dict[str, Any]] = field(default_factory=list)
     known_entities: list[dict[str, Any]] = field(default_factory=list)
     known_relations: list[dict[str, Any]] = field(default_factory=list)
+    graph_neighbors: list[dict[str, Any]] = field(default_factory=list)
     local_metrics: dict[str, Any] = field(default_factory=dict)
     intervention_hints: list[dict[str, Any]] = field(default_factory=list)
 
@@ -57,6 +60,7 @@ class Observation:
             "visible_events": self.visible_events,
             "known_entities": self.known_entities,
             "known_relations": self.known_relations,
+            "graph_neighbors": self.graph_neighbors,
             "local_metrics": self.local_metrics,
             "intervention_hints": self.intervention_hints,
         }

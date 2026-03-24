@@ -16,6 +16,7 @@ from app.repositories.extraction import create_timeline_events
 from app.repositories.project import create_job
 from app.repositories.project import get_project
 from app.repositories.project import list_documents
+from app.services.graph_service import GraphService
 
 
 class ExtractionService:
@@ -137,6 +138,7 @@ class ExtractionService:
                 "timeline_event_count": len(timeline_rows),
             },
         )
+        GraphService(self.db).sync_project_graph(project.id)
         return {
             "job_id": job.id,
             "status": job.status,

@@ -34,9 +34,8 @@ def get_demo_document_payload(demo_dataset_code: str) -> dict:
 
 
 def ensure_demo_storage(project_code: str, storage_filename: str, content_text: str) -> str:
-    base_dir = Path("data/uploads") / project_code
+    base_dir = Path("data/uploads") / project_code / "documents"
     base_dir.mkdir(parents=True, exist_ok=True)
     file_path = base_dir / storage_filename
     file_path.write_text(content_text, encoding="utf-8")
     return str(file_path)
-

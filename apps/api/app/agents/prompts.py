@@ -15,15 +15,29 @@ def build_action_reason(role_type: str, action_type: str, round_no: int) -> str:
 
 
 def build_plan_actions_prompt(agent_context: dict) -> str:
+    observation = agent_context.get("observation", {})
+    prompt_context = {
+        **agent_context,
+        "observation": {
+            "round_no": observation.get("round_no"),
+            "visible_events": observation.get("visible_events", [])[-4:],
+            "known_entities": observation.get("known_entities", [])[:6],
+            "known_relations": observation.get("known_relations", [])[:8],
+            "graph_neighbors": observation.get("graph_neighbors", [])[:6],
+            "local_metrics": observation.get("local_metrics", {}),
+            "intervention_hints": observation.get("intervention_hints", []),
+        },
+    }
     return (
         "你是模拟引擎中的单个Agent决策器。"
         "请只基于给定上下文，从 action_space 中选择最多2个候选动作。"
+        "上下文中的 known_relations、graph_neighbors 和 visible_events 代表当前轮已经演化后的关系图谱和新信息，你必须据此判断下一步行动。"
         "不要解释，不要输出 Markdown，不要输出代码块。"
         "只返回一个 JSON 对象，格式为："
         '{"candidate_actions":[{"action_type":"...","reason":"...","confidence":0.0,"expected_effects":["..."],"preconditions":["..."],"parameters":{},"target_entity_id":null,"target_event_id":null}]}。'
         "如果你无法稳定生成完整对象，允许退化为字符串数组，但优先返回对象数组。"
         "candidate_actions 中只能出现 action_space 内的动作，且最多 2 个。confidence 必须是 0 到 1 之间的小数。"
-        f"\nagent_context={agent_context}"
+        f"\nagent_context={prompt_context}"
     )
 
 

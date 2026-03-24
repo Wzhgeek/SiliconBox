@@ -5,6 +5,8 @@ from collections.abc import Callable
 from sqlalchemy.orm import Session
 
 from app.repositories.agent import list_agents
+from app.repositories.extraction import list_entities
+from app.repositories.extraction import list_relationships
 from app.repositories.project import get_project
 from app.repositories.branch import get_branch
 from app.repositories.simulation import create_simulation_run
@@ -44,6 +46,8 @@ class SimulationService:
         agents = list_agents(self.db, project_id)
         if not agents:
             raise ValueError("no agents available; run agents/init first")
+        entities = list_entities(self.db, project_id)
+        relationships = list_relationships(self.db, project_id)
 
         branch_source = None
         if based_on_branch_id:
@@ -86,6 +90,8 @@ class SimulationService:
             run_id=run.id,
             config=config,
             agents=agents,
+            entities=entities,
+            relationships=relationships,
             event_callback=event_callback,
         )
 

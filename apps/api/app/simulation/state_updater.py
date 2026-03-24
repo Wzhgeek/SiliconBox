@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from copy import deepcopy
+
 from app.simulation.schemas import WorldStateSnapshot
 
 
@@ -97,6 +99,7 @@ class StateUpdater:
         relationship_deltas = [
             {
                 "from_agent_id": action.actor_agent_id,
+                "from_entity_id": action.actor_entity_id,
                 "to_entity_id": action.target_entity_id,
                 "action_type": action.action_type,
                 "impact": "trust_up" if action.action_type in {"speak", "clarify", "respond"} else "pressure_up",
@@ -104,6 +107,15 @@ class StateUpdater:
             for action in accepted_actions
             if action.target_entity_id
         ]
+
+        graph_snapshot = self._update_graph_snapshot(
+            current_state=current_state,
+            accepted_actions=accepted_actions,
+            events=events,
+            entity_states=entity_states,
+            agent_states=agent_states,
+            relationship_deltas=relationship_deltas,
+        )
 
         active_variables = list(current_state.active_variables)
         active_variables.extend(
@@ -118,8 +130,105 @@ class StateUpdater:
             agent_states=agent_states,
             entity_states=entity_states,
             relationship_deltas=relationship_deltas,
+            graph_snapshot=graph_snapshot,
             active_variables=active_variables[-8:],
             recent_event_ids=[],
             metrics=metrics,
             branch_source=current_state.branch_source,
         )
+
+    def _update_graph_snapshot(
+        self,
+        *,
+        current_state: WorldStateSnapshot,
+        accepted_actions: list,
+        events: list[dict],
+        entity_states: list[dict],
+        agent_states: list[dict],
+        relationship_deltas: list[dict],
+    ) -> dict:
+        graph_snapshot = deepcopy(current_state.graph_snapshot or {"nodes": [], "edges": []})
+        nodes = graph_snapshot.setdefault("nodes", [])
+        edges = graph_snapshot.setdefault("edges", [])
+
+        node_map = {item["id"]: item for item in nodes if item.get("id")}
+        for entity_state in entity_states:
+            node = node_map.get(entity_state["entity_id"])
+            if node is None:
+                continue
+            attrs = dict(node.get("attrs") or {})
+            attrs["dynamic_state"] = entity_state
+            matching_agent_state = next((item for item in agent_states if item.get("entity_id") == entity_state["entity_id"]), None)
+            if matching_agent_state:
+                attrs["agent_state"] = matching_agent_state
+            node["attrs"] = attrs
+
+        edge_map = {item["id"]: item for item in edges if item.get("id")}
+        for delta_index, delta in enumerate(relationship_deltas, start=1):
+            source = delta.get("from_entity_id")
+            target = delta.get("to_entity_id")
+            if not source or not target:
+                continue
+            impact = delta.get("impact") or "dynamic"
+            edge_id = f"dynamic:{source}:{target}:{impact}"
+            existing = edge_map.get(edge_id)
+            if existing:
+                existing["weight"] = round(float(existing.get("weight") or 0) + 0.1, 2)
+                existing["attrs"] = {
+                    **(existing.get("attrs") or {}),
+                    "last_action_type": delta.get("action_type"),
+                    "last_impact": impact,
+                }
+                continue
+            new_edge = {
+                "id": edge_id,
+                "source": source,
+                "target": target,
+                "type": impact,
+                "weight": 0.1,
+                "attrs": {
+                    "source_type": "simulation_delta",
+                    "last_action_type": delta.get("action_type"),
+                    "last_impact": impact,
+                },
+            }
+            edges.append(new_edge)
+            edge_map[edge_id] = new_edge
+
+        for event_index, event in enumerate(events, start=1):
+            event_identifier = (
+                event.get("event_code_suffix")
+                or event.get("event_code")
+                or f"round-{current_state.round_no}-event-{event_index}"
+            )
+            event_node_id = f"event:{event_identifier}"
+            if event_node_id not in node_map:
+                event_node = {
+                    "id": event_node_id,
+                    "label": event.get("title") or event_identifier,
+                    "type": event.get("event_type") or "simulation_event",
+                    "attrs": {
+                        "round_no": event.get("round_no", current_state.round_no),
+                        "event_type": event.get("event_type", "simulation_event"),
+                        "decision_source": (event.get("payload_json") or {}).get("decision_source"),
+                        "decision_summary": (event.get("payload_json") or {}).get("decision_summary"),
+                    },
+                }
+                nodes.append(event_node)
+                node_map[event_node_id] = event_node
+            for related_entity_id in event.get("related_entity_ids") or []:
+                event_edge_id = f"involves:{event_node_id}:{related_entity_id}"
+                if event_edge_id in edge_map:
+                    continue
+                new_edge = {
+                    "id": event_edge_id,
+                    "source": event_node_id,
+                    "target": related_entity_id,
+                    "type": "involves",
+                    "weight": 1.0,
+                    "attrs": {"source_type": "simulation_event"},
+                }
+                edges.append(new_edge)
+                edge_map[event_edge_id] = new_edge
+
+        return graph_snapshot

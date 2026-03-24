@@ -61,6 +61,34 @@ class GraphResponse(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
+class GraphNodeCreateRequest(BaseModel):
+    id: str | None = None
+    label: str
+    type: str
+    attrs: dict[str, Any] = Field(default_factory=dict)
+
+
+class GraphNodeUpdateRequest(BaseModel):
+    label: str | None = None
+    type: str | None = None
+    attrs: dict[str, Any] | None = None
+
+
+class GraphEdgeCreateRequest(BaseModel):
+    id: str | None = None
+    source: str
+    target: str
+    type: str
+    weight: float | None = None
+    attrs: dict[str, Any] = Field(default_factory=dict)
+
+
+class GraphEdgeUpdateRequest(BaseModel):
+    type: str | None = None
+    weight: float | None = None
+    attrs: dict[str, Any] | None = None
+
+
 class TimelineEventItem(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

@@ -21,6 +21,13 @@ def create_agents(db: Session, agents: list[Agent]) -> list[Agent]:
     return agents
 
 
+def create_agent(db: Session, agent: Agent) -> Agent:
+    db.add(agent)
+    db.commit()
+    db.refresh(agent)
+    return agent
+
+
 def list_agents(db: Session, project_id: uuid.UUID) -> list[Agent]:
     stmt = text(
         """
@@ -66,3 +73,20 @@ def list_agents(db: Session, project_id: uuid.UUID) -> list[Agent]:
         )
         for row in rows
     ]
+
+
+def get_agent(db: Session, project_id: uuid.UUID, agent_id: uuid.UUID) -> Agent | None:
+    stmt = select(Agent).where(Agent.project_id == project_id, Agent.id == agent_id)
+    return db.scalar(stmt)
+
+
+def update_agent(db: Session, agent: Agent) -> Agent:
+    db.add(agent)
+    db.commit()
+    db.refresh(agent)
+    return agent
+
+
+def delete_agent(db: Session, agent: Agent) -> None:
+    db.delete(agent)
+    db.commit()

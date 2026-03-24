@@ -31,9 +31,11 @@ class SimulationOrchestrator:
         run_id: uuid.UUID,
         config: SimulationRunConfig,
         agents: list,
+        entities: list,
+        relationships: list,
         event_callback: Callable[[dict], None] | None = None,
     ) -> tuple[list[WorldState], list[TimelineEvent], list[HypothesisBranch], dict]:
-        current_state = self._initial_state(config=config, agents=agents)
+        current_state = self._initial_state(config=config, agents=agents, entities=entities, relationships=relationships)
         world_state_rows: list[WorldState] = []
         timeline_rows: list[TimelineEvent] = []
         branch_rows: list[HypothesisBranch] = []
@@ -232,12 +234,39 @@ class SimulationOrchestrator:
             event_callback({"type": "simulation_completed", "summary": summary})
         return world_state_rows, timeline_rows, branch_rows, summary
 
-    def _initial_state(self, *, config: SimulationRunConfig, agents: list) -> WorldStateSnapshot:
+    def _initial_state(self, *, config: SimulationRunConfig, agents: list, entities: list, relationships: list) -> WorldStateSnapshot:
         metrics = {"active_agents": len(agents), "scenario_type": config.scenario_type, "tension_level": 0.1}
         if config.scenario_type == "social_opinion":
             metrics.update({"public_sentiment": 0.0, "attention_level": 0})
         else:
             metrics.update({"suspicion_score": 0.0, "investigation_progress": 0, "witness_cooperation": 0.15})
+
+        graph_snapshot = {
+            "nodes": [
+                {
+                    "id": str(entity.id),
+                    "label": entity.name,
+                    "type": entity.entity_type,
+                    "attrs": {
+                        **(entity.attrs_json or {}),
+                        "entity_code": entity.entity_code,
+                        "summary": entity.summary,
+                    },
+                }
+                for entity in entities
+            ],
+            "edges": [
+                {
+                    "id": str(relationship.id),
+                    "source": str(relationship.from_entity_id),
+                    "target": str(relationship.to_entity_id),
+                    "type": relationship.relation_type,
+                    "weight": relationship.weight,
+                    "attrs": dict(relationship.attrs_json or {}),
+                }
+                for relationship in relationships
+            ],
+        }
 
         return WorldStateSnapshot(
             round_no=1,
@@ -261,5 +290,6 @@ class SimulationOrchestrator:
                 }
                 for agent in agents
             ],
+            graph_snapshot=graph_snapshot,
             metrics=metrics,
         )

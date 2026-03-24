@@ -4,32 +4,43 @@ import json
 from pathlib import Path
 from queue import Queue
 from threading import Thread
+from urllib.parse import quote
 
 from fastapi import APIRouter
 from fastapi import Depends
 from fastapi import File
 from fastapi import Form
 from fastapi import HTTPException
+from fastapi import Query
 from fastapi import UploadFile
+from fastapi.responses import FileResponse
+from fastapi.responses import PlainTextResponse
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.db.session import SessionLocal
 from app.db.session import get_db
+from app.db.neo4j import neo4j_clear_project_graph
 from app.repositories.project import create_document
 from app.repositories.project import create_job
 from app.repositories.project import create_project
+from app.repositories.project import delete_project
 from app.repositories.project import get_document
 from app.repositories.project import get_project
 from app.repositories.project import list_documents
 from app.repositories.project import list_projects
 from app.repositories.project import project_summary_counts
+from app.repositories.project import update_project
 from app.schemas.common import ApiResponse
 from app.schemas.extraction import EntityItem
 from app.schemas.extraction import ExtractRequest
 from app.schemas.extraction import ExtractResponse
 from app.schemas.extraction import GraphEdge
+from app.schemas.extraction import GraphEdgeCreateRequest
+from app.schemas.extraction import GraphEdgeUpdateRequest
 from app.schemas.extraction import GraphNode
+from app.schemas.extraction import GraphNodeCreateRequest
+from app.schemas.extraction import GraphNodeUpdateRequest
 from app.schemas.extraction import GraphResponse
 from app.schemas.extraction import TimelineEventItem
 from app.schemas.project import DemoImportRequest
@@ -38,15 +49,24 @@ from app.schemas.project import DocumentItem
 from app.schemas.project import ProjectCreateRequest
 from app.schemas.project import ProjectDetail
 from app.schemas.project import ProjectItem
+from app.schemas.project import ProjectUpdateRequest
 from app.repositories.extraction import list_entities
 from app.repositories.extraction import list_relationships
 from app.repositories.extraction import list_timeline_events
+from app.repositories.agent import create_agent
+from app.repositories.agent import delete_agent
+from app.repositories.agent import get_agent
 from app.repositories.agent import list_agents
+from app.repositories.agent import update_agent
+from app.models.agent import Agent
+from app.schemas.agent import AgentCreateRequest
 from app.schemas.agent import AgentInitRequest
 from app.schemas.agent import AgentInitResponse
 from app.schemas.agent import AgentItem
+from app.schemas.agent import AgentUpdateRequest
 from app.services.agent_service import AgentInitializationService
 from app.services.extraction_service import ExtractionService
+from app.services.graph_service import GraphService
 from app.schemas.simulation import SimulationCreateRequest
 from app.schemas.simulation import SimulationCreateResponse
 from app.schemas.simulation import SimulationDetailResponse
@@ -75,6 +95,26 @@ def _build_project_code(name: str) -> str:
     normalized = "-".join(part for part in normalized.split("-") if part)
     normalized = normalized[:40] or "project"
     return f"{normalized}-{uuid.uuid4().hex[:8]}"
+
+
+def _project_storage_dir(project_code: str) -> Path:
+    return Path("data/uploads") / project_code / "documents"
+
+
+def _resolve_document_content_type(file_type: str) -> str:
+    normalized = file_type.lower()
+    return {
+        "txt": "text/plain; charset=utf-8",
+        "md": "text/markdown; charset=utf-8",
+        "json": "application/json",
+        "pdf": "application/pdf",
+    }.get(normalized, "application/octet-stream")
+
+
+def _content_disposition(disposition: str, filename: str) -> str:
+    ascii_fallback = "".join(ch if ord(ch) < 128 else "_" for ch in filename) or "download"
+    encoded = quote(filename)
+    return f"{disposition}; filename=\"{ascii_fallback}\"; filename*=UTF-8''{encoded}"
 
 
 @router.post("", response_model=ApiResponse[ProjectItem])
@@ -113,6 +153,45 @@ def get_project_endpoint(project_id: uuid.UUID, db: Session = Depends(get_db)) -
     )
 
 
+@router.patch("/{project_id}", response_model=ApiResponse[ProjectItem])
+def update_project_endpoint(
+    project_id: uuid.UUID,
+    payload: ProjectUpdateRequest,
+    db: Session = Depends(get_db),
+) -> ApiResponse[ProjectItem]:
+    project = get_project(db, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="project not found")
+    updated = update_project(
+        db,
+        project,
+        name=payload.name,
+        description=payload.description,
+        status=payload.status,
+        demo_dataset_code=payload.demo_dataset_code,
+    )
+    return ApiResponse(data=ProjectItem.model_validate(updated))
+
+
+@router.delete("/{project_id}", response_model=ApiResponse[dict[str, str]])
+def delete_project_endpoint(
+    project_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> ApiResponse[dict[str, str]]:
+    project = get_project(db, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="project not found")
+    storage_dir = Path("data/uploads") / project.code
+    try:
+        neo4j_clear_project_graph(str(project_id))
+    except Exception:
+        pass
+    delete_project(db, project)
+    if storage_dir.exists():
+        shutil.rmtree(storage_dir, ignore_errors=True)
+    return ApiResponse(data={"project_id": str(project_id), "status": "deleted"})
+
+
 @router.post("/{project_id}/documents", response_model=ApiResponse[DocumentCreateResponse])
 def upload_document_endpoint(
     project_id: uuid.UUID,
@@ -126,9 +205,10 @@ def upload_document_endpoint(
         raise HTTPException(status_code=404, detail="project not found")
 
     suffix = Path(file.filename or "upload.txt").suffix.lower().lstrip(".") or "txt"
-    storage_dir = Path("data/uploads") / project.code
+    storage_dir = _project_storage_dir(project.code)
     storage_dir.mkdir(parents=True, exist_ok=True)
-    storage_path = storage_dir / (file.filename or f"{uuid.uuid4().hex}.{suffix}")
+    safe_name = Path(file.filename or f"{uuid.uuid4().hex}.{suffix}").name
+    storage_path = storage_dir / f"{uuid.uuid4().hex}_{safe_name}"
     with storage_path.open("wb") as buffer:
         shutil.copyfileobj(file.file, buffer)
 
@@ -156,6 +236,58 @@ def upload_document_endpoint(
         result_json={"parse_status": document.parse_status},
     )
     return ApiResponse(data=DocumentCreateResponse(document_id=document.id, parse_status=document.parse_status))
+
+
+@router.get("/{project_id}/documents/{document_id}/download")
+def download_document_endpoint(
+    project_id: uuid.UUID,
+    document_id: uuid.UUID,
+    db: Session = Depends(get_db),
+):
+    document = get_document(db, project_id, document_id)
+    if not document:
+        raise HTTPException(status_code=404, detail="document not found")
+    path = Path(document.storage_path)
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="stored file not found")
+    filename = (
+        document.meta_json.get("original_filename")
+        or document.meta_json.get("storage_filename")
+        or document.name
+        or path.name
+    )
+    return FileResponse(
+        path=path,
+        media_type=_resolve_document_content_type(document.file_type),
+        filename=filename,
+        headers={"Content-Disposition": _content_disposition("attachment", filename)},
+    )
+
+
+@router.get("/{project_id}/documents/{document_id}/preview")
+def preview_document_endpoint(
+    project_id: uuid.UUID,
+    document_id: uuid.UUID,
+    mode: str = Query(default="inline"),
+    db: Session = Depends(get_db),
+):
+    document = get_document(db, project_id, document_id)
+    if not document:
+        raise HTTPException(status_code=404, detail="document not found")
+    path = Path(document.storage_path)
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="stored file not found")
+    content_type = _resolve_document_content_type(document.file_type)
+    if document.file_type.lower() in {"txt", "md", "json"}:
+        content = document.content_text if document.content_text is not None else path.read_text(encoding="utf-8")
+        return PlainTextResponse(content=content, media_type=content_type)
+    disposition = "inline" if mode != "download" else "attachment"
+    return FileResponse(
+        path=path,
+        media_type=content_type,
+        filename=path.name,
+        headers={"Content-Disposition": _content_disposition(disposition, path.name)},
+    )
 
 
 @router.post("/{project_id}/extract", response_model=ApiResponse[ExtractResponse])
@@ -200,40 +332,111 @@ def get_graph_endpoint(
     project_id: uuid.UUID,
     db: Session = Depends(get_db),
 ) -> ApiResponse[GraphResponse]:
-    project = get_project(db, project_id)
-    if not project:
-        raise HTTPException(status_code=404, detail="project not found")
+    service = GraphService(db)
+    try:
+        graph = service.get_graph(project_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return ApiResponse(data=graph)
 
-    entity_rows = list_entities(db, project_id)
-    relationship_rows = list_relationships(db, project_id)
-    entity_map = {str(item.id): item for item in entity_rows}
-    nodes = [
-        GraphNode(
-            id=str(item.id),
-            label=item.name,
-            type=item.entity_type,
-            attrs=item.attrs_json,
-        )
-        for item in entity_rows
-    ]
-    edges = [
-        GraphEdge(
-            id=str(item.id),
-            source=str(item.from_entity_id),
-            target=str(item.to_entity_id),
-            type=item.relation_type,
-            weight=item.weight,
-        )
-        for item in relationship_rows
-        if str(item.from_entity_id) in entity_map and str(item.to_entity_id) in entity_map
-    ]
-    return ApiResponse(
-        data=GraphResponse(
-            nodes=nodes,
-            edges=edges,
-            stats={"node_count": len(nodes), "edge_count": len(edges)},
-        )
-    )
+
+@router.post("/{project_id}/graph/sync", response_model=ApiResponse[GraphResponse])
+def sync_graph_endpoint(
+    project_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> ApiResponse[GraphResponse]:
+    service = GraphService(db)
+    try:
+        graph = service.sync_project_graph(project_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return ApiResponse(data=graph)
+
+
+@router.post("/{project_id}/graph/nodes", response_model=ApiResponse[GraphNode])
+def create_graph_node_endpoint(
+    project_id: uuid.UUID,
+    payload: GraphNodeCreateRequest,
+    db: Session = Depends(get_db),
+) -> ApiResponse[GraphNode]:
+    service = GraphService(db)
+    try:
+        node = service.create_node(project_id, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return ApiResponse(data=node)
+
+
+@router.patch("/{project_id}/graph/nodes/{node_id}", response_model=ApiResponse[GraphNode])
+def update_graph_node_endpoint(
+    project_id: uuid.UUID,
+    node_id: str,
+    payload: GraphNodeUpdateRequest,
+    db: Session = Depends(get_db),
+) -> ApiResponse[GraphNode]:
+    service = GraphService(db)
+    try:
+        node = service.update_node(project_id, node_id, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return ApiResponse(data=node)
+
+
+@router.delete("/{project_id}/graph/nodes/{node_id}", response_model=ApiResponse[dict[str, str]])
+def delete_graph_node_endpoint(
+    project_id: uuid.UUID,
+    node_id: str,
+    db: Session = Depends(get_db),
+) -> ApiResponse[dict[str, str]]:
+    service = GraphService(db)
+    try:
+        service.delete_node(project_id, node_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return ApiResponse(data={"node_id": node_id, "status": "deleted"})
+
+
+@router.post("/{project_id}/graph/edges", response_model=ApiResponse[GraphEdge])
+def create_graph_edge_endpoint(
+    project_id: uuid.UUID,
+    payload: GraphEdgeCreateRequest,
+    db: Session = Depends(get_db),
+) -> ApiResponse[GraphEdge]:
+    service = GraphService(db)
+    try:
+        edge = service.create_edge(project_id, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return ApiResponse(data=edge)
+
+
+@router.patch("/{project_id}/graph/edges/{edge_id}", response_model=ApiResponse[GraphEdge])
+def update_graph_edge_endpoint(
+    project_id: uuid.UUID,
+    edge_id: str,
+    payload: GraphEdgeUpdateRequest,
+    db: Session = Depends(get_db),
+) -> ApiResponse[GraphEdge]:
+    service = GraphService(db)
+    try:
+        edge = service.update_edge(project_id, edge_id, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return ApiResponse(data=edge)
+
+
+@router.delete("/{project_id}/graph/edges/{edge_id}", response_model=ApiResponse[dict[str, str]])
+def delete_graph_edge_endpoint(
+    project_id: uuid.UUID,
+    edge_id: str,
+    db: Session = Depends(get_db),
+) -> ApiResponse[dict[str, str]]:
+    service = GraphService(db)
+    try:
+        service.delete_edge(project_id, edge_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return ApiResponse(data={"edge_id": edge_id, "status": "deleted"})
 
 
 @router.get("/{project_id}/simulations/{run_id}/graph", response_model=ApiResponse[GraphResponse])
@@ -312,6 +515,75 @@ def list_agents_endpoint(
         raise HTTPException(status_code=404, detail="project not found")
     items = [AgentItem.model_validate(item) for item in list_agents(db, project_id)]
     return ApiResponse(data=items)
+
+
+@router.post("/{project_id}/agents", response_model=ApiResponse[AgentItem])
+def create_agent_endpoint(
+    project_id: uuid.UUID,
+    payload: AgentCreateRequest,
+    db: Session = Depends(get_db),
+) -> ApiResponse[AgentItem]:
+    project = get_project(db, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="project not found")
+    agent = Agent(
+        id=uuid.uuid4(),
+        project_id=project_id,
+        entity_id=payload.entity_id,
+        role_type=payload.role_type,
+        status=payload.status,
+        goals_json=payload.goals_json,
+        beliefs_json=payload.beliefs_json,
+        traits_json=payload.traits_json,
+        knowledge_scope_json=payload.knowledge_scope_json,
+        relations_json=payload.relations_json,
+        action_space_json=payload.action_space_json,
+        persona_json=payload.persona_json,
+        init_source=payload.init_source,
+    )
+    created = create_agent(db, agent)
+    return ApiResponse(data=AgentItem.model_validate(created))
+
+
+@router.patch("/{project_id}/agents/{agent_id}", response_model=ApiResponse[AgentItem])
+def update_agent_endpoint(
+    project_id: uuid.UUID,
+    agent_id: uuid.UUID,
+    payload: AgentUpdateRequest,
+    db: Session = Depends(get_db),
+) -> ApiResponse[AgentItem]:
+    agent = get_agent(db, project_id, agent_id)
+    if not agent:
+        raise HTTPException(status_code=404, detail="agent not found")
+    for field in (
+        "role_type",
+        "status",
+        "goals_json",
+        "beliefs_json",
+        "traits_json",
+        "knowledge_scope_json",
+        "relations_json",
+        "action_space_json",
+        "persona_json",
+    ):
+        value = getattr(payload, field)
+        if value is not None:
+            setattr(agent, field, value)
+    updated = update_agent(db, agent)
+    return ApiResponse(data=AgentItem.model_validate(updated))
+
+
+@router.delete("/{project_id}/agents/{agent_id}", response_model=ApiResponse[dict[str, str]])
+def delete_agent_endpoint(
+    project_id: uuid.UUID,
+    agent_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> ApiResponse[dict[str, str]]:
+    agent = get_agent(db, project_id, agent_id)
+    if not agent:
+        raise HTTPException(status_code=404, detail="agent not found")
+    delete_agent(db, agent)
+    return ApiResponse(data={"agent_id": str(agent_id), "status": "deleted"})
 
 
 @router.post("/{project_id}/simulations", response_model=ApiResponse[SimulationCreateResponse])
