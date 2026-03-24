@@ -1,8 +1,10 @@
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel
 from pydantic import ConfigDict
+from pydantic import Field
 
 
 class ExtractRequest(BaseModel):
@@ -40,7 +42,7 @@ class GraphNode(BaseModel):
     id: str
     label: str
     type: str
-    attrs: dict
+    attrs: dict[str, Any]
 
 
 class GraphEdge(BaseModel):
@@ -49,12 +51,14 @@ class GraphEdge(BaseModel):
     target: str
     type: str
     weight: float | None = None
+    attrs: dict[str, Any] = Field(default_factory=dict)
 
 
 class GraphResponse(BaseModel):
     nodes: list[GraphNode]
     edges: list[GraphEdge]
     stats: dict[str, int]
+    metadata: dict[str, Any] = Field(default_factory=dict)
 
 
 class TimelineEventItem(BaseModel):

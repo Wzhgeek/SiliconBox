@@ -1,6 +1,9 @@
 import shutil
 import uuid
+import json
 from pathlib import Path
+from queue import Queue
+from threading import Thread
 
 from fastapi import APIRouter
 from fastapi import Depends
@@ -8,8 +11,10 @@ from fastapi import File
 from fastapi import Form
 from fastapi import HTTPException
 from fastapi import UploadFile
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
+from app.db.session import SessionLocal
 from app.db.session import get_db
 from app.repositories.project import create_document
 from app.repositories.project import create_job
@@ -45,9 +50,13 @@ from app.services.extraction_service import ExtractionService
 from app.schemas.simulation import SimulationCreateRequest
 from app.schemas.simulation import SimulationCreateResponse
 from app.schemas.simulation import SimulationDetailResponse
+from app.schemas.simulation import SimulationRoundDetailResponse
 from app.schemas.simulation import SimulationRunItem
+from app.schemas.simulation import SimulationRoundItem
+from app.schemas.simulation import SimulationRoundsResponse
 from app.schemas.simulation import WorldStateItem
 from app.services.simulation_service import SimulationService
+from app.services.simulation_graph_service import SimulationGraphService
 from app.schemas.branch import BranchItem
 from app.schemas.branch import InterventionApplyRequest
 from app.schemas.branch import InterventionApplyResponse
@@ -227,6 +236,41 @@ def get_graph_endpoint(
     )
 
 
+@router.get("/{project_id}/simulations/{run_id}/graph", response_model=ApiResponse[GraphResponse])
+def get_simulation_graph_endpoint(
+    project_id: uuid.UUID,
+    run_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> ApiResponse[GraphResponse]:
+    project = get_project(db, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="project not found")
+    service = SimulationGraphService(db)
+    try:
+        graph = service.get_run_graph(project_id, run_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return ApiResponse(data=graph)
+
+
+@router.get("/{project_id}/simulations/{run_id}/graph/rounds/{round_no}", response_model=ApiResponse[GraphResponse])
+def get_simulation_round_graph_endpoint(
+    project_id: uuid.UUID,
+    run_id: uuid.UUID,
+    round_no: int,
+    db: Session = Depends(get_db),
+) -> ApiResponse[GraphResponse]:
+    project = get_project(db, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="project not found")
+    service = SimulationGraphService(db)
+    try:
+        graph = service.get_round_graph(project_id, run_id, round_no)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return ApiResponse(data=graph)
+
+
 @router.get("/{project_id}/timeline", response_model=ApiResponse[list[TimelineEventItem]])
 def get_timeline_endpoint(
     project_id: uuid.UUID,
@@ -305,7 +349,7 @@ def get_simulation_endpoint(
         raise HTTPException(status_code=404, detail="project not found")
     service = SimulationService(db)
     try:
-        detail = service.get_run_detail(run_id)
+        detail = service.get_run_detail(project_id, run_id)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return ApiResponse(
@@ -315,6 +359,115 @@ def get_simulation_endpoint(
             events=[TimelineEventItem.model_validate(item) for item in detail["events"]],
         )
     )
+
+
+@router.get("/{project_id}/simulations/{run_id}/rounds", response_model=ApiResponse[SimulationRoundsResponse])
+def list_simulation_rounds_endpoint(
+    project_id: uuid.UUID,
+    run_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> ApiResponse[SimulationRoundsResponse]:
+    project = get_project(db, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="project not found")
+    service = SimulationService(db)
+    try:
+        detail = service.get_rounds(project_id, run_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return ApiResponse(
+        data=SimulationRoundsResponse(
+            run=SimulationRunItem.model_validate(detail["run"]),
+            rounds=[
+                SimulationRoundItem(
+                    round_no=item["round_no"],
+                    state=WorldStateItem.model_validate(item["state"]) if item["state"] else None,
+                    events=[TimelineEventItem.model_validate(event) for event in item["events"]],
+                )
+                for item in detail["rounds"]
+            ],
+        )
+    )
+
+
+@router.get(
+    "/{project_id}/simulations/{run_id}/rounds/{round_no}",
+    response_model=ApiResponse[SimulationRoundDetailResponse],
+)
+def get_simulation_round_endpoint(
+    project_id: uuid.UUID,
+    run_id: uuid.UUID,
+    round_no: int,
+    db: Session = Depends(get_db),
+) -> ApiResponse[SimulationRoundDetailResponse]:
+    project = get_project(db, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="project not found")
+    service = SimulationService(db)
+    try:
+        detail = service.get_round_detail(project_id, run_id, round_no)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    round_item = detail["round"]
+    return ApiResponse(
+        data=SimulationRoundDetailResponse(
+            run=SimulationRunItem.model_validate(detail["run"]),
+            round=SimulationRoundItem(
+                round_no=round_item["round_no"],
+                state=WorldStateItem.model_validate(round_item["state"]) if round_item["state"] else None,
+                events=[TimelineEventItem.model_validate(event) for event in round_item["events"]],
+            ),
+        )
+    )
+
+
+@router.post("/{project_id}/simulations/stream")
+def stream_simulation_endpoint(
+    project_id: uuid.UUID,
+    payload: SimulationCreateRequest,
+    db: Session = Depends(get_db),
+) -> StreamingResponse:
+    project = get_project(db, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="project not found")
+
+    queue: Queue[dict | None] = Queue()
+
+    def worker() -> None:
+        worker_db = SessionLocal()
+        try:
+            service = SimulationService(worker_db)
+            queue.put({"type": "simulation_started", "project_id": str(project_id)})
+            result = service.run(
+                project_id=project_id,
+                run_name=payload.run_name,
+                max_rounds=payload.max_rounds,
+                provider=payload.provider,
+                event_callback=queue.put,
+            )
+            queue.put({"type": "simulation_result", "result": {"run_id": str(result["run_id"]), **{k: v for k, v in result.items() if k != "run_id"}}})
+        except NotImplementedError as exc:
+            queue.put({"type": "error", "detail": str(exc), "status_code": 501})
+        except ValueError as exc:
+            queue.put({"type": "error", "detail": str(exc), "status_code": 400})
+        except Exception as exc:  # pragma: no cover
+            queue.put({"type": "error", "detail": f"{type(exc).__name__}: {exc}", "status_code": 500})
+        finally:
+            worker_db.close()
+            queue.put(None)
+
+    Thread(target=worker, daemon=True).start()
+
+    def event_stream():
+        while True:
+            item = queue.get()
+            if item is None:
+                yield "event: end\ndata: {}\n\n"
+                break
+            event_type = item.get("type", "message")
+            yield f"event: {event_type}\ndata: {json.dumps(item, ensure_ascii=False)}\n\n"
+
+    return StreamingResponse(event_stream(), media_type="text/event-stream")
 
 
 @router.post("/{project_id}/interventions", response_model=ApiResponse[InterventionCreateResponse])

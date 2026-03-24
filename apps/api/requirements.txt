@@ -5,3 +5,5 @@ sqlalchemy==2.0.43
 psycopg[binary]==3.2.9
 neo4j==5.28.2
 python-multipart==0.0.20
+langgraph==0.6.6
+langchain-openai==0.3.33
