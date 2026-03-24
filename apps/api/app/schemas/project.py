@@ -53,6 +53,7 @@ class ProjectDashboard(BaseModel):
     graph_stats: dict
     latest_run: dict | None = None
     latest_round_summary: dict | None = None
+    latest_report_summary: dict | None = None
     scenario_template: dict | None = None
 
 

@@ -95,7 +95,7 @@ class ManagementApiTest(unittest.TestCase):
                 "graph_stats": {"node_count": 2, "edge_count": 1},
                 "latest_run": {"run_name": "r1"},
                 "latest_round_summary": {"round_no": 1, "narrative_summary": "summary"},
-                "latest_report": None,
+                "latest_report": {"title": "report", "summary": {"headline": "h1"}},
                 "scenario_template": {"code": "case_reasoning_core_v1"},
             }
             service.get_agent_detail.return_value = {
@@ -140,8 +140,50 @@ class ManagementApiTest(unittest.TestCase):
         self.assertEqual(memory_resp.status_code, 200)
         self.assertEqual(sessions_resp.status_code, 200)
         self.assertEqual(dashboard_resp.json()["data"]["latest_round_summary"]["round_no"], 1)
+        self.assertEqual(dashboard_resp.json()["data"]["latest_report_summary"]["title"], "report")
         self.assertEqual(agent_resp.json()["data"]["entity_name"], "调查者甲")
         self.assertEqual(sessions_resp.json()["data"]["rounds"][0]["final_decision"]["selected_action_type"], "collect")
+
+    def test_report_endpoints(self) -> None:
+        project_id = uuid.uuid4()
+        run_id = uuid.uuid4()
+        report_id = uuid.uuid4()
+        report = SimpleNamespace(
+            id=report_id,
+            project_id=project_id,
+            run_id=run_id,
+            branch_id=None,
+            report_type="summary",
+            title="报告A",
+            status="ready",
+            report_json={"executive_summary": {"headline": "headline"}},
+            markdown_content="# report",
+            created_at="2026-03-24T00:00:00Z",
+            updated_at="2026-03-24T00:00:00Z",
+        )
+        with patch.object(projects_route, "ReportService") as report_service_cls:
+            service = report_service_cls.return_value
+            service.create.return_value = {"report_id": report_id, "status": "ready"}
+            service.list.return_value = [report]
+            service.get.return_value = report
+            service.chat.return_value = {
+                "answer": "这是基于报告的回答。",
+                "citations": [{"round_no": 1, "event_code": "sim_01"}],
+                "source_method": "rule_report_chat",
+            }
+            create_resp = self.client.post(f"/api/v1/projects/{project_id}/reports", json={"run_id": str(run_id)})
+            list_resp = self.client.get(f"/api/v1/projects/{project_id}/reports")
+            detail_resp = self.client.get(f"/api/v1/projects/{project_id}/reports/{report_id}")
+            chat_resp = self.client.post(
+                f"/api/v1/projects/{project_id}/reports/{report_id}/chat",
+                json={"message": "总结一下"},
+            )
+
+        self.assertEqual(create_resp.status_code, 200)
+        self.assertEqual(list_resp.status_code, 200)
+        self.assertEqual(detail_resp.status_code, 200)
+        self.assertEqual(chat_resp.status_code, 200)
+        self.assertEqual(chat_resp.json()["data"]["source_method"], "rule_report_chat")
 
     def test_document_download_and_preview_endpoints(self) -> None:
         project_id = uuid.uuid4()

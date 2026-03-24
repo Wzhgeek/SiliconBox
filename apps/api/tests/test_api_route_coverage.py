@@ -31,6 +31,7 @@ class ApiRouteCoverageTest(unittest.TestCase):
         self.branch_id = uuid.uuid4()
         self.intervention_id = uuid.uuid4()
         self.job_id = uuid.uuid4()
+        self.report_id = uuid.uuid4()
 
     def tearDown(self) -> None:
         self.app.dependency_overrides.clear()
@@ -357,6 +358,7 @@ class ApiRouteCoverageTest(unittest.TestCase):
             patch.object(projects_route, "SimulationGraphService") as simulation_graph_service_cls,
             patch.object(projects_route, "Thread") as thread_cls,
             patch.object(projects_route, "BranchService") as branch_service_cls,
+            patch.object(projects_route, "ReportService") as report_service_cls,
         ):
             simulation_service = simulation_service_cls.return_value
             simulation_service.run.side_effect = lambda **kwargs: (
@@ -372,6 +374,27 @@ class ApiRouteCoverageTest(unittest.TestCase):
             branch_service.list_interventions.return_value = [intervention]
             branch_service.apply_intervention.return_value = {"branch_id": self.branch_id, "run_id": self.run_id, "status": "success"}
             branch_service.list_branches.return_value = [branch]
+            report = SimpleNamespace(
+                id=self.report_id,
+                project_id=self.project_id,
+                run_id=self.run_id,
+                branch_id=None,
+                report_type="summary",
+                title="Report 1",
+                status="ready",
+                report_json={"executive_summary": {"headline": "headline"}},
+                markdown_content="# report",
+                created_at=self.now,
+                updated_at=self.now,
+            )
+            report_service_cls.return_value.create.return_value = {"report_id": self.report_id, "status": "ready"}
+            report_service_cls.return_value.list.return_value = [report]
+            report_service_cls.return_value.get.return_value = report
+            report_service_cls.return_value.chat.return_value = {
+                "answer": "report answer",
+                "citations": [{"round_no": 1, "event_code": "sim_test_01"}],
+                "source_method": "rule_report_chat",
+            }
 
             def run_target(*args, **kwargs):
                 kwargs["target"]()
@@ -396,11 +419,18 @@ class ApiRouteCoverageTest(unittest.TestCase):
                 json={"new_run_name": "rerun", "max_rounds": 2},
             )
             branches_resp = self.client.get(f"/api/v1/projects/{self.project_id}/branches")
+            report_create_resp = self.client.post(f"/api/v1/projects/{self.project_id}/reports", json={"run_id": str(self.run_id)})
+            reports_resp = self.client.get(f"/api/v1/projects/{self.project_id}/reports")
+            report_detail_resp = self.client.get(f"/api/v1/projects/{self.project_id}/reports/{self.report_id}")
+            report_chat_resp = self.client.post(
+                f"/api/v1/projects/{self.project_id}/reports/{self.report_id}/chat",
+                json={"message": "请总结"},
+            )
 
         for resp in (
             sim_create_resp, sim_detail_resp, sim_rounds_resp, sim_round_resp, sim_stream_resp,
             sim_graph_resp, sim_round_graph_resp, intervention_create_resp, interventions_resp,
-            intervention_apply_resp, branches_resp
+            intervention_apply_resp, branches_resp, report_create_resp, reports_resp, report_detail_resp, report_chat_resp
         ):
             self.assertEqual(resp.status_code, 200)
 

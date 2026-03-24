@@ -90,6 +90,12 @@ from app.schemas.branch import InterventionItem
 from app.services.branch_service import BranchService
 from app.services.demo_data import ensure_demo_storage
 from app.services.demo_data import get_demo_document_payload
+from app.schemas.report import ReportChatRequest
+from app.schemas.report import ReportChatResponse
+from app.schemas.report import ReportCreateRequest
+from app.schemas.report import ReportCreateResponse
+from app.schemas.report import ReportItem
+from app.services.report_service import ReportService
 
 router = APIRouter(prefix="/projects")
 
@@ -176,6 +182,7 @@ def get_project_dashboard_endpoint(
             graph_stats=dashboard["graph_stats"],
             latest_run=dashboard["latest_run"],
             latest_round_summary=dashboard["latest_round_summary"],
+            latest_report_summary=dashboard["latest_report"],
             scenario_template=dashboard["scenario_template"],
         )
     )
@@ -967,3 +974,59 @@ def import_demo_document_endpoint(
         result_json={"parse_status": document.parse_status},
     )
     return ApiResponse(data=DocumentCreateResponse(document_id=document.id, parse_status=document.parse_status))
+
+
+@router.post("/{project_id}/reports", response_model=ApiResponse[ReportCreateResponse])
+def create_report_endpoint(
+    project_id: uuid.UUID,
+    payload: ReportCreateRequest,
+    db: Session = Depends(get_db),
+) -> ApiResponse[ReportCreateResponse]:
+    service = ReportService(db)
+    try:
+        result = service.create(project_id=project_id, payload=payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return ApiResponse(data=ReportCreateResponse(**result))
+
+
+@router.get("/{project_id}/reports", response_model=ApiResponse[list[ReportItem]])
+def list_reports_endpoint(
+    project_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> ApiResponse[list[ReportItem]]:
+    service = ReportService(db)
+    try:
+        items = service.list(project_id=project_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return ApiResponse(data=[ReportItem.model_validate(item) for item in items])
+
+
+@router.get("/{project_id}/reports/{report_id}", response_model=ApiResponse[ReportItem])
+def get_report_endpoint(
+    project_id: uuid.UUID,
+    report_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> ApiResponse[ReportItem]:
+    service = ReportService(db)
+    try:
+        item = service.get(project_id=project_id, report_id=report_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return ApiResponse(data=ReportItem.model_validate(item))
+
+
+@router.post("/{project_id}/reports/{report_id}/chat", response_model=ApiResponse[ReportChatResponse])
+def chat_report_endpoint(
+    project_id: uuid.UUID,
+    report_id: uuid.UUID,
+    payload: ReportChatRequest,
+    db: Session = Depends(get_db),
+) -> ApiResponse[ReportChatResponse]:
+    service = ReportService(db)
+    try:
+        result = service.chat(project_id=project_id, report_id=report_id, message=payload.message)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return ApiResponse(data=ReportChatResponse(**result))

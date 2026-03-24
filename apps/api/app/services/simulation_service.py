@@ -210,7 +210,14 @@ class SimulationService:
             },
             "latest_run": dict(latest_run) if latest_run else None,
             "latest_round_summary": (latest_run["summary_json"] or {}).get("round_summaries", [])[-1] if latest_run else None,
-            "latest_report": dict(latest_report) if latest_report else None,
+            "latest_report": (
+                {
+                    **dict(latest_report),
+                    "summary": (latest_report["report_json"] or {}).get("executive_summary", {}),
+                }
+                if latest_report
+                else None
+            ),
             "scenario_template": get_scenario_template(project.scenario_type),
         }
 

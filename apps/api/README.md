@@ -329,3 +329,41 @@ simulation 详情和 round 接口现在会直接返回每轮总结，便于做�
 - 是否包含 judge 更新
 - 是否包含事件节点
 - 节点/边类型分布
+
+## Report APIs
+
+后端现在支持最小报告闭环：
+
+```bash
+POST /api/v1/projects/{project_id}/reports
+GET  /api/v1/projects/{project_id}/reports
+GET  /api/v1/projects/{project_id}/reports/{report_id}
+POST /api/v1/projects/{project_id}/reports/{report_id}/chat
+```
+
+用途：
+
+- `reports.create`
+  - 基于 simulation run 生成结构化报告和 markdown
+- `reports.list/detail`
+  - 读取报告底稿
+- `reports.chat`
+  - 基于报告和演化摘要答复用户问题
+
+当前报告至少包含：
+
+- `executive_summary`
+- `round_overview`
+- `key_turning_points`
+- `agent_analysis`
+- `graph_evolution_analysis`
+- `intervention_branch_analysis`
+- `risks_uncertainties`
+- `evidence_index`
+
+`report chat` 的回答会优先基于：
+
+- 报告 JSON
+- 报告 markdown
+- round summaries
+- turning points / citations
