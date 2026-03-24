@@ -1,0 +1,138 @@
+from __future__ import annotations
+
+import unittest
+import uuid
+from datetime import datetime, timezone
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from app.api.routes import projects as projects_route
+from app.db.session import get_db
+from app.main import create_app
+
+
+class SimulationApiTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.app = create_app()
+        self.app.dependency_overrides[get_db] = lambda: SimpleNamespace()
+        self.client = TestClient(self.app)
+
+    def tearDown(self) -> None:
+        self.app.dependency_overrides.clear()
+
+    def test_create_simulation_endpoint_returns_run_metadata(self) -> None:
+        project_id = uuid.uuid4()
+        run_id = uuid.uuid4()
+
+        with (
+            patch.object(projects_route, "get_project", return_value=SimpleNamespace(id=project_id)),
+            patch.object(projects_route, "SimulationService") as simulation_service_cls,
+        ):
+            simulation_service_cls.return_value.run.return_value = {
+                "run_id": run_id,
+                "status": "success",
+                "current_round": 2,
+                "total_events": 6,
+            }
+            response = self.client.post(
+                f"/api/v1/projects/{project_id}/simulations",
+                json={"run_name": "api_test_run", "max_rounds": 2, "provider": "rule"},
+            )
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["data"]["run_id"], str(run_id))
+        self.assertEqual(payload["data"]["status"], "success")
+        self.assertEqual(payload["data"]["current_round"], 2)
+        self.assertEqual(payload["data"]["total_events"], 6)
+
+    def test_get_simulation_endpoint_exposes_llm_payload_fields(self) -> None:
+        project_id = uuid.uuid4()
+        run_id = uuid.uuid4()
+        event_id = uuid.uuid4()
+        now = datetime.now(timezone.utc)
+
+        run = SimpleNamespace(
+            id=run_id,
+            project_id=project_id,
+            parent_run_id=None,
+            based_on_branch_id=None,
+            run_name="api_test_run",
+            scenario_type="case_reasoning",
+            status="success",
+            max_rounds=2,
+            current_round=2,
+            stop_reason="completed",
+            config_json={"provider": "rule"},
+            summary_json={
+                "decision_source_counts": {"llm_deepseek": 4},
+                "latest_decisions": [{"summary": "优先收集证据", "selected_action_type": "collect"}],
+            },
+            created_at=now,
+            started_at=now,
+            finished_at=now,
+        )
+        state = SimpleNamespace(
+            id=uuid.uuid4(),
+            project_id=project_id,
+            run_id=run_id,
+            branch_id=None,
+            round_no=1,
+            snapshot_json={"metrics": {"investigation_progress": 2}},
+            state_hash="hash-1",
+            is_checkpoint=True,
+            created_at=now,
+        )
+        event = SimpleNamespace(
+            id=event_id,
+            project_id=project_id,
+            run_id=run_id,
+            branch_id=None,
+            event_code="sim_test_01_01",
+            event_type="simulated",
+            title="investigator 执行 collect 第1轮",
+            description="investigator 采取 `collect` 动作。 决策总结：优先收集证据。",
+            happened_at_label="第1轮",
+            happened_at_ts=None,
+            round_no=1,
+            importance_score=0.91,
+            cause_event_ids=[],
+            related_entity_ids=[],
+            payload_json={
+                "decision_source": "llm_deepseek",
+                "llm_error": None,
+                "decision_summary": "优先收集证据",
+                "decision_rationale": "证据不足，先补充客观线索。",
+                "selected_action_type": "collect",
+                "priority_score": 0.86,
+                "risk_score": 0.31,
+                "reflection_notes": ["collect_first"],
+                "llm_raw_plan": {"provider": "deepseek"},
+                "llm_raw_reflection": {"provider": "deepseek"},
+            },
+            created_at=now,
+        )
+
+        with (
+            patch.object(projects_route, "get_project", return_value=SimpleNamespace(id=project_id)),
+            patch.object(projects_route, "SimulationService") as simulation_service_cls,
+        ):
+            simulation_service_cls.return_value.get_run_detail.return_value = {
+                "run": run,
+                "states": [state],
+                "events": [event],
+            }
+            response = self.client.get(f"/api/v1/projects/{project_id}/simulations/{run_id}")
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()["data"]
+        self.assertEqual(payload["run"]["summary_json"]["decision_source_counts"]["llm_deepseek"], 4)
+        self.assertEqual(payload["events"][0]["payload_json"]["decision_summary"], "优先收集证据")
+        self.assertEqual(payload["events"][0]["payload_json"]["decision_rationale"], "证据不足，先补充客观线索。")
+        self.assertEqual(payload["events"][0]["payload_json"]["llm_raw_plan"]["provider"], "deepseek")
+
+
+if __name__ == "__main__":
+    unittest.main()
