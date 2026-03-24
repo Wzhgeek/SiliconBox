@@ -59,3 +59,19 @@ class SimulationDetailResponse(BaseModel):
     run: SimulationRunItem
     states: list[WorldStateItem]
     events: list[TimelineEventItem]
+
+
+class SimulationRoundItem(BaseModel):
+    round_no: int
+    state: WorldStateItem | None = None
+    events: list[TimelineEventItem]
+
+
+class SimulationRoundDetailResponse(BaseModel):
+    run: SimulationRunItem
+    round: SimulationRoundItem
+
+
+class SimulationRoundsResponse(BaseModel):
+    run: SimulationRunItem
+    rounds: list[SimulationRoundItem]

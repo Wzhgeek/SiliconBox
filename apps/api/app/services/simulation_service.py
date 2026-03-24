@@ -1,4 +1,6 @@
 import uuid
+from collections import defaultdict
+from collections.abc import Callable
 
 from sqlalchemy.orm import Session
 
@@ -30,6 +32,7 @@ class SimulationService:
         based_on_branch_id: uuid.UUID | None = None,
         intervention_context: dict | None = None,
         autocommit: bool = True,
+        event_callback: Callable[[dict], None] | None = None,
     ) -> dict:
         if provider and provider != "rule":
             raise NotImplementedError("simulation provider is not implemented yet")
@@ -83,6 +86,7 @@ class SimulationService:
             run_id=run.id,
             config=config,
             agents=agents,
+            event_callback=event_callback,
         )
 
         if branch_source:
@@ -105,12 +109,39 @@ class SimulationService:
             "total_events": len(events),
         }
 
-    def get_run_detail(self, run_id: uuid.UUID) -> dict:
+    def get_run_detail(self, project_id: uuid.UUID, run_id: uuid.UUID) -> dict:
         run = get_simulation_run(self.db, run_id)
         if not run:
+            raise ValueError("simulation run not found")
+        if run.project_id != project_id:
             raise ValueError("simulation run not found")
         return {
             "run": run,
             "states": list_world_states(self.db, run_id),
             "events": list_run_timeline_events(self.db, run_id),
         }
+
+    def get_rounds(self, project_id: uuid.UUID, run_id: uuid.UUID) -> dict:
+        detail = self.get_run_detail(project_id, run_id)
+        states_by_round = {item.round_no: item for item in detail["states"]}
+        events_by_round: dict[int, list] = defaultdict(list)
+        for event in detail["events"]:
+            if event.round_no is not None:
+                events_by_round[event.round_no].append(event)
+        round_numbers = sorted(set(states_by_round) | set(events_by_round))
+        rounds = [
+            {
+                "round_no": round_no,
+                "state": states_by_round.get(round_no),
+                "events": events_by_round.get(round_no, []),
+            }
+            for round_no in round_numbers
+        ]
+        return {"run": detail["run"], "rounds": rounds}
+
+    def get_round_detail(self, project_id: uuid.UUID, run_id: uuid.UUID, round_no: int) -> dict:
+        rounds = self.get_rounds(project_id, run_id)
+        round_item = next((item for item in rounds["rounds"] if item["round_no"] == round_no), None)
+        if round_item is None:
+            raise ValueError("simulation round not found")
+        return {"run": rounds["run"], "round": round_item}

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 
 from app.models.branch import HypothesisBranch
 from app.models.simulation import WorldState
@@ -30,6 +31,7 @@ class SimulationOrchestrator:
         run_id: uuid.UUID,
         config: SimulationRunConfig,
         agents: list,
+        event_callback: Callable[[dict], None] | None = None,
     ) -> tuple[list[WorldState], list[TimelineEvent], list[HypothesisBranch], dict]:
         current_state = self._initial_state(config=config, agents=agents)
         world_state_rows: list[WorldState] = []
@@ -42,12 +44,40 @@ class SimulationOrchestrator:
 
         for _ in range(config.max_rounds):
             round_no = current_state.round_no
+            if event_callback:
+                event_callback(
+                    {
+                        "type": "round_started",
+                        "round_no": round_no,
+                        "state": current_state.to_dict(),
+                    }
+                )
             decision_results = self.decision_engine.plan(
                 agents=agents,
                 world_state=current_state,
                 recent_events=recent_events_for_observation,
                 intervention_context=config.intervention_context,
             )
+            if event_callback:
+                event_callback(
+                    {
+                        "type": "decision_results",
+                        "round_no": round_no,
+                        "decisions": [
+                            {
+                                "agent_id": result.agent_id,
+                                "summary": result.decision_summary,
+                                "selected_action_type": result.selected_action_type,
+                                "rationale": result.decision_rationale,
+                                "priority_score": result.priority_score,
+                                "risk_score": result.risk_score,
+                                "notes": result.reflection_notes,
+                                "candidate_actions": [action.to_dict() for action in result.candidate_actions],
+                            }
+                            for result in decision_results
+                        ],
+                    }
+                )
             candidate_actions = [
                 action
                 for result in decision_results
@@ -133,6 +163,27 @@ class SimulationOrchestrator:
                             branch_summary=branch.branch_summary,
                         )
                     )
+            if event_callback:
+                event_callback(
+                    {
+                        "type": "round_completed",
+                        "round_no": round_no,
+                        "accepted_actions": [item.to_dict() for item in rule_result.accepted_actions],
+                        "events": events,
+                        "state": next_state.to_dict(),
+                        "branches": [
+                            {
+                                "branch_name": item.branch_name,
+                                "trigger_type": item.trigger_type,
+                                "trigger_reason": item.trigger_reason,
+                                "probability_score": item.probability_score,
+                                "risk_score": item.risk_score,
+                                "branch_summary": item.branch_summary,
+                            }
+                            for item in branch_result.branches
+                        ],
+                    }
+                )
 
             step_result = SimulationStepResult(
                 round_no=round_no,
@@ -177,6 +228,8 @@ class SimulationOrchestrator:
             "decision_source_counts": decision_source_counts,
             "latest_decisions": latest_decisions,
         }
+        if event_callback:
+            event_callback({"type": "simulation_completed", "summary": summary})
         return world_state_rows, timeline_rows, branch_rows, summary
 
     def _initial_state(self, *, config: SimulationRunConfig, agents: list) -> WorldStateSnapshot:

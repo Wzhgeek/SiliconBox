@@ -133,6 +133,110 @@ class SimulationApiTest(unittest.TestCase):
         self.assertEqual(payload["events"][0]["payload_json"]["decision_rationale"], "证据不足，先补充客观线索。")
         self.assertEqual(payload["events"][0]["payload_json"]["llm_raw_plan"]["provider"], "deepseek")
 
+    def test_rounds_endpoints_return_grouped_round_data(self) -> None:
+        project_id = uuid.uuid4()
+        run_id = uuid.uuid4()
+        now = datetime.now(timezone.utc)
+        run = SimpleNamespace(
+            id=run_id,
+            project_id=project_id,
+            parent_run_id=None,
+            based_on_branch_id=None,
+            run_name="rounds_run",
+            scenario_type="case_reasoning",
+            status="success",
+            max_rounds=2,
+            current_round=2,
+            stop_reason="completed",
+            config_json={"provider": "rule"},
+            summary_json={},
+            created_at=now,
+            started_at=now,
+            finished_at=now,
+        )
+        state = SimpleNamespace(
+            id=uuid.uuid4(),
+            project_id=project_id,
+            run_id=run_id,
+            branch_id=None,
+            round_no=1,
+            snapshot_json={"metrics": {"investigation_progress": 1}},
+            state_hash="hash-1",
+            is_checkpoint=True,
+            created_at=now,
+        )
+        event = SimpleNamespace(
+            id=uuid.uuid4(),
+            project_id=project_id,
+            run_id=run_id,
+            branch_id=None,
+            event_code="sim_round_01",
+            event_type="simulated",
+            title="r1",
+            description="round 1 event",
+            happened_at_label="第1轮",
+            happened_at_ts=None,
+            round_no=1,
+            importance_score=0.8,
+            cause_event_ids=[],
+            related_entity_ids=[],
+            payload_json={"decision_source": "llm_deepseek"},
+            created_at=now,
+        )
+
+        with (
+            patch.object(projects_route, "get_project", return_value=SimpleNamespace(id=project_id)),
+            patch.object(projects_route, "SimulationService") as simulation_service_cls,
+        ):
+            simulation_service_cls.return_value.get_rounds.return_value = {
+                "run": run,
+                "rounds": [{"round_no": 1, "state": state, "events": [event]}],
+            }
+            rounds_response = self.client.get(f"/api/v1/projects/{project_id}/simulations/{run_id}/rounds")
+            simulation_service_cls.return_value.get_round_detail.return_value = {
+                "run": run,
+                "round": {"round_no": 1, "state": state, "events": [event]},
+            }
+            round_response = self.client.get(f"/api/v1/projects/{project_id}/simulations/{run_id}/rounds/1")
+
+        self.assertEqual(rounds_response.status_code, 200)
+        self.assertEqual(round_response.status_code, 200)
+        self.assertEqual(rounds_response.json()["data"]["rounds"][0]["round_no"], 1)
+        self.assertEqual(round_response.json()["data"]["round"]["events"][0]["event_code"], "sim_round_01")
+
+    def test_stream_endpoint_emits_sse_events(self) -> None:
+        project_id = uuid.uuid4()
+
+        with (
+            patch.object(projects_route, "get_project", return_value=SimpleNamespace(id=project_id)),
+            patch.object(projects_route, "Thread") as thread_cls,
+        ):
+            def run_target(*args, **kwargs):
+                kwargs["target"]()
+                return SimpleNamespace(start=lambda: None)
+
+            thread_cls.side_effect = run_target
+
+            with patch.object(projects_route, "SimulationService") as simulation_service_cls:
+                def run_side_effect(**kwargs):
+                    kwargs["event_callback"]({"type": "round_started", "round_no": 1})
+                    kwargs["event_callback"]({"type": "simulation_completed", "summary": {"total_rounds": 1}})
+                    return {"run_id": uuid.uuid4(), "status": "success", "current_round": 1, "total_events": 0}
+
+                simulation_service_cls.return_value.run.side_effect = run_side_effect
+
+                response = self.client.post(
+                    f"/api/v1/projects/{project_id}/simulations/stream",
+                    json={"run_name": "stream_run", "max_rounds": 1, "provider": "rule"},
+                )
+
+        self.assertEqual(response.status_code, 200)
+        body = response.text
+        self.assertIn("event: simulation_started", body)
+        self.assertIn("event: round_started", body)
+        self.assertIn("event: simulation_completed", body)
+        self.assertIn("event: simulation_result", body)
+
 
 if __name__ == "__main__":
     unittest.main()
