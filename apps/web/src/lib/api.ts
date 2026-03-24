@@ -79,12 +79,14 @@ export interface GraphEdge {
   target: string;
   type: string;
   weight: number | null;
+  attrs?: Record<string, unknown>;
 }
 
 export interface GraphData {
   nodes: GraphNode[];
   edges: GraphEdge[];
   stats: { node_count: number; edge_count: number };
+  metadata?: Record<string, unknown>;
 }
 
 export interface TimelineEvent {
@@ -97,6 +99,7 @@ export interface TimelineEvent {
   round_no: number | null;
   importance_score: number | null;
   related_entity_ids: string[];
+  payload_json?: Record<string, unknown>;
 }
 
 export interface AgentItem {
@@ -116,13 +119,29 @@ export interface SimulationRun {
   status: string;
   current_round: number;
   max_rounds: number;
+  scenario_type: string;
+  config_json: Record<string, unknown>;
   summary_json: Record<string, unknown>;
+  created_at: string;
 }
 
 export interface WorldState {
   id: string;
   round_no: number;
   snapshot_json: Record<string, unknown>;
+}
+
+/** 轮次数据 */
+export interface SimulationRound {
+  round_no: number;
+  state: WorldState | null;
+  events: TimelineEvent[];
+}
+
+/** SSE 流式推演事件 */
+export interface SSEEvent {
+  type: string;
+  [key: string]: unknown;
 }
 
 export interface BranchItem {
@@ -194,6 +213,70 @@ export const api = {
     request<{ run: SimulationRun; states: WorldState[]; events: TimelineEvent[] }>(
       `/projects/${projectId}/simulations/${runId}`,
     ),
+
+  // 轮次查询
+  listRounds: (projectId: string, runId: string) =>
+    request<{ run: SimulationRun; rounds: SimulationRound[] }>(
+      `/projects/${projectId}/simulations/${runId}/rounds`,
+    ),
+  getRound: (projectId: string, runId: string, roundNo: number) =>
+    request<{ run: SimulationRun; round: SimulationRound }>(
+      `/projects/${projectId}/simulations/${runId}/rounds/${roundNo}`,
+    ),
+
+  // 推演图谱
+  getSimulationGraph: (projectId: string, runId: string) =>
+    request<GraphData>(`/projects/${projectId}/simulations/${runId}/graph`),
+  getSimulationRoundGraph: (projectId: string, runId: string, roundNo: number) =>
+    request<GraphData>(`/projects/${projectId}/simulations/${runId}/graph/rounds/${roundNo}`),
+
+  /** 流式推演（SSE），返回 EventSource 风格的回调控制 */
+  streamSimulation: (
+    projectId: string,
+    data: { run_name?: string; max_rounds?: number },
+    onEvent: (event: SSEEvent) => void,
+    onDone: () => void,
+    onError: (err: Error) => void,
+  ): (() => void) => {
+    const controller = new AbortController();
+    fetch(`${API_BASE}/projects/${projectId}/simulations/stream`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`SSE ${res.status}`);
+        const reader = res.body?.getReader();
+        if (!reader) throw new Error("无法读取流");
+        const decoder = new TextDecoder();
+        let buffer = "";
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() || "";
+          let eventType = "message";
+          for (const line of lines) {
+            if (line.startsWith("event: ")) {
+              eventType = line.slice(7).trim();
+            } else if (line.startsWith("data: ")) {
+              try {
+                const parsed = JSON.parse(line.slice(6));
+                onEvent({ ...parsed, type: eventType });
+              } catch { /* 忽略解析错误 */ }
+              eventType = "message";
+            }
+          }
+        }
+        onDone();
+      })
+      .catch((err) => {
+        if (err.name !== "AbortError") onError(err);
+      });
+    return () => controller.abort();
+  },
 
   // 干预与分支
   createIntervention: (projectId: string, data: {

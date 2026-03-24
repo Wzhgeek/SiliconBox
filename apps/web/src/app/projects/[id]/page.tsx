@@ -30,7 +30,7 @@ interface StepState {
 }
 
 /** 视图类型 */
-type ViewType = "graph" | "timeline" | "agents" | "simulation" | null;
+type ViewType = "graph" | "timeline" | "agents" | "simulation" | "sim-graph" | null;
 
 export default function ProjectPage() {
   const { id } = useParams<{ id: string }>();
@@ -104,20 +104,18 @@ export default function ProjectPage() {
     }
   };
 
-  /** 步骤4：运行模拟 */
-  const handleSimulate = async () => {
-    updateStep("simulate", { status: "loading", message: "正在运行模拟..." });
-    try {
-      const result = await api.createSimulation(id, { run_name: "主世界线_v1", max_rounds: 3 });
-      setRunId(result.run_id);
-      updateStep("simulate", {
-        status: "done",
-        message: `${result.current_round} 轮完成 · ${result.total_events} 个事件`,
-      });
-      setActiveView("simulation");
-    } catch (err) {
-      updateStep("simulate", { status: "error", message: String(err) });
+  /** 步骤4：打开流式推演面板 */
+  const handleSimulate = () => {
+    setActiveView("simulation");
+    if (!runId) {
+      updateStep("simulate", { status: "loading", message: "请在右侧配置并启动推演..." });
     }
+  };
+
+  /** 推演完成回调 */
+  const handleRunCreated = (newRunId: string) => {
+    setRunId(newRunId);
+    updateStep("simulate", { status: "done", message: "推演完成" });
   };
 
   /** 步骤5：查看分支 */
@@ -141,7 +139,8 @@ export default function ProjectPage() {
     { key: "graph", label: "图谱", icon: Network, requires: "extract" },
     { key: "timeline", label: "时间线", icon: Clock, requires: "extract" },
     { key: "agents", label: "角色", icon: Users, requires: "agents" },
-    { key: "simulation", label: "模拟", icon: Play, requires: "simulate" },
+    { key: "simulation", label: "推演", icon: Play, requires: "agents" },
+    { key: "sim-graph", label: "推演图谱", icon: Network, requires: "simulate" },
   ];
 
   if (!project) {
@@ -274,8 +273,11 @@ export default function ProjectPage() {
             )}
             {activeView === "timeline" && <TimelineView projectId={id} />}
             {activeView === "agents" && <AgentsView projectId={id} />}
-            {activeView === "simulation" && runId && (
-              <SimulationView projectId={id} runId={runId} />
+            {activeView === "simulation" && (
+              <SimulationView projectId={id} runId={runId} onRunCreated={handleRunCreated} />
+            )}
+            {activeView === "sim-graph" && runId && (
+              <GraphView projectId={id} runId={runId} maxRounds={3} onSelectEntity={setSelectedEntity} />
             )}
           </div>
         </main>
