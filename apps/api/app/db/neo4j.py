@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from typing import Any
 
@@ -13,6 +14,9 @@ def _get_driver():
     return GraphDatabase.driver(
         settings.neo4j_uri,
         auth=(settings.neo4j_user, settings.neo4j_password),
+        connection_timeout=1.5,
+        connection_acquisition_timeout=1.5,
+        max_transaction_retry_time=0,
     )
 
 
@@ -64,17 +68,21 @@ def neo4j_upsert_node(*, project_id: str, node_id: str, label: str, node_type: s
             MERGE (n:ProjectGraphNode {project_id: $project_id, node_id: $node_id})
             SET n.label = $label,
                 n.type = $node_type,
-                n.attrs = $attrs,
+                n.attrs_json = $attrs_json,
                 n.updated_at = datetime()
-            RETURN n.node_id AS id, n.label AS label, n.type AS type, n.attrs AS attrs
+            RETURN n.node_id AS id, n.label AS label, n.type AS type, n.attrs_json AS attrs_json
             """,
             project_id=project_id,
             node_id=node_id,
             label=label,
             node_type=node_type,
-            attrs=attrs,
+            attrs_json=json.dumps(attrs, ensure_ascii=False),
         ).single()
-        return dict(record) if record else {}
+        if not record:
+            return {}
+        payload = dict(record)
+        payload["attrs"] = _loads_json(payload.pop("attrs_json", None))
+        return payload
 
     return run_neo4j_write(_upsert)
 
@@ -112,14 +120,14 @@ def neo4j_upsert_edge(
             MERGE (source)-[r:PROJECT_GRAPH_EDGE {project_id: $project_id, edge_id: $edge_id}]->(target)
             SET r.type = $edge_type,
                 r.weight = $weight,
-                r.attrs = $attrs,
+                r.attrs_json = $attrs_json,
                 r.updated_at = datetime()
             RETURN r.edge_id AS id,
                    source.node_id AS source,
                    target.node_id AS target,
                    r.type AS type,
                    r.weight AS weight,
-                   r.attrs AS attrs
+                   r.attrs_json AS attrs_json
             """,
             project_id=project_id,
             edge_id=edge_id,
@@ -127,9 +135,13 @@ def neo4j_upsert_edge(
             target=target,
             edge_type=edge_type,
             weight=weight,
-            attrs=attrs,
+            attrs_json=json.dumps(attrs, ensure_ascii=False),
         ).single()
-        return dict(record) if record else {}
+        if not record:
+            return {}
+        payload = dict(record)
+        payload["attrs"] = _loads_json(payload.pop("attrs_json", None))
+        return payload
 
     return run_neo4j_write(_upsert)
 
@@ -151,33 +163,46 @@ def neo4j_delete_edge(*, project_id: str, edge_id: str) -> bool:
 
 def neo4j_list_graph(project_id: str) -> dict[str, list[dict[str, Any]]]:
     def _read(tx):
-        nodes = [
-            dict(record)
-            for record in tx.run(
-                """
-                MATCH (n:ProjectGraphNode {project_id: $project_id})
-                RETURN n.node_id AS id, n.label AS label, n.type AS type, coalesce(n.attrs, {}) AS attrs
-                ORDER BY n.label ASC
-                """,
-                project_id=project_id,
-            )
-        ]
-        edges = [
-            dict(record)
-            for record in tx.run(
-                """
-                MATCH (source:ProjectGraphNode {project_id: $project_id})-[r:PROJECT_GRAPH_EDGE {project_id: $project_id}]->(target:ProjectGraphNode {project_id: $project_id})
-                RETURN r.edge_id AS id,
-                       source.node_id AS source,
-                       target.node_id AS target,
-                       r.type AS type,
-                       r.weight AS weight,
-                       coalesce(r.attrs, {}) AS attrs
-                ORDER BY r.edge_id ASC
-                """,
-                project_id=project_id,
-            )
-        ]
+        nodes = []
+        for record in tx.run(
+            """
+            MATCH (n:ProjectGraphNode {project_id: $project_id})
+            RETURN n.node_id AS id, n.label AS label, n.type AS type, n.attrs_json AS attrs_json
+            ORDER BY n.label ASC
+            """,
+            project_id=project_id,
+        ):
+            payload = dict(record)
+            payload["attrs"] = _loads_json(payload.pop("attrs_json", None))
+            nodes.append(payload)
+
+        edges = []
+        for record in tx.run(
+            """
+            MATCH (source:ProjectGraphNode {project_id: $project_id})-[r:PROJECT_GRAPH_EDGE {project_id: $project_id}]->(target:ProjectGraphNode {project_id: $project_id})
+            RETURN r.edge_id AS id,
+                   source.node_id AS source,
+                   target.node_id AS target,
+                   r.type AS type,
+                   r.weight AS weight,
+                   r.attrs_json AS attrs_json
+            ORDER BY r.edge_id ASC
+            """,
+            project_id=project_id,
+        ):
+            payload = dict(record)
+            payload["attrs"] = _loads_json(payload.pop("attrs_json", None))
+            edges.append(payload)
         return {"nodes": nodes, "edges": edges}
 
     return run_neo4j_read(_read)
+
+
+def _loads_json(value: str | None) -> dict[str, Any]:
+    if not value:
+        return {}
+    try:
+        parsed = json.loads(value)
+        return parsed if isinstance(parsed, dict) else {}
+    except Exception:
+        return {}

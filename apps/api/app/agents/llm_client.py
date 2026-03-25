@@ -30,6 +30,8 @@ def get_agent_llm() -> ChatOpenAI | None:
         "model": settings.llm_model,
         "api_key": settings.llm_api_key,
         "temperature": 0,
+        "timeout": 20,
+        "max_retries": 1,
     }
     if settings.llm_base_url:
         kwargs["base_url"] = settings.llm_base_url

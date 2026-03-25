@@ -60,6 +60,8 @@ class SimulationRegressionTest(unittest.TestCase):
             scenario_type="case_reasoning",
             max_rounds=1,
             run_name="regression",
+            use_llm_plan=True,
+            use_llm_reflection=True,
         )
 
         plan_results = [
@@ -122,11 +124,16 @@ class SimulationRegressionTest(unittest.TestCase):
         self.assertEqual(len(events), 4)
         self.assertEqual(branches, [])
         self.assertEqual(summary["decision_source_counts"]["llm_deepseek"], 4)
+        self.assertEqual(summary["llm_usage"]["plan"], "real_llm")
         self.assertEqual(summary["latest_decisions"][0]["selected_action_type"], "collect")
+        self.assertEqual(summary["latest_decisions"][0]["plan_source_method"], "real_llm")
+        self.assertEqual(summary["latest_decisions"][0]["reflection_source_method"], "real_llm")
         self.assertIn("collect_first", summary["latest_decisions"][0]["notes"])
 
         first_payload = events[0].payload_json
         self.assertEqual(first_payload["decision_source"], "llm_deepseek")
+        self.assertEqual(first_payload["plan_source_method"], "real_llm")
+        self.assertEqual(first_payload["reflection_source_method"], "real_llm")
         self.assertEqual(first_payload["decision_summary"], "优先收集证据")
         self.assertEqual(first_payload["selected_action_type"], "collect")
         self.assertEqual(first_payload["priority_score"], 0.86)
@@ -139,6 +146,7 @@ class SimulationRegressionTest(unittest.TestCase):
         self.assertIn("agent_cognition_logs", states[0].snapshot_json)
         self.assertEqual(states[0].snapshot_json["agent_cognition_logs"][0]["observation_summary"]["round_no"], 1)
         self.assertEqual(states[0].snapshot_json["agent_cognition_logs"][0]["belief_updates"]["beliefs"][0], "initial_belief")
+        self.assertEqual(states[0].snapshot_json["agent_cognition_logs"][0]["final_decision"]["plan_source_method"], "real_llm")
         self.assertEqual(states[0].snapshot_json["agent_cognition_logs"][0]["llm_raw_plan"]["provider"], "deepseek")
         self.assertGreaterEqual(len(states[0].snapshot_json["graph_snapshot"]["nodes"]), 2)
 
@@ -413,6 +421,7 @@ class SimulationRegressionTest(unittest.TestCase):
                 accepted_actions=[],
                 events=[],
                 agents_by_id={str(investigator.id): investigator},
+                use_llm=True,
             )
 
         self.assertEqual(len(judge_result.new_nodes), 1)

@@ -25,6 +25,8 @@ class EventEngine:
                 actor_role=agent.role_type,
                 action_type=action.action_type,
                 decision_source=action.decision_source,
+                plan_source_method=getattr(decision_result, "plan_source_method", "template_fallback"),
+                reflection_source_method=getattr(decision_result, "reflection_source_method", "template_fallback"),
                 llm_error=action.llm_error,
                 decision_summary=getattr(decision_result, "decision_summary", None),
                 decision_rationale=getattr(decision_result, "decision_rationale", None),

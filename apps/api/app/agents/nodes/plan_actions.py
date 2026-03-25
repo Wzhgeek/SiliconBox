@@ -15,7 +15,8 @@ def plan_actions(state: dict) -> dict:
     round_no = agent_context["observation"]["round_no"]
     llm_error: str | None = None
 
-    llm = get_agent_llm()
+    llm_enabled = state.get("use_llm", True)
+    llm = get_agent_llm() if llm_enabled else None
     if llm is not None:
         try:
             llm_result = invoke_structured_json_with_raw(PlanActionsOutput, build_plan_actions_prompt(agent_context))
@@ -115,7 +116,7 @@ def plan_actions(state: dict) -> dict:
     return {
         "candidate_actions": actions,
         "llm_raw_plan": {
-            "provider": "fallback",
+            "provider": "fallback" if llm_enabled else "llm_disabled",
             "error": llm_error,
         },
     }

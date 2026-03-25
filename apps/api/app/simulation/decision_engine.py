@@ -18,6 +18,8 @@ class DecisionEngine:
         world_state: WorldStateSnapshot,
         recent_events: list[dict],
         intervention_context: dict | None = None,
+        use_llm_plan: bool = False,
+        use_llm_reflection: bool = False,
     ) -> list[DecisionResult]:
         results: list[DecisionResult] = []
         for agent in agents:
@@ -28,7 +30,11 @@ class DecisionEngine:
                 intervention_context=intervention_context,
             )
             graph_result = self.agent_graph.invoke(
-                {"agent_context": context.to_dict()},
+                {
+                    "agent_context": context.to_dict(),
+                    "use_llm": use_llm_plan,
+                    "use_llm_reflection": use_llm_reflection,
+                },
                 config={"configurable": {"thread_id": f"agent-{context.agent_id}-round-{world_state.round_no}"}},
             )
             actions = [
@@ -58,6 +64,8 @@ class DecisionEngine:
                         action.confidence = min(1.0, round(action.confidence + boost * 0.2, 2))
                         action.parameters = {**action.parameters, "selected_by_reflection": True}
             actions.sort(key=lambda item: item.confidence, reverse=True)
+            plan_source_method = _map_provider_to_source_method((graph_result.get("llm_raw_plan") or {}).get("provider"))
+            reflection_source_method = _map_provider_to_source_method((graph_result.get("llm_raw_reflection") or {}).get("provider"))
             results.append(
                 DecisionResult(
                     agent_id=context.agent_id,
@@ -70,9 +78,23 @@ class DecisionEngine:
                     decision_rationale=final_decision.get("rationale"),
                     priority_score=priority_score,
                     risk_score=final_decision.get("risk_score"),
+                    plan_source_method=plan_source_method,
+                    reflection_source_method=reflection_source_method,
                     reflection_notes=list(graph_result.get("reflection_notes") or []),
                     llm_raw_plan=dict(graph_result.get("llm_raw_plan") or {}),
                     llm_raw_reflection=dict(graph_result.get("llm_raw_reflection") or {}),
                 )
             )
         return results
+
+
+def _map_provider_to_source_method(provider: str | None) -> str:
+    if provider == "deepseek":
+        return "real_llm"
+    if provider in {"fallback", "none"}:
+        return "template_fallback"
+    if provider == "llm_disabled":
+        return "llm_disabled"
+    if provider == "not_used":
+        return "not_used"
+    return "template_fallback"

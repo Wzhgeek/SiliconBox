@@ -9,6 +9,9 @@ class SimulationRunConfig:
     scenario_type: str
     max_rounds: int
     run_name: str
+    use_llm_plan: bool = False
+    use_llm_reflection: bool = False
+    use_llm_graph_judge: bool = False
     branching_enabled: bool = True
     branch_threshold: float = 0.7
     save_every_round: bool = True
@@ -144,6 +147,8 @@ class DecisionResult:
     decision_rationale: str | None = None
     priority_score: float | None = None
     risk_score: float | None = None
+    plan_source_method: str = "template_fallback"
+    reflection_source_method: str = "template_fallback"
     reflection_notes: list[str] = field(default_factory=list)
     llm_raw_plan: dict[str, Any] = field(default_factory=dict)
     llm_raw_reflection: dict[str, Any] = field(default_factory=dict)
@@ -162,6 +167,8 @@ class TimelineEventPayload:
     actor_role: str
     action_type: str
     decision_source: str
+    plan_source_method: str = "template_fallback"
+    reflection_source_method: str = "template_fallback"
     llm_error: str | None = None
     decision_summary: str | None = None
     decision_rationale: str | None = None
@@ -180,6 +187,8 @@ class TimelineEventPayload:
             "actor_role": self.actor_role,
             "action_type": self.action_type,
             "decision_source": self.decision_source,
+            "plan_source_method": self.plan_source_method,
+            "reflection_source_method": self.reflection_source_method,
             "llm_error": self.llm_error,
             "decision_summary": self.decision_summary,
             "decision_rationale": self.decision_rationale,
@@ -230,6 +239,7 @@ class GraphEdgeProposal:
 
 @dataclass(slots=True)
 class GraphJudgeResult:
+    source_method: str = "rule_graph_judge"
     new_nodes: list[GraphNodeProposal] = field(default_factory=list)
     new_edges: list[GraphEdgeProposal] = field(default_factory=list)
     updated_edges: list[GraphEdgeProposal] = field(default_factory=list)

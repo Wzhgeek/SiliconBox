@@ -719,6 +719,8 @@ def create_simulation_endpoint(
         raise HTTPException(status_code=501, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"{type(exc).__name__}: {exc}") from exc
     return ApiResponse(data=SimulationCreateResponse(**result))
 
 

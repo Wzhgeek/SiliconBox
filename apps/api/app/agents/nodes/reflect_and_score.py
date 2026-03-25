@@ -15,7 +15,8 @@ def reflect_and_score(state: dict) -> dict:
             "final_decision": {"summary": "当前无可执行动作", "confidence": 0.0, "selected_action_type": None},
         }
 
-    llm = get_agent_llm()
+    llm_enabled = state.get("use_llm_reflection", False)
+    llm = get_agent_llm() if llm_enabled else None
     if llm is not None:
         try:
             llm_result = invoke_structured_json_with_raw(
@@ -53,7 +54,7 @@ def reflect_and_score(state: dict) -> dict:
     risk_score = _estimate_risk(state["agent_context"]["role_type"], top_action["action_type"])
     return {
         "reflection_notes": [f"selected:{top_action['action_type']}"],
-        "llm_raw_reflection": {"provider": "fallback", "error": llm_error},
+        "llm_raw_reflection": {"provider": "fallback" if llm_enabled else "llm_disabled", "error": llm_error},
         "final_decision": {
             "summary": f"优先执行 {top_action['action_type']}",
             "selected_action_type": top_action["action_type"],

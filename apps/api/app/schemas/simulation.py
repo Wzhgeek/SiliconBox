@@ -11,7 +11,7 @@ from app.schemas.extraction import TimelineEventItem
 class SimulationCreateRequest(BaseModel):
     run_name: str | None = None
     max_rounds: int = Field(default=3, ge=1, le=10)
-    provider: str | None = None
+    provider: str | None = "llm"
 
 
 class SimulationCreateResponse(BaseModel):
@@ -19,6 +19,7 @@ class SimulationCreateResponse(BaseModel):
     status: str
     current_round: int
     total_events: int
+    provider: str | None = None
 
 
 class WorldStateItem(BaseModel):

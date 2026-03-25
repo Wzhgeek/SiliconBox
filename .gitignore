@@ -10,3 +10,6 @@ apps/web/node_modules/
 apps/web/.next/
 apps/web/.env.local
 apps/web/.DS_Store
+
+plan/silicon-sandbox-current-backend-capabilities-v1.0.md
+plan/silicon-sandbox-current-backend-capabilities-v1.0.pdf

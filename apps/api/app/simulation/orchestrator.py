@@ -64,6 +64,8 @@ class SimulationOrchestrator:
                 world_state=current_state,
                 recent_events=recent_events_for_observation,
                 intervention_context=config.intervention_context,
+                use_llm_plan=config.use_llm_plan,
+                use_llm_reflection=config.use_llm_reflection,
             )
             if event_callback:
                 event_callback(
@@ -110,6 +112,7 @@ class SimulationOrchestrator:
                 accepted_actions=rule_result.accepted_actions,
                 events=events,
                 agents_by_id=agents_by_id,
+                use_llm=config.use_llm_graph_judge,
             )
 
             event_rows = [
@@ -195,6 +198,7 @@ class SimulationOrchestrator:
                         "accepted_actions": [item.to_dict() for item in rule_result.accepted_actions],
                         "events": events,
                         "graph_updates": {
+                            "source_method": getattr(graph_updates, "source_method", "rule_graph_judge"),
                             "new_nodes": [asdict(item) for item in graph_updates.new_nodes],
                             "new_edges": [asdict(item) for item in graph_updates.new_edges],
                             "updated_edges": [asdict(item) for item in graph_updates.updated_edges],
@@ -248,6 +252,8 @@ class SimulationOrchestrator:
                 "rationale": result.decision_rationale,
                 "priority_score": result.priority_score,
                 "risk_score": result.risk_score,
+                "plan_source_method": result.plan_source_method,
+                "reflection_source_method": result.reflection_source_method,
                 "notes": result.reflection_notes,
             }
             for result in decision_results
@@ -259,6 +265,11 @@ class SimulationOrchestrator:
             "accepted_action_count": total_accepted_actions,
             "generated_branch_count": len(branch_rows),
             "decision_source_counts": decision_source_counts,
+            "llm_usage": {
+                "plan": "real_llm" if config.use_llm_plan else "template_fallback",
+                "reflection": "real_llm" if config.use_llm_reflection else "template_fallback",
+                "graph_judge": "real_llm" if config.use_llm_graph_judge else "template_fallback",
+            },
             "latest_decisions": latest_decisions,
             "round_summaries": round_summaries,
         }
@@ -342,6 +353,8 @@ class SimulationOrchestrator:
                 "rationale": result.decision_rationale,
                 "priority_score": result.priority_score,
                 "risk_score": result.risk_score,
+                "plan_source_method": result.plan_source_method,
+                "reflection_source_method": result.reflection_source_method,
                 "notes": result.reflection_notes,
             }
             for result in decision_results
@@ -354,6 +367,7 @@ class SimulationOrchestrator:
             "created_graph_nodes": len(getattr(graph_updates, "new_nodes", [])),
             "created_graph_edges": len(getattr(graph_updates, "new_edges", [])),
             "updated_graph_edges": len(getattr(graph_updates, "updated_edges", [])),
+            "graph_judge_source_method": getattr(graph_updates, "source_method", "rule_graph_judge"),
             "graph_judge_notes": list(getattr(graph_updates, "notes", [])),
             "key_metrics": dict(next_state.metrics),
             "agent_summaries": agent_summaries,

@@ -17,6 +17,8 @@ from app.agents.nodes import update_beliefs
 
 class AgentGraphState(TypedDict):
     agent_context: dict[str, Any]
+    use_llm: bool
+    use_llm_reflection: bool
     observation_summary: dict[str, Any]
     belief_updates: dict[str, Any]
     candidate_actions: Annotated[list[dict[str, Any]], operator.add]

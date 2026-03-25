@@ -138,7 +138,10 @@ class ExtractionService:
                 "timeline_event_count": len(timeline_rows),
             },
         )
-        GraphService(self.db).sync_project_graph(project.id)
+        try:
+            GraphService(self.db).sync_project_graph(project.id)
+        except Exception:
+            pass
         return {
             "job_id": job.id,
             "status": job.status,

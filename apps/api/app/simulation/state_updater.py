@@ -157,6 +157,8 @@ class StateUpdater:
                         "rationale": result.decision_rationale,
                         "priority_score": result.priority_score,
                         "risk_score": result.risk_score,
+                        "plan_source_method": result.plan_source_method,
+                        "reflection_source_method": result.reflection_source_method,
                     },
                     "reflection_notes": list(result.reflection_notes or []),
                     "llm_raw_plan": dict(result.llm_raw_plan or {}),

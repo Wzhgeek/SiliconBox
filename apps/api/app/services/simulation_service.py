@@ -38,7 +38,8 @@ class SimulationService:
         autocommit: bool = True,
         event_callback: Callable[[dict], None] | None = None,
     ) -> dict:
-        if provider and provider != "rule":
+        provider_mode = provider or "llm"
+        if provider_mode not in {"rule", "llm"}:
             raise NotImplementedError("simulation provider is not implemented yet")
 
         project = get_project(self.db, project_id)
@@ -64,7 +65,8 @@ class SimulationService:
             scenario_type=project.scenario_type,
             max_rounds=max_rounds,
             config_json={
-                "provider": "rule",
+                "provider": provider_mode,
+                "resolved_provider": provider_mode,
                 "intervention_context": intervention_context or {},
                 "parent_run_id": str(parent_run_id) if parent_run_id else None,
                 "based_on_branch_id": str(based_on_branch_id) if based_on_branch_id else None,
@@ -84,6 +86,9 @@ class SimulationService:
             scenario_type=project.scenario_type,
             max_rounds=max_rounds,
             run_name=run.run_name,
+            use_llm_plan=(provider_mode == "llm"),
+            use_llm_reflection=False,
+            use_llm_graph_judge=False,
             branching_enabled=True,
             branch_threshold=0.7,
             save_every_round=True,
@@ -119,6 +124,7 @@ class SimulationService:
             "status": run.status,
             "current_round": run.current_round,
             "total_events": len(events),
+            "provider": provider_mode,
         }
 
     def get_run_detail(self, project_id: uuid.UUID, run_id: uuid.UUID) -> dict:

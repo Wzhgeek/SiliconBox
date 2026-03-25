@@ -21,8 +21,9 @@ class GraphJudgeEngine:
         accepted_actions: list,
         events: list[dict],
         agents_by_id: dict[str, object],
+        use_llm: bool = False,
     ) -> GraphJudgeResult:
-        llm = get_agent_llm()
+        llm = get_agent_llm() if use_llm else None
         if llm is not None:
             try:
                 llm_result = invoke_structured_json_with_raw(
@@ -43,7 +44,7 @@ class GraphJudgeEngine:
             for edge in graph_snapshot.get("edges", [])
         }
         node_ids = {node.get("id") for node in graph_snapshot.get("nodes", []) if node.get("id")}
-        result = GraphJudgeResult()
+        result = GraphJudgeResult(source_method="rule_graph_judge")
 
         for action in accepted_actions:
             new_node = None
@@ -112,6 +113,7 @@ class GraphJudgeEngine:
 
     def _normalize_llm_result(self, *, graph_snapshot: dict, parsed: GraphJudgeOutput) -> GraphJudgeResult:
         result = GraphJudgeResult(
+            source_method="real_llm_graph_judge",
             rejected_updates=list(parsed.rejected_updates or []),
             notes=list(parsed.notes or []),
         )
