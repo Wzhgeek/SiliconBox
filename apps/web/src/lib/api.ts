@@ -3,10 +3,7 @@
  */
 
 /** 开发环境通过 Next.js rewrite 代理，生产环境直连后端 */
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE_URL ||
-  process.env.NEXT_PUBLIC_API_BASE ||
-  "/api/v1";
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "/api/v1";
 
 /** 通用响应结构 */
 interface ApiResponse<T> {
