@@ -6,9 +6,13 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from app.agents.contracts import PlanActionsOutput
+from app.agents.contracts import GraphJudgeEdge
+from app.agents.contracts import GraphJudgeNode
+from app.agents.contracts import GraphJudgeOutput
 from app.agents.contracts import ReflectionOutput
 from app.agents.context_builder import build_agent_context
 from app.simulation.orchestrator import SimulationOrchestrator
+from app.simulation.graph_judge_engine import GraphJudgeEngine
 from app.simulation.rule_engine import RuleEngine
 from app.simulation.schemas import CandidateAction
 from app.simulation.schemas import SimulationRunConfig
@@ -132,6 +136,10 @@ class SimulationRegressionTest(unittest.TestCase):
         self.assertIn("决策总结：优先收集证据。", events[0].description)
         self.assertIn("决策理由：证据不足，先补充客观线索。", events[0].description)
         self.assertIn("graph_snapshot", states[0].snapshot_json)
+        self.assertIn("agent_cognition_logs", states[0].snapshot_json)
+        self.assertEqual(states[0].snapshot_json["agent_cognition_logs"][0]["observation_summary"]["round_no"], 1)
+        self.assertEqual(states[0].snapshot_json["agent_cognition_logs"][0]["belief_updates"]["beliefs"][0], "initial_belief")
+        self.assertEqual(states[0].snapshot_json["agent_cognition_logs"][0]["llm_raw_plan"]["provider"], "deepseek")
         self.assertGreaterEqual(len(states[0].snapshot_json["graph_snapshot"]["nodes"]), 2)
 
     def test_rule_engine_applies_information_and_role_constraints(self) -> None:
@@ -314,6 +322,103 @@ class SimulationRegressionTest(unittest.TestCase):
         self.assertEqual(len(context.observation.known_relations), 1)
         self.assertEqual(len(context.observation.graph_neighbors), 1)
         self.assertEqual(context.memory_trace["graph_neighbor_count"], 1)
+
+    def test_graph_judge_creates_objective_edges_from_interactions(self) -> None:
+        investigator = _agent("investigator", ["collect", "question"])
+        witness = _agent("witness", ["speak", "withhold"])
+        accepted_actions = [
+            CandidateAction(
+                actor_agent_id=str(investigator.id),
+                actor_entity_id=str(investigator.entity_id),
+                action_type="question",
+                decision_source="llm_deepseek",
+                target_entity_id=str(witness.entity_id),
+                target_event_id=None,
+                parameters={},
+                reason="ask witness",
+                confidence=0.8,
+            ),
+            CandidateAction(
+                actor_agent_id=str(witness.id),
+                actor_entity_id=str(witness.entity_id),
+                action_type="speak",
+                decision_source="llm_deepseek",
+                target_entity_id=str(investigator.entity_id),
+                target_event_id=None,
+                parameters={},
+                reason="reply",
+                confidence=0.75,
+            ),
+        ]
+        judge_result = GraphJudgeEngine().evaluate(
+            graph_snapshot={"nodes": [], "edges": []},
+            accepted_actions=accepted_actions,
+            events=[],
+            agents_by_id={str(investigator.id): investigator, str(witness.id): witness},
+        )
+
+        self.assertGreaterEqual(len(judge_result.new_edges), 2)
+        edge_types = {item.edge_type for item in judge_result.new_edges}
+        self.assertIn("investigates", edge_types)
+        self.assertIn("informs", edge_types)
+        self.assertIn("created_edge:investigates", judge_result.notes)
+
+    def test_graph_judge_can_create_new_node_when_collecting_without_target(self) -> None:
+        investigator = _agent("investigator", ["collect", "verify"])
+        accepted_actions = [
+            CandidateAction(
+                actor_agent_id=str(investigator.id),
+                actor_entity_id=str(investigator.entity_id),
+                action_type="collect",
+                decision_source="llm_deepseek",
+                target_entity_id=None,
+                target_event_id=None,
+                parameters={"round_no": 1},
+                reason="发现了新的线索迹象",
+                confidence=0.82,
+            )
+        ]
+        judge_result = GraphJudgeEngine().evaluate(
+            graph_snapshot={"nodes": [], "edges": []},
+            accepted_actions=accepted_actions,
+            events=[],
+            agents_by_id={str(investigator.id): investigator},
+        )
+
+        self.assertEqual(len(judge_result.new_nodes), 1)
+        self.assertEqual(judge_result.new_nodes[0].node_type, "clue")
+        self.assertEqual(len(judge_result.new_edges), 1)
+        self.assertIn("created_node:inferred_clue", judge_result.notes)
+
+    def test_graph_judge_accepts_llm_structured_updates(self) -> None:
+        investigator = _agent("investigator", ["collect", "verify"])
+        llm_result = SimpleNamespace(
+            parsed=GraphJudgeOutput(
+                new_nodes=[GraphJudgeNode(label="新增证据碎片", node_type="evidence", attrs={"confidence": 0.8})],
+                new_edges=[GraphJudgeEdge(source=str(investigator.entity_id), target="新增证据碎片", edge_type="discovers", weight=0.6)],
+                updated_edges=[],
+                rejected_updates=[],
+                notes=["llm_created_evidence"],
+            ),
+            raw_content="{}",
+            raw_json_text="{}",
+        )
+
+        with (
+            patch("app.simulation.graph_judge_engine.get_agent_llm", return_value=object()),
+            patch("app.simulation.graph_judge_engine.invoke_structured_json_with_raw", return_value=llm_result),
+        ):
+            judge_result = GraphJudgeEngine().evaluate(
+                graph_snapshot={"nodes": [{"id": str(investigator.entity_id), "label": "调查者", "type": "person", "attrs": {}}], "edges": []},
+                accepted_actions=[],
+                events=[],
+                agents_by_id={str(investigator.id): investigator},
+            )
+
+        self.assertEqual(len(judge_result.new_nodes), 1)
+        self.assertEqual(judge_result.new_nodes[0].label, "新增证据碎片")
+        self.assertEqual(len(judge_result.new_edges), 1)
+        self.assertEqual(judge_result.new_edges[0].edge_type, "discovers")
 
 
 if __name__ == "__main__":

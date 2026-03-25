@@ -10,9 +10,23 @@ from app.db.neo4j import neo4j_delete_node
 from app.db.neo4j import neo4j_list_graph
 from app.db.neo4j import neo4j_upsert_edge
 from app.db.neo4j import neo4j_upsert_node
+from app.models.agent import Agent
+from app.models.extraction import Entity
+from app.models.extraction import Relationship
+from app.repositories.agent import create_agent
+from app.repositories.agent import list_agents
+from app.repositories.extraction import create_entity
+from app.repositories.extraction import create_relationship
+from app.repositories.extraction import delete_entity
+from app.repositories.extraction import delete_relationship
+from app.repositories.extraction import get_entity
+from app.repositories.extraction import get_relationship
 from app.repositories.extraction import list_entities
 from app.repositories.extraction import list_relationships
+from app.repositories.extraction import update_entity
+from app.repositories.extraction import update_relationship
 from app.repositories.project import get_project
+from app.repositories.project import create_job
 from app.schemas.extraction import GraphEdge
 from app.schemas.extraction import GraphEdgeCreateRequest
 from app.schemas.extraction import GraphEdgeUpdateRequest
@@ -84,9 +98,23 @@ class GraphService:
 
     def create_node(self, project_id: uuid.UUID, payload: GraphNodeCreateRequest) -> GraphNode:
         self._ensure_project(project_id)
+        node_uuid = self._coerce_or_create_uuid(payload.id)
+        entity = Entity(
+            id=node_uuid,
+            project_id=project_id,
+            entity_code=f"manual_{node_uuid.hex[:8]}",
+            entity_type=payload.type,
+            name=payload.label,
+            summary=(payload.attrs or {}).get("summary"),
+            description=(payload.attrs or {}).get("description"),
+            attrs_json={**payload.attrs, "source_type": payload.attrs.get("source_type", "manual")},
+            confidence_score=None,
+            source_document_ids=[],
+        )
+        create_entity(self.db, entity)
         node = neo4j_upsert_node(
             project_id=str(project_id),
-            node_id=payload.id or str(uuid.uuid4()),
+            node_id=str(node_uuid),
             label=payload.label,
             node_type=payload.type,
             attrs={**payload.attrs, "source_type": payload.attrs.get("source_type", "manual")},
@@ -99,6 +127,11 @@ class GraphService:
         existing = next((item for item in current.nodes if item.id == node_id), None)
         if not existing:
             raise ValueError("graph node not found")
+        entity = self._get_entity_by_node_id(project_id, node_id)
+        entity.name = payload.label or existing.label
+        entity.entity_type = payload.type or existing.type
+        entity.attrs_json = payload.attrs if payload.attrs is not None else dict(existing.attrs)
+        update_entity(self.db, entity)
         node = neo4j_upsert_node(
             project_id=str(project_id),
             node_id=node_id,
@@ -110,16 +143,38 @@ class GraphService:
 
     def delete_node(self, project_id: uuid.UUID, node_id: str) -> None:
         self._ensure_project(project_id)
+        entity = self._get_entity_by_node_id(project_id, node_id)
+        existing_agent = self._get_agent_by_entity_id(project_id, entity.id)
+        if existing_agent:
+            raise ValueError("graph node is already bound to an agent; delete agent first")
         if not neo4j_delete_node(project_id=str(project_id), node_id=node_id):
             raise ValueError("graph node not found")
+        delete_entity(self.db, entity)
 
     def create_edge(self, project_id: uuid.UUID, payload: GraphEdgeCreateRequest) -> GraphEdge:
         self._ensure_project(project_id)
+        source_entity = self._get_entity_by_node_id(project_id, payload.source)
+        target_entity = self._get_entity_by_node_id(project_id, payload.target)
+        edge_uuid = self._coerce_or_create_uuid(payload.id)
+        relationship = Relationship(
+            id=edge_uuid,
+            project_id=project_id,
+            relation_code=f"manual_rel_{edge_uuid.hex[:8]}",
+            from_entity_id=source_entity.id,
+            to_entity_id=target_entity.id,
+            relation_type=payload.type,
+            directionality="directed",
+            weight=payload.weight,
+            confidence_score=None,
+            attrs_json={**payload.attrs, "source_type": payload.attrs.get("source_type", "manual")},
+            source_document_ids=[],
+        )
+        create_relationship(self.db, relationship)
         edge = neo4j_upsert_edge(
             project_id=str(project_id),
-            edge_id=payload.id or str(uuid.uuid4()),
-            source=payload.source,
-            target=payload.target,
+            edge_id=str(edge_uuid),
+            source=str(source_entity.id),
+            target=str(target_entity.id),
             edge_type=payload.type,
             weight=payload.weight,
             attrs={**payload.attrs, "source_type": payload.attrs.get("source_type", "manual")},
@@ -134,6 +189,11 @@ class GraphService:
         existing = next((item for item in current.edges if item.id == edge_id), None)
         if not existing:
             raise ValueError("graph edge not found")
+        relationship = self._get_relationship_by_edge_id(project_id, edge_id)
+        relationship.relation_type = payload.type or existing.type
+        relationship.weight = payload.weight if payload.weight is not None else existing.weight
+        relationship.attrs_json = payload.attrs if payload.attrs is not None else dict(existing.attrs)
+        update_relationship(self.db, relationship)
         edge = neo4j_upsert_edge(
             project_id=str(project_id),
             edge_id=edge_id,
@@ -149,7 +209,84 @@ class GraphService:
         self._ensure_project(project_id)
         if not neo4j_delete_edge(project_id=str(project_id), edge_id=edge_id):
             raise ValueError("graph edge not found")
+        relationship = self._get_relationship_by_edge_id(project_id, edge_id)
+        delete_relationship(self.db, relationship)
+
+    def promote_node_to_agent(self, project_id: uuid.UUID, node_id: str, payload) -> Agent:
+        project = get_project(self.db, project_id)
+        if not project:
+            raise ValueError("project not found")
+        entity = self._get_entity_by_node_id(project_id, node_id)
+        existing = self._get_agent_by_entity_id(project_id, entity.id)
+        if existing:
+            return existing
+        attrs = entity.attrs_json or {}
+        agent = Agent(
+            id=uuid.uuid4(),
+            project_id=project_id,
+            entity_id=entity.id,
+            role_type=payload.role_type,
+            status=payload.status,
+            goals_json=payload.goals_json,
+            beliefs_json=payload.beliefs_json,
+            traits_json=payload.traits_json,
+            knowledge_scope_json=payload.knowledge_scope_json,
+            relations_json=payload.relations_json,
+            action_space_json=payload.action_space_json,
+            persona_json={
+                **payload.persona_json,
+                "entity_name": entity.name,
+                "summary": entity.summary,
+                "graph_node_source": attrs.get("source_type", "manual"),
+            },
+            init_source=payload.init_source,
+        )
+        created = create_agent(self.db, agent)
+        create_job(
+            self.db,
+            project_id=project_id,
+            job_type="agent_init",
+            status="success",
+            progress=100,
+            request_json={"node_id": node_id, "promotion_mode": "graph_node"},
+            result_json={"agent_id": str(created.id), "entity_id": str(entity.id)},
+        )
+        return created
 
     def _ensure_project(self, project_id: uuid.UUID) -> None:
         if not get_project(self.db, project_id):
             raise ValueError("project not found")
+
+    def _coerce_or_create_uuid(self, raw_id: str | None) -> uuid.UUID:
+        if raw_id:
+            try:
+                return uuid.UUID(raw_id)
+            except ValueError as exc:
+                raise ValueError("graph node/edge id must be a valid UUID string") from exc
+        return uuid.uuid4()
+
+    def _get_entity_by_node_id(self, project_id: uuid.UUID, node_id: str) -> Entity:
+        try:
+            entity_id = uuid.UUID(node_id)
+        except ValueError as exc:
+            raise ValueError("graph node id is not linked to a structured entity") from exc
+        entity = get_entity(self.db, project_id, entity_id)
+        if entity is None:
+            raise ValueError("graph node not found in structured entities")
+        return entity
+
+    def _get_relationship_by_edge_id(self, project_id: uuid.UUID, edge_id: str) -> Relationship:
+        try:
+            relationship_id = uuid.UUID(edge_id)
+        except ValueError as exc:
+            raise ValueError("graph edge id is not linked to a structured relationship") from exc
+        relationship = get_relationship(self.db, project_id, relationship_id)
+        if relationship is None:
+            raise ValueError("graph edge not found in structured relationships")
+        return relationship
+
+    def _get_agent_by_entity_id(self, project_id: uuid.UUID, entity_id: uuid.UUID):
+        for agent in list_agents(self.db, project_id):
+            if agent.entity_id == entity_id:
+                return agent
+        return None

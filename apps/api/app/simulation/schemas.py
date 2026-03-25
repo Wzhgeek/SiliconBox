@@ -23,6 +23,7 @@ class WorldStateSnapshot:
     entity_states: list[dict[str, Any]] = field(default_factory=list)
     relationship_deltas: list[dict[str, Any]] = field(default_factory=list)
     graph_snapshot: dict[str, Any] = field(default_factory=dict)
+    agent_cognition_logs: list[dict[str, Any]] = field(default_factory=list)
     active_variables: list[dict[str, Any]] = field(default_factory=list)
     recent_event_ids: list[str] = field(default_factory=list)
     metrics: dict[str, Any] = field(default_factory=dict)
@@ -35,6 +36,7 @@ class WorldStateSnapshot:
             "entity_states": self.entity_states,
             "relationship_deltas": self.relationship_deltas,
             "graph_snapshot": self.graph_snapshot,
+            "agent_cognition_logs": self.agent_cognition_logs,
             "active_variables": self.active_variables,
             "recent_event_ids": self.recent_event_ids,
             "metrics": self.metrics,
@@ -134,6 +136,8 @@ class CandidateAction:
 class DecisionResult:
     agent_id: str
     candidate_actions: list[CandidateAction]
+    observation_summary: dict[str, Any] = field(default_factory=dict)
+    belief_updates: dict[str, Any] = field(default_factory=dict)
     decision_summary: str | None = None
     decision_confidence: float | None = None
     selected_action_type: str | None = None
@@ -207,10 +211,38 @@ class BranchEvaluationResult:
 
 
 @dataclass(slots=True)
+class GraphNodeProposal:
+    node_id: str
+    label: str
+    node_type: str
+    attrs: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(slots=True)
+class GraphEdgeProposal:
+    edge_id: str
+    source: str
+    target: str
+    edge_type: str
+    weight: float | None = None
+    attrs: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(slots=True)
+class GraphJudgeResult:
+    new_nodes: list[GraphNodeProposal] = field(default_factory=list)
+    new_edges: list[GraphEdgeProposal] = field(default_factory=list)
+    updated_edges: list[GraphEdgeProposal] = field(default_factory=list)
+    rejected_updates: list[dict[str, Any]] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+
+
+@dataclass(slots=True)
 class SimulationStepResult:
     round_no: int
     decision_results: list[DecisionResult]
     accepted_actions: list[CandidateAction]
     events: list[dict[str, Any]]
     next_state: WorldStateSnapshot
+    graph_updates: GraphJudgeResult | None = None
     branches: list[BranchCandidate] = field(default_factory=list)

@@ -59,6 +59,7 @@ class SimulationDetailResponse(BaseModel):
     run: SimulationRunItem
     states: list[WorldStateItem]
     events: list[TimelineEventItem]
+    round_summaries: list[dict] = Field(default_factory=list)
 
 
 class SimulationRoundItem(BaseModel):
@@ -70,8 +71,10 @@ class SimulationRoundItem(BaseModel):
 class SimulationRoundDetailResponse(BaseModel):
     run: SimulationRunItem
     round: SimulationRoundItem
+    summary: dict | None = None
 
 
 class SimulationRoundsResponse(BaseModel):
     run: SimulationRunItem
     rounds: list[SimulationRoundItem]
+    round_summaries: list[dict] = Field(default_factory=list)

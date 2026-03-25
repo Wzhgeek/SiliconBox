@@ -24,12 +24,66 @@ def create_entities(db: Session, entities: list[Entity]) -> list[Entity]:
     return entities
 
 
+def create_entity(db: Session, entity: Entity, commit: bool = True) -> Entity:
+    db.add(entity)
+    if commit:
+        db.commit()
+        db.refresh(entity)
+    else:
+        db.flush()
+    return entity
+
+
 def create_relationships(db: Session, relationships: list[Relationship]) -> list[Relationship]:
     db.add_all(relationships)
     db.commit()
     for item in relationships:
         db.refresh(item)
     return relationships
+
+
+def create_relationship(db: Session, relationship: Relationship, commit: bool = True) -> Relationship:
+    db.add(relationship)
+    if commit:
+        db.commit()
+        db.refresh(relationship)
+    else:
+        db.flush()
+    return relationship
+
+
+def get_entity(db: Session, project_id: uuid.UUID, entity_id: uuid.UUID) -> Entity | None:
+    stmt = select(Entity).where(Entity.project_id == project_id, Entity.id == entity_id)
+    return db.scalar(stmt)
+
+
+def get_relationship(db: Session, project_id: uuid.UUID, relationship_id: uuid.UUID) -> Relationship | None:
+    stmt = select(Relationship).where(Relationship.project_id == project_id, Relationship.id == relationship_id)
+    return db.scalar(stmt)
+
+
+def update_entity(db: Session, entity: Entity) -> Entity:
+    db.add(entity)
+    db.commit()
+    db.refresh(entity)
+    return entity
+
+
+def update_relationship(db: Session, relationship: Relationship) -> Relationship:
+    db.add(relationship)
+    db.commit()
+    db.refresh(relationship)
+    return relationship
+
+
+def delete_entity(db: Session, entity: Entity) -> None:
+    db.delete(entity)
+    db.commit()
+
+
+def delete_relationship(db: Session, relationship: Relationship) -> None:
+    db.delete(relationship)
+    db.commit()
 
 
 def list_entities(db: Session, project_id: uuid.UUID, entity_type: str | None = None) -> list[Entity]:

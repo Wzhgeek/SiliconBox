@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
+from dataclasses import asdict
 
 from app.models.branch import HypothesisBranch
 from app.models.simulation import WorldState
@@ -9,11 +10,13 @@ from app.models.timeline import TimelineEvent
 from app.simulation.branch_engine import BranchEngine
 from app.simulation.decision_engine import DecisionEngine
 from app.simulation.event_engine import EventEngine
+from app.simulation.graph_judge_engine import GraphJudgeEngine
 from app.simulation.rule_engine import RuleEngine
 from app.simulation.schemas import SimulationRunConfig
 from app.simulation.schemas import SimulationStepResult
 from app.simulation.schemas import WorldStateSnapshot
 from app.simulation.state_updater import StateUpdater
+from app.simulation.scenario_templates import get_scenario_template
 
 
 class SimulationOrchestrator:
@@ -21,6 +24,7 @@ class SimulationOrchestrator:
         self.decision_engine = DecisionEngine()
         self.rule_engine = RuleEngine()
         self.event_engine = EventEngine()
+        self.graph_judge_engine = GraphJudgeEngine()
         self.state_updater = StateUpdater()
         self.branch_engine = BranchEngine()
 
@@ -43,6 +47,7 @@ class SimulationOrchestrator:
         agents_by_id = {str(agent.id): agent for agent in agents}
         total_accepted_actions = 0
         decision_source_counts: dict[str, int] = {}
+        round_summaries: list[dict] = []
 
         for _ in range(config.max_rounds):
             round_no = current_state.round_no
@@ -100,6 +105,12 @@ class SimulationOrchestrator:
                 intervention_context=config.intervention_context,
                 rule_notes=rule_result.conflict_notes,
             )
+            graph_updates = self.graph_judge_engine.evaluate(
+                graph_snapshot=current_state.graph_snapshot,
+                accepted_actions=rule_result.accepted_actions,
+                events=events,
+                agents_by_id=agents_by_id,
+            )
 
             event_rows = [
                 TimelineEvent(
@@ -126,8 +137,19 @@ class SimulationOrchestrator:
                 events=events,
                 agents=agents,
                 scenario_type=config.scenario_type,
+                decision_results=decision_results,
+                graph_updates=graph_updates,
             )
             next_state.recent_event_ids = [str(item.id) for item in event_rows]
+            round_summary = self._build_round_summary(
+                round_no=round_no,
+                decision_results=decision_results,
+                accepted_actions=rule_result.accepted_actions,
+                graph_updates=graph_updates,
+                next_state=next_state,
+                events=events,
+            )
+            round_summaries.append(round_summary)
 
             state_row = WorldState(
                 id=uuid.uuid4(),
@@ -172,7 +194,15 @@ class SimulationOrchestrator:
                         "round_no": round_no,
                         "accepted_actions": [item.to_dict() for item in rule_result.accepted_actions],
                         "events": events,
+                        "graph_updates": {
+                            "new_nodes": [asdict(item) for item in graph_updates.new_nodes],
+                            "new_edges": [asdict(item) for item in graph_updates.new_edges],
+                            "updated_edges": [asdict(item) for item in graph_updates.updated_edges],
+                            "rejected_updates": graph_updates.rejected_updates,
+                            "notes": graph_updates.notes,
+                        },
                         "state": next_state.to_dict(),
+                        "round_summary": round_summary,
                         "branches": [
                             {
                                 "branch_name": item.branch_name,
@@ -193,6 +223,7 @@ class SimulationOrchestrator:
                 accepted_actions=rule_result.accepted_actions,
                 events=events,
                 next_state=next_state,
+                graph_updates=graph_updates,
                 branches=branch_result.branches,
             )
             total_accepted_actions += len(step_result.accepted_actions)
@@ -229,17 +260,16 @@ class SimulationOrchestrator:
             "generated_branch_count": len(branch_rows),
             "decision_source_counts": decision_source_counts,
             "latest_decisions": latest_decisions,
+            "round_summaries": round_summaries,
         }
         if event_callback:
             event_callback({"type": "simulation_completed", "summary": summary})
         return world_state_rows, timeline_rows, branch_rows, summary
 
     def _initial_state(self, *, config: SimulationRunConfig, agents: list, entities: list, relationships: list) -> WorldStateSnapshot:
+        template = get_scenario_template(config.scenario_type)
         metrics = {"active_agents": len(agents), "scenario_type": config.scenario_type, "tension_level": 0.1}
-        if config.scenario_type == "social_opinion":
-            metrics.update({"public_sentiment": 0.0, "attention_level": 0})
-        else:
-            metrics.update({"suspicion_score": 0.0, "investigation_progress": 0, "witness_cooperation": 0.15})
+        metrics.update(template.get("initial_metrics", {}))
 
         graph_snapshot = {
             "nodes": [
@@ -293,3 +323,44 @@ class SimulationOrchestrator:
             graph_snapshot=graph_snapshot,
             metrics=metrics,
         )
+
+    def _build_round_summary(
+        self,
+        *,
+        round_no: int,
+        decision_results: list,
+        accepted_actions: list,
+        graph_updates,
+        next_state: WorldStateSnapshot,
+        events: list[dict],
+    ) -> dict:
+        agent_summaries = [
+            {
+                "agent_id": result.agent_id,
+                "summary": result.decision_summary,
+                "selected_action_type": result.selected_action_type,
+                "rationale": result.decision_rationale,
+                "priority_score": result.priority_score,
+                "risk_score": result.risk_score,
+                "notes": result.reflection_notes,
+            }
+            for result in decision_results
+        ]
+        return {
+            "round_no": round_no,
+            "agent_count": len(decision_results),
+            "accepted_action_count": len(accepted_actions),
+            "event_count": len(events),
+            "created_graph_nodes": len(getattr(graph_updates, "new_nodes", [])),
+            "created_graph_edges": len(getattr(graph_updates, "new_edges", [])),
+            "updated_graph_edges": len(getattr(graph_updates, "updated_edges", [])),
+            "graph_judge_notes": list(getattr(graph_updates, "notes", [])),
+            "key_metrics": dict(next_state.metrics),
+            "agent_summaries": agent_summaries,
+            "narrative_summary": (
+                f"第{round_no}轮共执行{len(accepted_actions)}个动作，"
+                f"生成{len(events)}个事件，"
+                f"新增{len(getattr(graph_updates, 'new_nodes', []))}个节点和"
+                f"{len(getattr(graph_updates, 'new_edges', []))}条边。"
+            ),
+        }

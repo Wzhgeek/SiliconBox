@@ -31,6 +31,7 @@ class ApiRouteCoverageTest(unittest.TestCase):
         self.branch_id = uuid.uuid4()
         self.intervention_id = uuid.uuid4()
         self.job_id = uuid.uuid4()
+        self.report_id = uuid.uuid4()
 
     def tearDown(self) -> None:
         self.app.dependency_overrides.clear()
@@ -183,6 +184,7 @@ class ApiRouteCoverageTest(unittest.TestCase):
                 patch.object(projects_route, "list_projects", return_value=[project]),
                 patch.object(projects_route, "get_project", return_value=project),
                 patch.object(projects_route, "project_summary_counts", return_value={"document_count": 1, "job_count": 1}),
+                patch.object(projects_route, "SimulationService") as simulation_service_cls,
                 patch.object(projects_route, "update_project", return_value=updated_project),
                 patch.object(projects_route, "delete_project"),
                 patch.object(projects_route, "neo4j_clear_project_graph"),
@@ -194,9 +196,18 @@ class ApiRouteCoverageTest(unittest.TestCase):
                 patch.object(projects_route, "get_demo_document_payload", return_value={"name": "demo.md", "file_type": "md", "storage_filename": "demo.md", "content_text": "# demo", "meta_json": {}}),
                 patch.object(projects_route, "ensure_demo_storage", return_value=str(temp_file)),
             ):
+                simulation_service_cls.return_value.get_project_dashboard.return_value = {
+                    "counts": {"document_count": 1, "job_count": 1},
+                    "graph_stats": {"node_count": 0, "edge_count": 0},
+                    "latest_run": None,
+                    "latest_round_summary": None,
+                    "latest_report": None,
+                    "scenario_template": {"code": "case_reasoning_core_v1"},
+                }
                 create_resp = self.client.post("/api/v1/projects", json={"name": "P1", "scenario_type": "case_reasoning"})
                 list_resp = self.client.get("/api/v1/projects")
                 detail_resp = self.client.get(f"/api/v1/projects/{self.project_id}")
+                dashboard_resp = self.client.get(f"/api/v1/projects/{self.project_id}/dashboard")
                 patch_resp = self.client.patch(f"/api/v1/projects/{self.project_id}", json={"name": "Renamed"})
                 upload_resp = self.client.post(
                     f"/api/v1/projects/{self.project_id}/documents",
@@ -213,7 +224,7 @@ class ApiRouteCoverageTest(unittest.TestCase):
                 preview_resp = self.client.get(f"/api/v1/projects/{self.project_id}/documents/{self.document_id}/preview")
                 delete_resp = self.client.delete(f"/api/v1/projects/{self.project_id}")
 
-        for resp in (create_resp, list_resp, detail_resp, patch_resp, upload_resp, docs_resp, doc_resp, import_resp, download_resp, preview_resp, delete_resp):
+        for resp in (create_resp, list_resp, detail_resp, dashboard_resp, patch_resp, upload_resp, docs_resp, doc_resp, import_resp, download_resp, preview_resp, delete_resp):
             self.assertEqual(resp.status_code, 200)
 
     def test_extraction_entity_timeline_graph_and_agent_routes(self) -> None:
@@ -250,6 +261,7 @@ class ApiRouteCoverageTest(unittest.TestCase):
             graph_service.create_edge.return_value = graph["edges"][0]
             graph_service.update_edge.return_value = graph["edges"][0]
             agent_init_cls.return_value.run.return_value = {"agent_count": 1, "provider": "rule", "roles": ["investigator"]}
+            simulation_service_cls = None
 
             extract_resp = self.client.post(f"/api/v1/projects/{self.project_id}/extract", json={"provider": "rule"})
             entities_resp = self.client.get(f"/api/v1/projects/{self.project_id}/entities")
@@ -259,11 +271,40 @@ class ApiRouteCoverageTest(unittest.TestCase):
             node_create_resp = self.client.post(f"/api/v1/projects/{self.project_id}/graph/nodes", json={"label": "Node 1", "type": "person"})
             node_update_resp = self.client.patch(f"/api/v1/projects/{self.project_id}/graph/nodes/n1", json={"label": "Node 1"})
             node_delete_resp = self.client.delete(f"/api/v1/projects/{self.project_id}/graph/nodes/n1")
+            graph_service.promote_node_to_agent.return_value = agent
+            promote_agent_resp = self.client.post(
+                f"/api/v1/projects/{self.project_id}/graph/nodes/{agent.entity_id}/promote-to-agent",
+                json={"entity_id": str(agent.entity_id), "role_type": "investigator"},
+            )
             edge_create_resp = self.client.post(f"/api/v1/projects/{self.project_id}/graph/edges", json={"source": "n1", "target": "n1", "type": "self"})
             edge_update_resp = self.client.patch(f"/api/v1/projects/{self.project_id}/graph/edges/e1", json={"weight": 2.0})
             edge_delete_resp = self.client.delete(f"/api/v1/projects/{self.project_id}/graph/edges/e1")
             agent_init_resp = self.client.post(f"/api/v1/projects/{self.project_id}/agents/init", json={})
             agents_resp = self.client.get(f"/api/v1/projects/{self.project_id}/agents")
+            with patch.object(projects_route, "SimulationService") as simulation_service_cls:
+                simulation_service_cls.return_value.get_agent_detail.return_value = {
+                    "agent": agent,
+                    "entity_name": "调查者",
+                    "latest_state": {},
+                    "memory_view": {},
+                    "beliefs_view": {},
+                    "trajectory": [],
+                }
+                simulation_service_cls.return_value.get_agent_memory.return_value = {
+                    "agent_id": self.agent_id,
+                    "entity_name": "调查者",
+                    "memory_view": {},
+                    "beliefs_view": {},
+                    "latest_state": {},
+                }
+                simulation_service_cls.return_value.get_agent_sessions.return_value = {
+                    "agent_id": self.agent_id,
+                    "entity_name": "调查者",
+                    "rounds": [],
+                }
+                agent_detail_resp = self.client.get(f"/api/v1/projects/{self.project_id}/agents/{self.agent_id}")
+                agent_memory_resp = self.client.get(f"/api/v1/projects/{self.project_id}/agents/{self.agent_id}/memory")
+                agent_sessions_resp = self.client.get(f"/api/v1/projects/{self.project_id}/agents/{self.agent_id}/sessions")
             agent_create_resp = self.client.post(
                 f"/api/v1/projects/{self.project_id}/agents",
                 json={"entity_id": str(agent.entity_id), "role_type": "investigator"},
@@ -273,8 +314,8 @@ class ApiRouteCoverageTest(unittest.TestCase):
 
         for resp in (
             extract_resp, entities_resp, timeline_resp, graph_resp, sync_resp, node_create_resp,
-            node_update_resp, node_delete_resp, edge_create_resp, edge_update_resp, edge_delete_resp,
-            agent_init_resp, agents_resp, agent_create_resp, agent_update_resp, agent_delete_resp
+            node_update_resp, node_delete_resp, promote_agent_resp, edge_create_resp, edge_update_resp, edge_delete_resp,
+            agent_init_resp, agents_resp, agent_detail_resp, agent_memory_resp, agent_sessions_resp, agent_create_resp, agent_update_resp, agent_delete_resp
         ):
             self.assertEqual(resp.status_code, 200)
 
@@ -322,6 +363,7 @@ class ApiRouteCoverageTest(unittest.TestCase):
             patch.object(projects_route, "SimulationGraphService") as simulation_graph_service_cls,
             patch.object(projects_route, "Thread") as thread_cls,
             patch.object(projects_route, "BranchService") as branch_service_cls,
+            patch.object(projects_route, "ReportService") as report_service_cls,
         ):
             simulation_service = simulation_service_cls.return_value
             simulation_service.run.side_effect = lambda **kwargs: (
@@ -330,6 +372,12 @@ class ApiRouteCoverageTest(unittest.TestCase):
             simulation_service.get_run_detail.return_value = {"run": run, "states": [state], "events": [event]}
             simulation_service.get_rounds.return_value = {"run": run, "rounds": [{"round_no": 1, "state": state, "events": [event]}]}
             simulation_service.get_round_detail.return_value = {"run": run, "round": {"round_no": 1, "state": state, "events": [event]}}
+            simulation_service.get_agent_interactions.return_value = {
+                "run_id": self.run_id,
+                "interaction_matrix": [],
+                "influence_edges": [],
+                "agent_compare": [],
+            }
             simulation_graph_service_cls.return_value.get_run_graph.return_value = graph
             simulation_graph_service_cls.return_value.get_round_graph.return_value = graph
             branch_service = branch_service_cls.return_value
@@ -337,6 +385,27 @@ class ApiRouteCoverageTest(unittest.TestCase):
             branch_service.list_interventions.return_value = [intervention]
             branch_service.apply_intervention.return_value = {"branch_id": self.branch_id, "run_id": self.run_id, "status": "success"}
             branch_service.list_branches.return_value = [branch]
+            report = SimpleNamespace(
+                id=self.report_id,
+                project_id=self.project_id,
+                run_id=self.run_id,
+                branch_id=None,
+                report_type="summary",
+                title="Report 1",
+                status="ready",
+                report_json={"executive_summary": {"headline": "headline"}},
+                markdown_content="# report",
+                created_at=self.now,
+                updated_at=self.now,
+            )
+            report_service_cls.return_value.create.return_value = {"report_id": self.report_id, "status": "ready"}
+            report_service_cls.return_value.list.return_value = [report]
+            report_service_cls.return_value.get.return_value = report
+            report_service_cls.return_value.chat.return_value = {
+                "answer": "report answer",
+                "citations": [{"round_no": 1, "event_code": "sim_test_01"}],
+                "source_method": "rule_report_chat",
+            }
 
             def run_target(*args, **kwargs):
                 kwargs["target"]()
@@ -348,6 +417,7 @@ class ApiRouteCoverageTest(unittest.TestCase):
             sim_detail_resp = self.client.get(f"/api/v1/projects/{self.project_id}/simulations/{self.run_id}")
             sim_rounds_resp = self.client.get(f"/api/v1/projects/{self.project_id}/simulations/{self.run_id}/rounds")
             sim_round_resp = self.client.get(f"/api/v1/projects/{self.project_id}/simulations/{self.run_id}/rounds/1")
+            sim_interactions_resp = self.client.get(f"/api/v1/projects/{self.project_id}/simulations/{self.run_id}/agent-interactions")
             sim_stream_resp = self.client.post(f"/api/v1/projects/{self.project_id}/simulations/stream", json={"run_name": "sse", "max_rounds": 1})
             sim_graph_resp = self.client.get(f"/api/v1/projects/{self.project_id}/simulations/{self.run_id}/graph")
             sim_round_graph_resp = self.client.get(f"/api/v1/projects/{self.project_id}/simulations/{self.run_id}/graph/rounds/1")
@@ -361,11 +431,21 @@ class ApiRouteCoverageTest(unittest.TestCase):
                 json={"new_run_name": "rerun", "max_rounds": 2},
             )
             branches_resp = self.client.get(f"/api/v1/projects/{self.project_id}/branches")
+            report_create_resp = self.client.post(f"/api/v1/projects/{self.project_id}/reports", json={"run_id": str(self.run_id)})
+            reports_resp = self.client.get(f"/api/v1/projects/{self.project_id}/reports")
+            report_detail_resp = self.client.get(f"/api/v1/projects/{self.project_id}/reports/{self.report_id}")
+            report_download_md_resp = self.client.get(f"/api/v1/projects/{self.project_id}/reports/{self.report_id}/download")
+            report_download_json_resp = self.client.get(f"/api/v1/projects/{self.project_id}/reports/{self.report_id}/download?format=json")
+            report_chat_resp = self.client.post(
+                f"/api/v1/projects/{self.project_id}/reports/{self.report_id}/chat",
+                json={"message": "请总结"},
+            )
 
         for resp in (
-            sim_create_resp, sim_detail_resp, sim_rounds_resp, sim_round_resp, sim_stream_resp,
+            sim_create_resp, sim_detail_resp, sim_rounds_resp, sim_round_resp, sim_interactions_resp, sim_stream_resp,
             sim_graph_resp, sim_round_graph_resp, intervention_create_resp, interventions_resp,
-            intervention_apply_resp, branches_resp
+            intervention_apply_resp, branches_resp, report_create_resp, reports_resp, report_detail_resp,
+            report_download_md_resp, report_download_json_resp, report_chat_resp
         ):
             self.assertEqual(resp.status_code, 200)
 

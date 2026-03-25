@@ -37,6 +37,24 @@ class ProjectItem(BaseModel):
 class ProjectDetail(ProjectItem):
     document_count: int
     job_count: int
+    entity_count: int = 0
+    relationship_count: int = 0
+    agent_count: int = 0
+    simulation_run_count: int = 0
+    branch_count: int = 0
+    intervention_count: int = 0
+    latest_run_summary: dict | None = None
+    latest_report_summary: dict | None = None
+
+
+class ProjectDashboard(BaseModel):
+    project: ProjectItem
+    counts: dict
+    graph_stats: dict
+    latest_run: dict | None = None
+    latest_round_summary: dict | None = None
+    latest_report_summary: dict | None = None
+    scenario_template: dict | None = None
 
 
 class DocumentItem(BaseModel):

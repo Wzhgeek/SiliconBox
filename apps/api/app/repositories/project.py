@@ -3,6 +3,7 @@ from datetime import datetime
 
 from sqlalchemy import func
 from sqlalchemy import select
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.models.project import Document
@@ -152,9 +153,23 @@ def get_job(db: Session, job_id: uuid.UUID) -> Job | None:
 
 
 def project_summary_counts(db: Session, project_id: uuid.UUID) -> dict[str, int]:
-    document_count = db.scalar(select(func.count(Document.id)).where(Document.project_id == project_id)) or 0
-    job_count = db.scalar(select(func.count(Job.id)).where(Job.project_id == project_id)) or 0
+    counts = db.execute(
+        text(
+            """
+            SELECT
+              (SELECT count(*) FROM documents WHERE project_id = :project_id) AS document_count,
+              (SELECT count(*) FROM jobs WHERE project_id = :project_id) AS job_count,
+              (SELECT count(*) FROM entities WHERE project_id = :project_id) AS entity_count,
+              (SELECT count(*) FROM relationships WHERE project_id = :project_id) AS relationship_count,
+              (SELECT count(*) FROM agents WHERE project_id = :project_id) AS agent_count,
+              (SELECT count(*) FROM simulation_runs WHERE project_id = :project_id) AS simulation_run_count,
+              (SELECT count(*) FROM hypothesis_branches WHERE project_id = :project_id) AS branch_count,
+              (SELECT count(*) FROM interventions WHERE project_id = :project_id) AS intervention_count
+            """
+        ),
+        {"project_id": str(project_id)},
+    ).mappings().one()
     return {
-        "document_count": int(document_count),
-        "job_count": int(job_count),
+        key: int(value or 0)
+        for key, value in dict(counts).items()
     }

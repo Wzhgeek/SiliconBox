@@ -14,6 +14,7 @@ from fastapi import HTTPException
 from fastapi import Query
 from fastapi import UploadFile
 from fastapi.responses import FileResponse
+from fastapi.responses import JSONResponse
 from fastapi.responses import PlainTextResponse
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
@@ -46,6 +47,7 @@ from app.schemas.extraction import TimelineEventItem
 from app.schemas.project import DemoImportRequest
 from app.schemas.project import DocumentCreateResponse
 from app.schemas.project import DocumentItem
+from app.schemas.project import ProjectDashboard
 from app.schemas.project import ProjectCreateRequest
 from app.schemas.project import ProjectDetail
 from app.schemas.project import ProjectItem
@@ -60,9 +62,13 @@ from app.repositories.agent import list_agents
 from app.repositories.agent import update_agent
 from app.models.agent import Agent
 from app.schemas.agent import AgentCreateRequest
+from app.schemas.agent import AgentDetailResponse
 from app.schemas.agent import AgentInitRequest
 from app.schemas.agent import AgentInitResponse
+from app.schemas.agent import AgentInteractionsResponse
 from app.schemas.agent import AgentItem
+from app.schemas.agent import AgentMemoryResponse
+from app.schemas.agent import AgentSessionsResponse
 from app.schemas.agent import AgentUpdateRequest
 from app.services.agent_service import AgentInitializationService
 from app.services.extraction_service import ExtractionService
@@ -86,6 +92,12 @@ from app.schemas.branch import InterventionItem
 from app.services.branch_service import BranchService
 from app.services.demo_data import ensure_demo_storage
 from app.services.demo_data import get_demo_document_payload
+from app.schemas.report import ReportChatRequest
+from app.schemas.report import ReportChatResponse
+from app.schemas.report import ReportCreateRequest
+from app.schemas.report import ReportCreateResponse
+from app.schemas.report import ReportItem
+from app.services.report_service import ReportService
 
 router = APIRouter(prefix="/projects")
 
@@ -145,10 +157,35 @@ def get_project_endpoint(project_id: uuid.UUID, db: Session = Depends(get_db)) -
     if not project:
         raise HTTPException(status_code=404, detail="project not found")
     counts = project_summary_counts(db, project_id)
+    dashboard = SimulationService(db).get_project_dashboard(project_id)
     return ApiResponse(
         data=ProjectDetail(
             **ProjectItem.model_validate(project).model_dump(),
             **counts,
+            latest_run_summary=dashboard["latest_round_summary"],
+            latest_report_summary=dashboard["latest_report"],
+        )
+    )
+
+
+@router.get("/{project_id}/dashboard", response_model=ApiResponse[ProjectDashboard])
+def get_project_dashboard_endpoint(
+    project_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> ApiResponse[ProjectDashboard]:
+    project = get_project(db, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="project not found")
+    dashboard = SimulationService(db).get_project_dashboard(project_id)
+    return ApiResponse(
+        data=ProjectDashboard(
+            project=ProjectItem.model_validate(project),
+            counts=dashboard["counts"],
+            graph_stats=dashboard["graph_stats"],
+            latest_run=dashboard["latest_run"],
+            latest_round_summary=dashboard["latest_round_summary"],
+            latest_report_summary=dashboard["latest_report"],
+            scenario_template=dashboard["scenario_template"],
         )
     )
 
@@ -517,6 +554,81 @@ def list_agents_endpoint(
     return ApiResponse(data=items)
 
 
+@router.get("/{project_id}/agents/{agent_id}", response_model=ApiResponse[AgentDetailResponse])
+def get_agent_detail_endpoint(
+    project_id: uuid.UUID,
+    agent_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> ApiResponse[AgentDetailResponse]:
+    project = get_project(db, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="project not found")
+    service = SimulationService(db)
+    try:
+        detail = service.get_agent_detail(project_id, agent_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return ApiResponse(
+        data=AgentDetailResponse(
+            agent=AgentItem.model_validate(detail["agent"]),
+            entity_name=detail["entity_name"],
+            latest_state=detail["latest_state"],
+            memory_view=detail["memory_view"],
+            beliefs_view=detail["beliefs_view"],
+            trajectory=detail["trajectory"],
+        )
+    )
+
+
+@router.get("/{project_id}/agents/{agent_id}/memory", response_model=ApiResponse[AgentMemoryResponse])
+def get_agent_memory_endpoint(
+    project_id: uuid.UUID,
+    agent_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> ApiResponse[AgentMemoryResponse]:
+    project = get_project(db, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="project not found")
+    service = SimulationService(db)
+    try:
+        detail = service.get_agent_memory(project_id, agent_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return ApiResponse(data=AgentMemoryResponse(**detail))
+
+
+@router.get("/{project_id}/agents/{agent_id}/sessions", response_model=ApiResponse[AgentSessionsResponse])
+def get_agent_sessions_endpoint(
+    project_id: uuid.UUID,
+    agent_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> ApiResponse[AgentSessionsResponse]:
+    project = get_project(db, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="project not found")
+    service = SimulationService(db)
+    try:
+        detail = service.get_agent_sessions(project_id, agent_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return ApiResponse(data=AgentSessionsResponse(**detail))
+
+
+@router.post("/{project_id}/graph/nodes/{node_id}/promote-to-agent", response_model=ApiResponse[AgentItem])
+def promote_graph_node_to_agent_endpoint(
+    project_id: uuid.UUID,
+    node_id: str,
+    payload: AgentCreateRequest,
+    db: Session = Depends(get_db),
+) -> ApiResponse[AgentItem]:
+    service = GraphService(db)
+    try:
+        agent = service.promote_node_to_agent(project_id, node_id, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return ApiResponse(data=AgentItem.model_validate(agent))
+
+
 @router.post("/{project_id}/agents", response_model=ApiResponse[AgentItem])
 def create_agent_endpoint(
     project_id: uuid.UUID,
@@ -629,6 +741,7 @@ def get_simulation_endpoint(
             run=SimulationRunItem.model_validate(detail["run"]),
             states=[WorldStateItem.model_validate(item) for item in detail["states"]],
             events=[TimelineEventItem.model_validate(item) for item in detail["events"]],
+            round_summaries=list((detail["run"].summary_json or {}).get("round_summaries", [])),
         )
     )
 
@@ -658,6 +771,7 @@ def list_simulation_rounds_endpoint(
                 )
                 for item in detail["rounds"]
             ],
+            round_summaries=list((detail["run"].summary_json or {}).get("round_summaries", [])),
         )
     )
 
@@ -689,8 +803,33 @@ def get_simulation_round_endpoint(
                 state=WorldStateItem.model_validate(round_item["state"]) if round_item["state"] else None,
                 events=[TimelineEventItem.model_validate(event) for event in round_item["events"]],
             ),
+            summary=next(
+                (
+                    item
+                    for item in (detail["run"].summary_json or {}).get("round_summaries", [])
+                    if item.get("round_no") == round_no
+                ),
+                None,
+            ),
         )
     )
+
+
+@router.get("/{project_id}/simulations/{run_id}/agent-interactions", response_model=ApiResponse[AgentInteractionsResponse])
+def get_agent_interactions_endpoint(
+    project_id: uuid.UUID,
+    run_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> ApiResponse[AgentInteractionsResponse]:
+    project = get_project(db, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="project not found")
+    service = SimulationService(db)
+    try:
+        detail = service.get_agent_interactions(project_id, run_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return ApiResponse(data=AgentInteractionsResponse(**detail))
 
 
 @router.post("/{project_id}/simulations/stream")
@@ -869,3 +1008,86 @@ def import_demo_document_endpoint(
         result_json={"parse_status": document.parse_status},
     )
     return ApiResponse(data=DocumentCreateResponse(document_id=document.id, parse_status=document.parse_status))
+
+
+@router.post("/{project_id}/reports", response_model=ApiResponse[ReportCreateResponse])
+def create_report_endpoint(
+    project_id: uuid.UUID,
+    payload: ReportCreateRequest,
+    db: Session = Depends(get_db),
+) -> ApiResponse[ReportCreateResponse]:
+    service = ReportService(db)
+    try:
+        result = service.create(project_id=project_id, payload=payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return ApiResponse(data=ReportCreateResponse(**result))
+
+
+@router.get("/{project_id}/reports", response_model=ApiResponse[list[ReportItem]])
+def list_reports_endpoint(
+    project_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> ApiResponse[list[ReportItem]]:
+    service = ReportService(db)
+    try:
+        items = service.list(project_id=project_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return ApiResponse(data=[ReportItem.model_validate(item) for item in items])
+
+
+@router.get("/{project_id}/reports/{report_id}", response_model=ApiResponse[ReportItem])
+def get_report_endpoint(
+    project_id: uuid.UUID,
+    report_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> ApiResponse[ReportItem]:
+    service = ReportService(db)
+    try:
+        item = service.get(project_id=project_id, report_id=report_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return ApiResponse(data=ReportItem.model_validate(item))
+
+
+@router.get("/{project_id}/reports/{report_id}/download")
+def download_report_endpoint(
+    project_id: uuid.UUID,
+    report_id: uuid.UUID,
+    format: str = Query(default="md"),
+    db: Session = Depends(get_db),
+):
+    service = ReportService(db)
+    try:
+        item = service.get(project_id=project_id, report_id=report_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    safe_title = item.title.replace("/", "-").replace("\\", "-").strip() or "report"
+    if format == "json":
+        filename = f"{safe_title}.json"
+        return JSONResponse(
+            content=item.report_json,
+            headers={"Content-Disposition": _content_disposition("attachment", filename)},
+        )
+    filename = f"{safe_title}.md"
+    return PlainTextResponse(
+        content=item.markdown_content or "",
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": _content_disposition("attachment", filename)},
+    )
+
+
+@router.post("/{project_id}/reports/{report_id}/chat", response_model=ApiResponse[ReportChatResponse])
+def chat_report_endpoint(
+    project_id: uuid.UUID,
+    report_id: uuid.UUID,
+    payload: ReportChatRequest,
+    db: Session = Depends(get_db),
+) -> ApiResponse[ReportChatResponse]:
+    service = ReportService(db)
+    try:
+        result = service.chat(project_id=project_id, report_id=report_id, message=payload.message)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return ApiResponse(data=ReportChatResponse(**result))

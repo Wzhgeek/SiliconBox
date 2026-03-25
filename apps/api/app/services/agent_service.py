@@ -9,6 +9,7 @@ from app.repositories.extraction import list_entities
 from app.repositories.extraction import list_relationships
 from app.repositories.extraction import list_timeline_events
 from app.repositories.project import get_project
+from app.simulation.scenario_templates import get_scenario_template
 
 
 class AgentInitializationService:
@@ -26,6 +27,7 @@ class AgentInitializationService:
         entities = list_entities(self.db, project_id)
         relationships = list_relationships(self.db, project_id)
         timeline = list_timeline_events(self.db, project_id)
+        scenario_template = get_scenario_template(project.scenario_type)
         if not entities:
             raise ValueError("no extracted entities available; run extract first")
 
@@ -67,6 +69,7 @@ class AgentInitializationService:
                         "entity_name": entity.name,
                         "summary": entity.summary,
                         "scenario_type": project.scenario_type,
+                        "template_code": scenario_template["code"],
                     },
                     init_source="template",
                 )

@@ -53,6 +53,143 @@ class ManagementApiTest(unittest.TestCase):
         clear_graph_mock.assert_called_once()
         delete_project_mock.assert_called_once()
 
+    def test_project_dashboard_and_agent_detail_endpoints(self) -> None:
+        project_id = uuid.uuid4()
+        agent_id = uuid.uuid4()
+        project = SimpleNamespace(
+            id=project_id,
+            code="demo-project",
+            name="Demo",
+            scenario_type="case_reasoning",
+            status="draft",
+            description="demo",
+            demo_dataset_code=None,
+            created_at="2026-03-24T00:00:00Z",
+            updated_at="2026-03-24T00:00:00Z",
+        )
+        agent = SimpleNamespace(
+            id=agent_id,
+            project_id=project_id,
+            entity_id=uuid.uuid4(),
+            role_type="investigator",
+            status="active",
+            goals_json=[],
+            beliefs_json=[],
+            traits_json=[],
+            knowledge_scope_json=[],
+            relations_json=[],
+            action_space_json=[],
+            persona_json={},
+            init_source="template",
+            created_at="2026-03-24T00:00:00Z",
+            updated_at="2026-03-24T00:00:00Z",
+        )
+        with (
+            patch.object(projects_route, "get_project", return_value=project),
+            patch.object(projects_route, "project_summary_counts", return_value={"document_count": 1, "job_count": 1, "entity_count": 2, "relationship_count": 1, "agent_count": 1, "simulation_run_count": 1, "branch_count": 0, "intervention_count": 0}),
+            patch.object(projects_route, "SimulationService") as simulation_service_cls,
+        ):
+            service = simulation_service_cls.return_value
+            service.get_project_dashboard.return_value = {
+                "counts": {"document_count": 1, "job_count": 1},
+                "graph_stats": {"node_count": 2, "edge_count": 1},
+                "latest_run": {"run_name": "r1"},
+                "latest_round_summary": {"round_no": 1, "narrative_summary": "summary"},
+                "latest_report": {"title": "report", "summary": {"headline": "h1"}},
+                "scenario_template": {"code": "case_reasoning_core_v1"},
+            }
+            service.get_agent_detail.return_value = {
+                "agent": agent,
+                "entity_name": "调查者甲",
+                "latest_state": {"selected_action": "collect"},
+                "memory_view": {"current_beliefs": []},
+                "beliefs_view": {"traits": []},
+                "trajectory": [{"round_no": 1, "selected_action": "collect", "last_actions": ["collect"]}],
+            }
+            service.get_agent_memory.return_value = {
+                "agent_id": agent_id,
+                "entity_name": "调查者甲",
+                "memory_view": {"current_beliefs": []},
+                "beliefs_view": {"traits": []},
+                "latest_state": {"selected_action": "collect"},
+            }
+            service.get_agent_sessions.return_value = {
+                "agent_id": agent_id,
+                "entity_name": "调查者甲",
+                "rounds": [
+                    {
+                        "round_no": 1,
+                        "session_key": f"agent-{agent_id}",
+                        "observation_summary": {"visible_event_count": 1},
+                        "belief_updates": {"beliefs": ["b1"]},
+                        "candidate_actions": [{"action_type": "collect"}],
+                        "final_decision": {"selected_action_type": "collect"},
+                        "reflection_notes": ["selected:collect"],
+                        "llm_raw_plan": {"provider": "deepseek"},
+                        "llm_raw_reflection": {"provider": "deepseek"},
+                    }
+                ],
+            }
+            dashboard_resp = self.client.get(f"/api/v1/projects/{project_id}/dashboard")
+            agent_resp = self.client.get(f"/api/v1/projects/{project_id}/agents/{agent_id}")
+            memory_resp = self.client.get(f"/api/v1/projects/{project_id}/agents/{agent_id}/memory")
+            sessions_resp = self.client.get(f"/api/v1/projects/{project_id}/agents/{agent_id}/sessions")
+
+        self.assertEqual(dashboard_resp.status_code, 200)
+        self.assertEqual(agent_resp.status_code, 200)
+        self.assertEqual(memory_resp.status_code, 200)
+        self.assertEqual(sessions_resp.status_code, 200)
+        self.assertEqual(dashboard_resp.json()["data"]["latest_round_summary"]["round_no"], 1)
+        self.assertEqual(dashboard_resp.json()["data"]["latest_report_summary"]["title"], "report")
+        self.assertEqual(agent_resp.json()["data"]["entity_name"], "调查者甲")
+        self.assertEqual(sessions_resp.json()["data"]["rounds"][0]["final_decision"]["selected_action_type"], "collect")
+
+    def test_report_endpoints(self) -> None:
+        project_id = uuid.uuid4()
+        run_id = uuid.uuid4()
+        report_id = uuid.uuid4()
+        report = SimpleNamespace(
+            id=report_id,
+            project_id=project_id,
+            run_id=run_id,
+            branch_id=None,
+            report_type="summary",
+            title="报告A",
+            status="ready",
+            report_json={"executive_summary": {"headline": "headline"}},
+            markdown_content="# report",
+            created_at="2026-03-24T00:00:00Z",
+            updated_at="2026-03-24T00:00:00Z",
+        )
+        with patch.object(projects_route, "ReportService") as report_service_cls:
+            service = report_service_cls.return_value
+            service.create.return_value = {"report_id": report_id, "status": "ready"}
+            service.list.return_value = [report]
+            service.get.return_value = report
+            service.chat.return_value = {
+                "answer": "这是基于报告的回答。",
+                "citations": [{"round_no": 1, "event_code": "sim_01"}],
+                "source_method": "rule_report_chat",
+            }
+            create_resp = self.client.post(f"/api/v1/projects/{project_id}/reports", json={"run_id": str(run_id)})
+            list_resp = self.client.get(f"/api/v1/projects/{project_id}/reports")
+            detail_resp = self.client.get(f"/api/v1/projects/{project_id}/reports/{report_id}")
+            download_md_resp = self.client.get(f"/api/v1/projects/{project_id}/reports/{report_id}/download")
+            download_json_resp = self.client.get(f"/api/v1/projects/{project_id}/reports/{report_id}/download?format=json")
+            chat_resp = self.client.post(
+                f"/api/v1/projects/{project_id}/reports/{report_id}/chat",
+                json={"message": "总结一下"},
+            )
+
+        self.assertEqual(create_resp.status_code, 200)
+        self.assertEqual(list_resp.status_code, 200)
+        self.assertEqual(detail_resp.status_code, 200)
+        self.assertEqual(download_md_resp.status_code, 200)
+        self.assertEqual(download_json_resp.status_code, 200)
+        self.assertEqual(chat_resp.status_code, 200)
+        self.assertIn("attachment;", download_md_resp.headers.get("content-disposition", ""))
+        self.assertEqual(chat_resp.json()["data"]["source_method"], "rule_report_chat")
+
     def test_document_download_and_preview_endpoints(self) -> None:
         project_id = uuid.uuid4()
         document_id = uuid.uuid4()
@@ -166,6 +303,35 @@ class ManagementApiTest(unittest.TestCase):
         self.assertEqual(update_edge_resp.status_code, 200)
         self.assertEqual(delete_node_resp.status_code, 200)
         self.assertEqual(delete_edge_resp.status_code, 200)
+
+    def test_promote_graph_node_to_agent_endpoint(self) -> None:
+        project_id = uuid.uuid4()
+        entity_id = uuid.uuid4()
+        agent = SimpleNamespace(
+            id=uuid.uuid4(),
+            project_id=project_id,
+            entity_id=entity_id,
+            role_type="investigator",
+            status="active",
+            goals_json=[],
+            beliefs_json=[],
+            traits_json=[],
+            knowledge_scope_json=[],
+            relations_json=[],
+            action_space_json=[],
+            persona_json={},
+            init_source="manual",
+            created_at="2026-03-24T00:00:00Z",
+            updated_at="2026-03-24T00:00:00Z",
+        )
+        with patch.object(projects_route, "GraphService") as graph_service_cls:
+            graph_service_cls.return_value.promote_node_to_agent.return_value = agent
+            response = self.client.post(
+                f"/api/v1/projects/{project_id}/graph/nodes/{entity_id}/promote-to-agent",
+                json={"entity_id": str(entity_id), "role_type": "investigator"},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["data"]["entity_id"], str(entity_id))
 
 
 if __name__ == "__main__":

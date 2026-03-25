@@ -14,6 +14,8 @@ class StateUpdater:
         events: list[dict],
         agents: list,
         scenario_type: str,
+        decision_results: list | None = None,
+        graph_updates=None,
     ) -> WorldStateSnapshot:
         metrics = dict(current_state.metrics)
         metrics["scenario_type"] = scenario_type
@@ -115,6 +117,7 @@ class StateUpdater:
             entity_states=entity_states,
             agent_states=agent_states,
             relationship_deltas=relationship_deltas,
+            graph_updates=graph_updates,
         )
 
         active_variables = list(current_state.active_variables)
@@ -131,11 +134,37 @@ class StateUpdater:
             entity_states=entity_states,
             relationship_deltas=relationship_deltas,
             graph_snapshot=graph_snapshot,
+            agent_cognition_logs=self._build_agent_cognition_logs(decision_results or []),
             active_variables=active_variables[-8:],
             recent_event_ids=[],
             metrics=metrics,
             branch_source=current_state.branch_source,
         )
+
+    def _build_agent_cognition_logs(self, decision_results: list) -> list[dict]:
+        logs = []
+        for result in decision_results:
+            logs.append(
+                {
+                    "agent_id": result.agent_id,
+                    "observation_summary": dict(result.observation_summary or {}),
+                    "belief_updates": dict(result.belief_updates or {}),
+                    "candidate_actions": [action.to_dict() for action in result.candidate_actions],
+                    "final_decision": {
+                        "summary": result.decision_summary,
+                        "confidence": result.decision_confidence,
+                        "selected_action_type": result.selected_action_type,
+                        "rationale": result.decision_rationale,
+                        "priority_score": result.priority_score,
+                        "risk_score": result.risk_score,
+                    },
+                    "reflection_notes": list(result.reflection_notes or []),
+                    "llm_raw_plan": dict(result.llm_raw_plan or {}),
+                    "llm_raw_reflection": dict(result.llm_raw_reflection or {}),
+                    "session_key": f"agent-{result.agent_id}",
+                }
+            )
+        return logs
 
     def _update_graph_snapshot(
         self,
@@ -146,6 +175,7 @@ class StateUpdater:
         entity_states: list[dict],
         agent_states: list[dict],
         relationship_deltas: list[dict],
+        graph_updates,
     ) -> dict:
         graph_snapshot = deepcopy(current_state.graph_snapshot or {"nodes": [], "edges": []})
         nodes = graph_snapshot.setdefault("nodes", [])
@@ -194,6 +224,33 @@ class StateUpdater:
             }
             edges.append(new_edge)
             edge_map[edge_id] = new_edge
+
+        if graph_updates is not None:
+            for node in getattr(graph_updates, "new_nodes", []):
+                if node.node_id in node_map:
+                    continue
+                graph_node = {
+                    "id": node.node_id,
+                    "label": node.label,
+                    "type": node.node_type,
+                    "attrs": dict(node.attrs or {}),
+                }
+                nodes.append(graph_node)
+                node_map[node.node_id] = graph_node
+            for edge in list(getattr(graph_updates, "new_edges", [])) + list(getattr(graph_updates, "updated_edges", [])):
+                graph_edge = {
+                    "id": edge.edge_id,
+                    "source": edge.source,
+                    "target": edge.target,
+                    "type": edge.edge_type,
+                    "weight": edge.weight,
+                    "attrs": dict(edge.attrs or {}),
+                }
+                if edge.edge_id in edge_map:
+                    edge_map[edge.edge_id].update(graph_edge)
+                    continue
+                edges.append(graph_edge)
+                edge_map[edge.edge_id] = graph_edge
 
         for event_index, event in enumerate(events, start=1):
             event_identifier = (

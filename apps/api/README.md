@@ -118,9 +118,18 @@ GET    /api/v1/projects
 GET    /api/v1/projects/{project_id}
 PATCH  /api/v1/projects/{project_id}
 DELETE /api/v1/projects/{project_id}
+GET    /api/v1/projects/{project_id}/dashboard
 ```
 
 `PATCH` 可用于项目重命名、描述更新、状态更新。
+
+`dashboard` 会返回：
+
+- 项目基础信息
+- 文档/实体/关系/Agent/Simulation/Branch/Intervention 计数
+- 图谱统计
+- 最新 simulation 摘要
+- 当前场景模板信息
 
 ## Document File APIs
 
@@ -226,7 +235,165 @@ DELETE /api/v1/projects/{project_id}/graph/edges/{edge_id}
 ```bash
 POST   /api/v1/projects/{project_id}/agents/init
 GET    /api/v1/projects/{project_id}/agents
+GET    /api/v1/projects/{project_id}/agents/{agent_id}
+GET    /api/v1/projects/{project_id}/agents/{agent_id}/memory
+GET    /api/v1/projects/{project_id}/agents/{agent_id}/sessions
 POST   /api/v1/projects/{project_id}/agents
 PATCH  /api/v1/projects/{project_id}/agents/{agent_id}
 DELETE /api/v1/projects/{project_id}/agents/{agent_id}
+```
+
+其中单个 Agent 详情会额外返回：
+
+- `entity_name`
+- `latest_state`
+- `memory_view`
+- `beliefs_view`
+- `trajectory`
+
+可用于做单 Agent 决策轨迹、memory/belief 可视化。
+
+新增的 Agent 专用接口含义如下：
+
+- `memory`
+  - 当前 Agent 的结构化记忆视图
+  - 当前 beliefs / goals / knowledge scope
+  - 最新状态
+- `sessions`
+  - 每轮 LangGraph 认知过程的持久化结果
+  - `observation_summary`
+  - `belief_updates`
+  - `candidate_actions`
+  - `final_decision`
+  - `reflection_notes`
+  - `llm_raw_plan`
+  - `llm_raw_reflection`
+
+## Agent Cognition Persistence
+
+每轮 simulation 结束后，Agent 的认知过程会持久化到：
+
+```bash
+world_states.snapshot_json.agent_cognition_logs
+```
+
+每个 log 至少包含：
+
+- `agent_id`
+- `observation_summary`
+- `belief_updates`
+- `candidate_actions`
+- `final_decision`
+- `reflection_notes`
+- `llm_raw_plan`
+- `llm_raw_reflection`
+- `session_key`
+
+这使得后端不仅能返回最终动作，还能回放每轮 observe / plan / reflect 的原始结果。
+
+## Round Summaries
+
+simulation 详情和 round 接口现在会直接返回每轮总结，便于做演示和回放：
+
+- `GET /api/v1/projects/{project_id}/simulations/{run_id}`
+- `GET /api/v1/projects/{project_id}/simulations/{run_id}/rounds`
+- `GET /api/v1/projects/{project_id}/simulations/{run_id}/rounds/{round_no}`
+
+新增字段：
+
+- `round_summaries`
+- `summary`
+
+每轮总结包括：
+
+- 本轮动作数、事件数
+- 新增图谱节点/边数量
+- GraphJudge notes
+- 关键 metrics
+- 每个 agent 的摘要与优先动作
+- `narrative_summary`
+
+## Dynamic Graph Explanation
+
+动态图谱 metadata 现在提供更稳定的解释字段：
+
+- `snapshot_node_count`
+- `snapshot_edge_count`
+- `judge_node_count`
+- `judge_edge_count`
+- `graph_explanation`
+
+`graph_explanation` 会描述：
+
+- 当前图谱真源
+- 是否包含 judge 更新
+- 是否包含事件节点
+- 节点/边类型分布
+
+## Report APIs
+
+后端现在支持最小报告闭环：
+
+```bash
+POST /api/v1/projects/{project_id}/reports
+GET  /api/v1/projects/{project_id}/reports
+GET  /api/v1/projects/{project_id}/reports/{report_id}
+GET  /api/v1/projects/{project_id}/reports/{report_id}/download
+POST /api/v1/projects/{project_id}/reports/{report_id}/chat
+```
+
+用途：
+
+- `reports.create`
+  - 基于 simulation run 生成结构化报告和 markdown
+- `reports.list/detail`
+  - 读取报告底稿
+- `reports.chat`
+  - 基于报告和演化摘要答复用户问题
+
+当前报告至少包含：
+
+- `executive_summary`
+- `round_overview`
+- `key_turning_points`
+- `agent_analysis`
+- `graph_evolution_analysis`
+- `intervention_branch_analysis`
+- `risks_uncertainties`
+- `evidence_index`
+
+`report chat` 的回答会优先基于：
+
+- 报告 JSON
+- 报告 markdown
+- round summaries
+- turning points / citations
+
+`download` 当前支持：
+
+- 默认 `md`
+- `?format=json`
+
+## Demo Showcase Script
+
+如果你要从“项目创建 -> demo 导入 -> extract -> agents/init -> simulation -> dynamic graph -> report -> report chat”一键走通，可以直接运行：
+
+```bash
+cd apps/api
+chmod +x scripts/demo_showcase.sh
+./scripts/demo_showcase.sh
+```
+
+可选环境变量：
+
+```bash
+API_BASE_URL=http://127.0.0.1:8000/api/v1
+PROJECT_ID=<existing_project_id>
+PROJECT_NAME=Demo Showcase Project
+SCENARIO_TYPE=case_reasoning
+DEMO_DATASET_CODE=case_demo_001
+RUN_NAME=demo_showcase_run
+MAX_ROUNDS=2
+REPORT_TYPE=summary
+REPORT_QUESTION=请总结这次演化的关键转折和最重要的角色。
 ```

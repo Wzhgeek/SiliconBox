@@ -55,6 +55,9 @@ class SimulationGraphService:
 
         selected_state = states[-1] if states else None
         state_snapshot = selected_state.snapshot_json if selected_state else {}
+        graph_snapshot = state_snapshot.get("graph_snapshot") or {}
+        snapshot_nodes = graph_snapshot.get("nodes", [])
+        snapshot_edges = graph_snapshot.get("edges", [])
         entity_state_map = {
             item["entity_id"]: item
             for item in state_snapshot.get("entity_states", [])
@@ -164,6 +167,19 @@ class SimulationGraphService:
                 )
 
         effective_round = selected_state.round_no if selected_state else 0
+        node_type_counts: dict[str, int] = defaultdict(int)
+        for node in nodes:
+            node_type_counts[node.type] += 1
+        edge_type_counts: dict[str, int] = defaultdict(int)
+        for edge in edges:
+            edge_type_counts[edge.type] += 1
+        graph_explanation = {
+            "source_of_truth": "world_state_graph_snapshot" if graph_snapshot else "derived_from_events_and_extraction",
+            "includes_judge_updates": any((node.get("id") or "").startswith("judge-node:") for node in snapshot_nodes),
+            "includes_event_nodes": any((node.get("id") or "").startswith("event:") for node in snapshot_nodes),
+            "node_type_counts": dict(node_type_counts),
+            "edge_type_counts": dict(edge_type_counts),
+        }
         return GraphResponse(
             nodes=nodes,
             edges=edges,
@@ -177,6 +193,11 @@ class SimulationGraphService:
                 "base_edge_count": len(relationships),
                 "event_node_count": len(events),
                 "dynamic_edge_count": len(edges) - len(relationships),
+                "snapshot_node_count": len(snapshot_nodes),
+                "snapshot_edge_count": len(snapshot_edges),
+                "judge_node_count": len([node for node in snapshot_nodes if (node.get("id") or "").startswith("judge-node:")]),
+                "judge_edge_count": len([edge for edge in snapshot_edges if str(edge.get("attrs", {}).get("source_type", "")).startswith("graph_judge")]),
                 "graph_mode": "simulation_round" if round_no is not None else "simulation_run",
+                "graph_explanation": graph_explanation,
             },
         )
