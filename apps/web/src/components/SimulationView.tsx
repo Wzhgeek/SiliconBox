@@ -53,23 +53,29 @@ export default function SimulationView({ projectId, runId, onRunCreated }: Props
   /* ===== 事件详情展开 ===== */
   const [expandedEventId, setExpandedEventId] = useState<string | null>(null);
 
-  /** 加载已有推演数据 */
-  const loadRunData = useCallback(async (rid: string) => {
-    try {
-      const [roundsData, branchData, ivData] = await Promise.all([
-        api.listRounds(projectId, rid),
-        api.listBranches(projectId, rid).catch(() => [] as BranchItem[]),
-        api.listInterventions(projectId).catch(() => [] as InterventionItem[]),
-      ]);
-      setRun(roundsData.run);
-      setRounds(roundsData.rounds);
-      setBranches(branchData);
-      setInterventions(ivData);
-      if (roundsData.rounds.length > 0) {
-        setActiveRound(roundsData.rounds[roundsData.rounds.length - 1].round_no);
+  /** 加载已有推演数据（含重试，SSE 完成后数据库可能有短暂延迟） */
+  const loadRunData = useCallback(async (rid: string, retries = 2) => {
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        const [roundsData, branchData, ivData] = await Promise.all([
+          api.listRounds(projectId, rid),
+          api.listBranches(projectId, rid).catch(() => [] as BranchItem[]),
+          api.listInterventions(projectId).catch(() => [] as InterventionItem[]),
+        ]);
+        setRun(roundsData.run);
+        setRounds(roundsData.rounds);
+        setBranches(branchData);
+        setInterventions(ivData);
+        if (roundsData.rounds.length > 0) {
+          setActiveRound(roundsData.rounds[roundsData.rounds.length - 1].round_no);
+        }
+        return; // 成功则退出
+      } catch (err) {
+        console.error(`加载推演数据失败 (第${attempt + 1}次):`, err);
+        if (attempt < retries) {
+          await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+        }
       }
-    } catch (err) {
-      console.error("加载推演数据失败:", err);
     }
   }, [projectId]);
 
@@ -139,7 +145,14 @@ export default function SimulationView({ projectId, runId, onRunCreated }: Props
       },
       (err) => {
         setStreaming(false);
-        setStreamLogs((prev) => [...prev, { type: "error", message: `连接失败: ${err.message}` }]);
+        // SSE 连接中断但已获取 runId 时，仍尝试加载结果
+        if (capturedRunId) {
+          onRunCreated?.(capturedRunId);
+          loadRunData(capturedRunId);
+          setStreamLogs((prev) => [...prev, { type: "warning", message: `连接中断，正在加载已保存的结果...` }]);
+        } else {
+          setStreamLogs((prev) => [...prev, { type: "error", message: `连接失败: ${err.message}` }]);
+        }
       },
     );
     abortRef.current = abort;

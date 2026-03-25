@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from typing import Any
 
@@ -7,6 +8,24 @@ from neo4j import GraphDatabase
 from neo4j.exceptions import Neo4jError
 
 from app.core.config import settings
+
+
+def _serialize_attrs(attrs: dict[str, Any]) -> str:
+    """将 attrs 字典序列化为 JSON 字符串，Neo4j 不支持 Map 类型属性"""
+    clean = {k: v for k, v in attrs.items() if v is not None}
+    return json.dumps(clean, ensure_ascii=False)
+
+
+def _deserialize_attrs(raw: Any) -> dict[str, Any]:
+    """将 Neo4j 中存储的 attrs 反序列化为字典"""
+    if isinstance(raw, dict):
+        return raw
+    if isinstance(raw, str):
+        try:
+            return json.loads(raw)
+        except (json.JSONDecodeError, TypeError):
+            return {}
+    return {}
 
 
 def _get_driver():
@@ -70,11 +89,15 @@ def neo4j_upsert_node(*, project_id: str, node_id: str, label: str, node_type: s
             """,
             project_id=project_id,
             node_id=node_id,
-            label=label,
-            node_type=node_type,
-            attrs=attrs,
+            label=label or "",
+            node_type=node_type or "",
+            attrs=_serialize_attrs(attrs),
         ).single()
-        return dict(record) if record else {}
+        if not record:
+            return {}
+        result = dict(record)
+        result["attrs"] = _deserialize_attrs(result.get("attrs"))
+        return result
 
     return run_neo4j_write(_upsert)
 
@@ -127,9 +150,13 @@ def neo4j_upsert_edge(
             target=target,
             edge_type=edge_type,
             weight=weight,
-            attrs=attrs,
+            attrs=_serialize_attrs(attrs),
         ).single()
-        return dict(record) if record else {}
+        if not record:
+            return {}
+        result = dict(record)
+        result["attrs"] = _deserialize_attrs(result.get("attrs"))
+        return result
 
     return run_neo4j_write(_upsert)
 
@@ -151,33 +178,37 @@ def neo4j_delete_edge(*, project_id: str, edge_id: str) -> bool:
 
 def neo4j_list_graph(project_id: str) -> dict[str, list[dict[str, Any]]]:
     def _read(tx):
-        nodes = [
-            dict(record)
-            for record in tx.run(
-                """
-                MATCH (n:ProjectGraphNode {project_id: $project_id})
-                RETURN n.node_id AS id, n.label AS label, n.type AS type, coalesce(n.attrs, {}) AS attrs
-                ORDER BY n.label ASC
-                """,
-                project_id=project_id,
-            )
-        ]
-        edges = [
-            dict(record)
-            for record in tx.run(
-                """
-                MATCH (source:ProjectGraphNode {project_id: $project_id})-[r:PROJECT_GRAPH_EDGE {project_id: $project_id}]->(target:ProjectGraphNode {project_id: $project_id})
-                RETURN r.edge_id AS id,
-                       source.node_id AS source,
-                       target.node_id AS target,
-                       r.type AS type,
-                       r.weight AS weight,
-                       coalesce(r.attrs, {}) AS attrs
-                ORDER BY r.edge_id ASC
-                """,
-                project_id=project_id,
-            )
-        ]
+        nodes = []
+        for record in tx.run(
+            """
+            MATCH (n:ProjectGraphNode {project_id: $project_id})
+            RETURN n.node_id AS id, n.label AS label, n.type AS type, coalesce(n.attrs, '{}') AS attrs
+            ORDER BY n.label ASC
+            """,
+            project_id=project_id,
+        ):
+            row = dict(record)
+            row["attrs"] = _deserialize_attrs(row.get("attrs"))
+            nodes.append(row)
+
+        edges = []
+        for record in tx.run(
+            """
+            MATCH (source:ProjectGraphNode {project_id: $project_id})-[r:PROJECT_GRAPH_EDGE {project_id: $project_id}]->(target:ProjectGraphNode {project_id: $project_id})
+            RETURN r.edge_id AS id,
+                   source.node_id AS source,
+                   target.node_id AS target,
+                   r.type AS type,
+                   r.weight AS weight,
+                   coalesce(r.attrs, '{}') AS attrs
+            ORDER BY r.edge_id ASC
+            """,
+            project_id=project_id,
+        ):
+            row = dict(record)
+            row["attrs"] = _deserialize_attrs(row.get("attrs"))
+            edges.append(row)
+
         return {"nodes": nodes, "edges": edges}
 
     return run_neo4j_read(_read)

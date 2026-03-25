@@ -67,13 +67,13 @@ class GraphService:
             neo4j_upsert_node(
                 project_id=str(project_id),
                 node_id=str(entity.id),
-                label=entity.name,
-                node_type=entity.entity_type,
+                label=entity.name or "",
+                node_type=entity.entity_type or "",
                 attrs={
                     **(entity.attrs_json or {}),
-                    "entity_code": entity.entity_code,
-                    "summary": entity.summary,
-                    "description": entity.description,
+                    "entity_code": entity.entity_code or "",
+                    "summary": entity.summary or "",
+                    "description": entity.description or "",
                     "source_type": "extraction",
                 },
             )

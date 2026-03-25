@@ -5,6 +5,9 @@
 /** 开发环境通过 Next.js rewrite 代理，生产环境直连后端 */
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "/api/v1";
 
+/** SSE 流式请求直连后端，绕过 Next.js rewrite 代理（避免超时断连） */
+const SSE_BASE = process.env.NEXT_PUBLIC_SSE_BASE || "http://127.0.0.1:8000/api/v1";
+
 /** 通用响应结构 */
 interface ApiResponse<T> {
   code: number;
@@ -43,6 +46,14 @@ export interface Project {
 export interface ProjectDetail extends Project {
   document_count: number;
   job_count: number;
+  entity_count?: number;
+  relationship_count?: number;
+  agent_count?: number;
+  simulation_run_count?: number;
+  branch_count?: number;
+  intervention_count?: number;
+  latest_run_summary?: Record<string, unknown> | null;
+  latest_report_summary?: Record<string, unknown> | null;
 }
 
 export interface DocumentItem {
@@ -110,7 +121,78 @@ export interface AgentItem {
   goals_json: string[];
   beliefs_json: string[];
   traits_json: string[];
+  knowledge_scope_json?: string[];
+  relations_json?: string[];
+  action_space_json?: string[];
   persona_json: Record<string, unknown>;
+  init_source?: string;
+}
+
+/** Agent 轨迹点 */
+export interface AgentTrajectoryPoint {
+  round_no: number;
+  selected_action: string | null;
+  last_actions: string[];
+  pressure_level: number | null;
+  knowledge_score: number | null;
+  visible_event_titles: string[];
+  belief_hints: string[];
+}
+
+/** Agent 详情 */
+export interface AgentDetail {
+  agent: AgentItem;
+  entity_name: string | null;
+  latest_state: Record<string, unknown>;
+  memory_view: Record<string, unknown>;
+  beliefs_view: Record<string, unknown>;
+  trajectory: AgentTrajectoryPoint[];
+}
+
+/** Agent 会话轮次 */
+export interface AgentSessionRound {
+  round_no: number;
+  session_key: string | null;
+  observation_summary: Record<string, unknown>;
+  belief_updates: Record<string, unknown>;
+  candidate_actions: Record<string, unknown>[];
+  final_decision: Record<string, unknown>;
+  reflection_notes: string[];
+  llm_raw_plan: Record<string, unknown>;
+  llm_raw_reflection: Record<string, unknown>;
+}
+
+/** Agent 交互矩阵 */
+export interface AgentInteractions {
+  run_id: string;
+  interaction_matrix: Record<string, unknown>[];
+  influence_edges: Record<string, unknown>[];
+  agent_compare: Record<string, unknown>[];
+}
+
+/** 报告 */
+export interface ReportItem {
+  id: string;
+  project_id: string;
+  run_id: string;
+  branch_id: string | null;
+  report_type: string;
+  title: string;
+  status: string;
+  report_json: Record<string, unknown>;
+  markdown_content: string | null;
+  created_at: string;
+}
+
+/** 项目仪表盘 */
+export interface ProjectDashboard {
+  project: Project;
+  counts: Record<string, number>;
+  graph_stats: Record<string, number>;
+  latest_run: Record<string, unknown> | null;
+  latest_round_summary: Record<string, unknown> | null;
+  latest_report_summary: Record<string, unknown> | null;
+  scenario_template: Record<string, unknown> | null;
 }
 
 export interface SimulationRun {
@@ -202,6 +284,18 @@ export const api = {
       body: JSON.stringify({}),
     }),
   listAgents: (projectId: string) => request<AgentItem[]>(`/projects/${projectId}/agents`),
+  getAgentDetail: (projectId: string, agentId: string) =>
+    request<AgentDetail>(`/projects/${projectId}/agents/${agentId}`),
+  getAgentMemory: (projectId: string, agentId: string) =>
+    request<{ agent_id: string; entity_name: string | null; memory_view: Record<string, unknown>; beliefs_view: Record<string, unknown>; latest_state: Record<string, unknown> }>(
+      `/projects/${projectId}/agents/${agentId}/memory`,
+    ),
+  getAgentSessions: (projectId: string, agentId: string) =>
+    request<{ agent_id: string; entity_name: string | null; rounds: AgentSessionRound[] }>(
+      `/projects/${projectId}/agents/${agentId}/sessions`,
+    ),
+  getAgentInteractions: (projectId: string, runId: string) =>
+    request<AgentInteractions>(`/projects/${projectId}/simulations/${runId}/interactions`),
 
   // 模拟
   createSimulation: (projectId: string, data: { run_name?: string; max_rounds?: number }) =>
@@ -239,7 +333,7 @@ export const api = {
     onError: (err: Error) => void,
   ): (() => void) => {
     const controller = new AbortController();
-    fetch(`${API_BASE}/projects/${projectId}/simulations/stream`, {
+    fetch(`${SSE_BASE}/projects/${projectId}/simulations/stream`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data),
@@ -294,4 +388,38 @@ export const api = {
   listInterventions: (projectId: string) => request<InterventionItem[]>(`/projects/${projectId}/interventions`),
   listBranches: (projectId: string, runId?: string) =>
     request<BranchItem[]>(`/projects/${projectId}/branches${runId ? `?run_id=${runId}` : ""}`),
+
+  // 仪表盘
+  getDashboard: (projectId: string) => request<ProjectDashboard>(`/projects/${projectId}/dashboard`),
+
+  // 报告
+  createReport: (projectId: string, data: { run_id: string; branch_id?: string; report_type?: string; title?: string }) =>
+    request<{ report_id: string; status: string }>(`/projects/${projectId}/reports`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+  listReports: (projectId: string) => request<ReportItem[]>(`/projects/${projectId}/reports`),
+  getReport: (projectId: string, reportId: string) => request<ReportItem>(`/projects/${projectId}/reports/${reportId}`),
+  chatReport: (projectId: string, reportId: string, message: string) =>
+    request<{ answer: string; citations: Record<string, unknown>[]; source_method: string }>(
+      `/projects/${projectId}/reports/${reportId}/chat`,
+      { method: "POST", body: JSON.stringify({ message }) },
+    ),
+
+  // 图谱编辑
+  syncGraph: (projectId: string) =>
+    request<GraphData>(`/projects/${projectId}/graph/sync`, { method: "POST" }),
+  createGraphNode: (projectId: string, data: { label: string; type: string; attrs?: Record<string, unknown> }) =>
+    request<GraphNode>(`/projects/${projectId}/graph/nodes`, { method: "POST", body: JSON.stringify(data) }),
+  deleteGraphNode: (projectId: string, nodeId: string) =>
+    request<void>(`/projects/${projectId}/graph/nodes/${nodeId}`, { method: "DELETE" }),
+  createGraphEdge: (projectId: string, data: { source: string; target: string; type: string; weight?: number }) =>
+    request<GraphEdge>(`/projects/${projectId}/graph/edges`, { method: "POST", body: JSON.stringify(data) }),
+  deleteGraphEdge: (projectId: string, edgeId: string) =>
+    request<void>(`/projects/${projectId}/graph/edges/${edgeId}`, { method: "DELETE" }),
+  promoteNodeToAgent: (projectId: string, nodeId: string, data: { entity_id: string; role_type: string }) =>
+    request<AgentItem>(`/projects/${projectId}/graph/nodes/${nodeId}/promote-agent`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
 };

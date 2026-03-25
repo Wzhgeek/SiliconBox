@@ -4,12 +4,13 @@ import { useEffect, useState, useCallback } from "react";
 import { useParams } from "next/navigation";
 import {
   Shield, FileText, Network, Users, Play, GitBranch,
-  ChevronRight, Loader2, CheckCircle, AlertCircle, Clock,
+  ChevronRight, Loader2, CheckCircle, AlertCircle, Clock, ClipboardList,
 } from "lucide-react";
 import { api, type ProjectDetail, type DocumentItem, type EntityItem } from "@/lib/api";
 import GraphView from "@/components/GraphView";
 import AgentsView from "@/components/AgentsView";
 import SimulationView from "@/components/SimulationView";
+import ReportView from "@/components/ReportView";
 import EntityDrawer from "@/components/EntityDrawer";
 
 /** 流程步骤定义 */
@@ -19,6 +20,7 @@ const STEPS = [
   { key: "agents", label: "初始化角色", icon: Users },
   { key: "simulate", label: "运行模拟", icon: Play },
   { key: "branch", label: "干预分支", icon: GitBranch },
+  { key: "report", label: "生成报告", icon: ClipboardList },
 ] as const;
 
 type StepKey = (typeof STEPS)[number]["key"];
@@ -30,7 +32,7 @@ interface StepState {
 }
 
 /** 视图类型 */
-type ViewType = "graph" | "timeline" | "agents" | "simulation" | "sim-graph" | null;
+type ViewType = "graph" | "timeline" | "agents" | "simulation" | "sim-graph" | "report" | null;
 
 export default function ProjectPage() {
   const { id } = useParams<{ id: string }>();
@@ -43,6 +45,7 @@ export default function ProjectPage() {
     agents: { status: "idle" },
     simulate: { status: "idle" },
     branch: { status: "idle" },
+    report: { status: "idle" },
   });
   const [activeView, setActiveView] = useState<ViewType>(null);
   const [runId, setRunId] = useState<string | null>(null);
@@ -125,6 +128,12 @@ export default function ProjectPage() {
     updateStep("branch", { status: "done", message: "查看模拟详情和分支" });
   };
 
+  /** 步骤6：生成报告 */
+  const handleReport = () => {
+    setActiveView("report");
+    updateStep("report", { status: "done", message: "查看或生成推演报告" });
+  };
+
   /** 步骤处理器映射 */
   const handlers: Record<StepKey, () => void> = {
     import: handleImport,
@@ -132,6 +141,7 @@ export default function ProjectPage() {
     agents: handleInitAgents,
     simulate: handleSimulate,
     branch: handleViewBranches,
+    report: handleReport,
   };
 
   /** 视图切换按钮 */
@@ -141,6 +151,7 @@ export default function ProjectPage() {
     { key: "agents", label: "角色", icon: Users, requires: "agents" },
     { key: "simulation", label: "推演", icon: Play, requires: "agents" },
     { key: "sim-graph", label: "推演图谱", icon: Network, requires: "simulate" },
+    { key: "report", label: "报告", icon: ClipboardList, requires: "simulate" },
   ];
 
   if (!project) {
@@ -277,7 +288,10 @@ export default function ProjectPage() {
               <SimulationView projectId={id} runId={runId} onRunCreated={handleRunCreated} />
             )}
             {activeView === "sim-graph" && runId && (
-              <GraphView projectId={id} runId={runId} maxRounds={3} onSelectEntity={setSelectedEntity} />
+              <GraphView projectId={id} runId={runId} onSelectEntity={setSelectedEntity} />
+            )}
+            {activeView === "report" && (
+              <ReportView projectId={id} runId={runId} />
             )}
           </div>
         </main>

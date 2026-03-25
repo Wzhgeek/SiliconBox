@@ -27,10 +27,11 @@ interface Props {
   onSelectEntity?: (entity: EntityItem) => void;
 }
 
-export default function GraphView({ projectId, runId, maxRounds, onSelectEntity }: Props) {
+export default function GraphView({ projectId, runId, maxRounds: maxRoundsProp, onSelectEntity }: Props) {
   const [stats, setStats] = useState<{ node_count: number; edge_count: number } | null>(null);
   const [roundNo, setRoundNo] = useState<number | null>(null);
   const [cyRef, setCyRef] = useState<{ destroy: () => void } | null>(null);
+  const [actualMaxRounds, setActualMaxRounds] = useState<number | null>(maxRoundsProp ?? null);
 
   /** 获取图谱数据 */
   const fetchGraph = useCallback(async (round: number | null): Promise<GraphData> => {
@@ -55,6 +56,10 @@ export default function GraphView({ projectId, runId, maxRounds, onSelectEntity 
         ]);
         if (destroyed) return;
         setStats(graphData.stats);
+        // 从 metadata 中获取实际轮数（全量图谱时 round_no 即为最大轮次）
+        if (graphData.metadata?.round_no && roundNo === null) {
+          setActualMaxRounds(graphData.metadata.round_no as number);
+        }
 
         // 清理旧实例
         cyRef?.destroy();
@@ -156,7 +161,7 @@ export default function GraphView({ projectId, runId, maxRounds, onSelectEntity 
       if (prev === null) return 1;
       const next = prev + delta;
       if (next < 1) return 1;
-      if (maxRounds && next > maxRounds) return maxRounds;
+      if (actualMaxRounds && next > actualMaxRounds) return actualMaxRounds;
       return next;
     });
   };
@@ -181,7 +186,7 @@ export default function GraphView({ projectId, runId, maxRounds, onSelectEntity 
                 <ChevronLeft className="w-3.5 h-3.5" />
               </button>
               <span>{roundNo !== null ? `第 ${roundNo} 轮` : ""}</span>
-              <button onClick={() => handleRoundChange(1)} disabled={roundNo !== null && maxRounds != null && roundNo >= maxRounds}
+              <button onClick={() => handleRoundChange(1)} disabled={roundNo !== null && actualMaxRounds != null && roundNo >= actualMaxRounds}
                 className="p-1 rounded hover:bg-[var(--bg-hover)] disabled:opacity-30">
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
