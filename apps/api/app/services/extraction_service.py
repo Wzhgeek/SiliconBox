@@ -48,6 +48,7 @@ class ExtractionService:
                 for doc in documents
             ],
         )
+        extraction_source_method = str((result.get("meta") or {}).get("source_method") or extractor.provider_name)
 
         clear_project_extraction_data(self.db, project_id)
         source_document_ids = [str(item.id) for item in documents]
@@ -65,7 +66,7 @@ class ExtractionService:
                 name=item["name"],
                 summary=item.get("summary"),
                 description=item.get("description"),
-                attrs_json=item.get("attrs_json") or {},
+                attrs_json={**(item.get("attrs_json") or {}), "source_method": extraction_source_method},
                 confidence_score=item.get("confidence_score"),
                 source_document_ids=source_document_ids,
             )
@@ -91,7 +92,7 @@ class ExtractionService:
                     directionality="directed",
                     weight=item.get("weight"),
                     confidence_score=item.get("confidence_score"),
-                    attrs_json={"source_method": extractor.provider_name},
+                    attrs_json={**(item.get("attrs_json") or {}), "source_method": extraction_source_method},
                     source_document_ids=source_document_ids,
                 )
             )
@@ -130,12 +131,14 @@ class ExtractionService:
             progress=100,
             request_json={
                 "provider": extractor.provider_name,
+                "source_method": extraction_source_method,
                 "document_ids": source_document_ids,
             },
             result_json={
                 "entity_count": len(entity_rows),
                 "relationship_count": len(relationship_rows),
                 "timeline_event_count": len(timeline_rows),
+                "source_method": extraction_source_method,
             },
         )
         try:
@@ -146,6 +149,7 @@ class ExtractionService:
             "job_id": job.id,
             "status": job.status,
             "provider": extractor.provider_name,
+            "source_method": extraction_source_method,
             "entity_count": len(entity_rows),
             "relationship_count": len(relationship_rows),
             "timeline_event_count": len(timeline_rows),

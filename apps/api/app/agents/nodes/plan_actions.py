@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from app.agents.contracts import PlanActionsOutput
+from app.agents.llm_client import build_provider_metadata
 from app.agents.llm_client import get_agent_llm
 from app.agents.llm_client import invoke_structured_json_with_raw
 from app.agents.prompts import build_action_reason
@@ -16,10 +17,14 @@ def plan_actions(state: dict) -> dict:
     llm_error: str | None = None
 
     llm_enabled = state.get("use_llm", True)
-    llm = get_agent_llm() if llm_enabled else None
+    llm = get_agent_llm("simulation_plan") if llm_enabled else None
     if llm is not None:
         try:
-            llm_result = invoke_structured_json_with_raw(PlanActionsOutput, build_plan_actions_prompt(agent_context))
+            llm_result = invoke_structured_json_with_raw(
+                PlanActionsOutput,
+                build_plan_actions_prompt(agent_context),
+                task="simulation_plan",
+            )
             result = llm_result.parsed
             valid_actions = []
             for item in result.candidate_actions:
@@ -66,7 +71,7 @@ def plan_actions(state: dict) -> dict:
                 return {
                     "candidate_actions": valid_actions,
                     "llm_raw_plan": {
-                        "provider": "deepseek",
+                        **build_provider_metadata("simulation_plan"),
                         "raw_content": llm_result.raw_content,
                         "raw_json_text": llm_result.raw_json_text,
                         "parsed": result.model_dump(),

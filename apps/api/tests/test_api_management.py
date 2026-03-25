@@ -125,8 +125,8 @@ class ManagementApiTest(unittest.TestCase):
                         "candidate_actions": [{"action_type": "collect"}],
                         "final_decision": {"selected_action_type": "collect"},
                         "reflection_notes": ["selected:collect"],
-                        "llm_raw_plan": {"provider": "deepseek"},
-                        "llm_raw_reflection": {"provider": "deepseek"},
+                        "llm_raw_plan": {"provider": "openai_compatible"},
+                        "llm_raw_reflection": {"provider": "openai_compatible"},
                     }
                 ],
             }

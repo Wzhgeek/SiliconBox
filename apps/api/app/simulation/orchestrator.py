@@ -11,12 +11,14 @@ from app.simulation.branch_engine import BranchEngine
 from app.simulation.decision_engine import DecisionEngine
 from app.simulation.event_engine import EventEngine
 from app.simulation.graph_judge_engine import GraphJudgeEngine
+from app.simulation.round_narrative_builder import RoundNarrativeBuilder
 from app.simulation.rule_engine import RuleEngine
 from app.simulation.schemas import SimulationRunConfig
 from app.simulation.schemas import SimulationStepResult
 from app.simulation.schemas import WorldStateSnapshot
 from app.simulation.state_updater import StateUpdater
 from app.simulation.scenario_templates import get_scenario_template
+from app.simulation.termination_engine import TerminationEngine
 
 
 class SimulationOrchestrator:
@@ -27,6 +29,8 @@ class SimulationOrchestrator:
         self.graph_judge_engine = GraphJudgeEngine()
         self.state_updater = StateUpdater()
         self.branch_engine = BranchEngine()
+        self.round_narrative_builder = RoundNarrativeBuilder()
+        self.termination_engine = TerminationEngine()
 
     def run(
         self,
@@ -49,6 +53,7 @@ class SimulationOrchestrator:
         decision_source_counts: dict[str, int] = {}
         round_summaries: list[dict] = []
 
+        stop_reason = "completed"
         for _ in range(config.max_rounds):
             round_no = current_state.round_no
             if event_callback:
@@ -107,13 +112,20 @@ class SimulationOrchestrator:
                 intervention_context=config.intervention_context,
                 rule_notes=rule_result.conflict_notes,
             )
+            should_run_graph_judge = self._should_run_graph_judge(
+                accepted_actions=rule_result.accepted_actions,
+                events=events,
+            )
             graph_updates = self.graph_judge_engine.evaluate(
                 graph_snapshot=current_state.graph_snapshot,
                 accepted_actions=rule_result.accepted_actions,
                 events=events,
                 agents_by_id=agents_by_id,
-                use_llm=config.use_llm_graph_judge,
+                use_llm=(config.use_llm_graph_judge and should_run_graph_judge),
             )
+            if not should_run_graph_judge:
+                graph_updates.source_method = "skipped_graph_judge"
+                graph_updates.notes.append("skipped:no_graph_material")
 
             event_rows = [
                 TimelineEvent(
@@ -243,6 +255,15 @@ class SimulationOrchestrator:
                 for row in event_rows
             ]
             current_state = next_state
+            should_stop, stop_reason = self.termination_engine.should_stop(
+                current_round=round_no,
+                max_rounds=config.max_rounds,
+                accepted_action_count=len(step_result.accepted_actions),
+                information_gain=round_summary.get("information_gain", {}),
+                scenario_template=get_scenario_template(config.scenario_type),
+            )
+            if should_stop:
+                break
 
         latest_decisions = [
             {
@@ -259,12 +280,13 @@ class SimulationOrchestrator:
             for result in decision_results
         ]
         summary = {
-            "total_rounds": config.max_rounds,
+            "total_rounds": len(round_summaries),
             "total_events": len(timeline_rows),
             "agent_count": len(agents),
             "accepted_action_count": total_accepted_actions,
             "generated_branch_count": len(branch_rows),
             "decision_source_counts": decision_source_counts,
+            "stop_reason": stop_reason,
             "llm_usage": {
                 "plan": "real_llm" if config.use_llm_plan else "template_fallback",
                 "reflection": "real_llm" if config.use_llm_reflection else "template_fallback",
@@ -344,7 +366,7 @@ class SimulationOrchestrator:
         graph_updates,
         next_state: WorldStateSnapshot,
         events: list[dict],
-    ) -> dict:
+        ) -> dict:
         agent_summaries = [
             {
                 "agent_id": result.agent_id,
@@ -359,6 +381,33 @@ class SimulationOrchestrator:
             }
             for result in decision_results
         ]
+        event_briefs = [
+            {
+                "title": item.get("title"),
+                "description": item.get("description"),
+                "related_entity_ids": item.get("related_entity_ids", []),
+            }
+            for item in events[:6]
+        ]
+        graph_change_explanation = self._build_graph_change_explanation(
+            graph_updates=graph_updates,
+            accepted_actions=accepted_actions,
+            events=events,
+        )
+        information_gain = self._build_information_gain(
+            graph_updates=graph_updates,
+            accepted_actions=accepted_actions,
+            events=events,
+            next_state=next_state,
+        )
+        narrative_summary = self.round_narrative_builder.build(
+            round_no=round_no,
+            agent_summaries=agent_summaries,
+            accepted_action_count=len(accepted_actions),
+            event_count=len(events),
+            graph_change_explanation=graph_change_explanation,
+            information_gain=information_gain,
+        )
         return {
             "round_no": round_no,
             "agent_count": len(decision_results),
@@ -369,12 +418,100 @@ class SimulationOrchestrator:
             "updated_graph_edges": len(getattr(graph_updates, "updated_edges", [])),
             "graph_judge_source_method": getattr(graph_updates, "source_method", "rule_graph_judge"),
             "graph_judge_notes": list(getattr(graph_updates, "notes", [])),
+            "graph_change_explanation": graph_change_explanation,
+            "information_gain": information_gain,
             "key_metrics": dict(next_state.metrics),
             "agent_summaries": agent_summaries,
-            "narrative_summary": (
-                f"第{round_no}轮共执行{len(accepted_actions)}个动作，"
-                f"生成{len(events)}个事件，"
-                f"新增{len(getattr(graph_updates, 'new_nodes', []))}个节点和"
-                f"{len(getattr(graph_updates, 'new_edges', []))}条边。"
-            ),
+            "event_briefs": event_briefs,
+            "narrative_summary": narrative_summary,
         }
+
+    def _build_graph_change_explanation(self, *, graph_updates, accepted_actions: list, events: list[dict]) -> dict:
+        new_nodes = list(getattr(graph_updates, "new_nodes", []))
+        new_edges = list(getattr(graph_updates, "new_edges", []))
+        updated_edges = list(getattr(graph_updates, "updated_edges", []))
+        notable_actions = [
+            {
+                "action_type": action.action_type,
+                "decision_source": action.decision_source,
+                "target_entity_id": action.target_entity_id,
+            }
+            for action in accepted_actions[:5]
+        ]
+        return {
+            "summary": (
+                f"本轮图谱新增{len(new_nodes)}个节点、"
+                f"{len(new_edges)}条新边，并更新{len(updated_edges)}条已有边。"
+            ),
+            "new_nodes": [
+                {
+                    "node_id": item.node_id,
+                    "label": item.label,
+                    "node_type": item.node_type,
+                    "why_added": (item.attrs or {}).get("reason") or (item.attrs or {}).get("source_type"),
+                }
+                for item in new_nodes[:6]
+            ],
+            "new_edges": [
+                {
+                    "edge_id": item.edge_id,
+                    "source": item.source,
+                    "target": item.target,
+                    "edge_type": item.edge_type,
+                    "weight": item.weight,
+                    "why_added": (item.attrs or {}).get("judge_status") or (item.attrs or {}).get("source_type"),
+                }
+                for item in new_edges[:8]
+            ],
+            "updated_edges": [
+                {
+                    "edge_id": item.edge_id,
+                    "source": item.source,
+                    "target": item.target,
+                    "edge_type": item.edge_type,
+                    "weight": item.weight,
+                    "why_updated": (item.attrs or {}).get("judge_status") or (item.attrs or {}).get("source_type"),
+                }
+                for item in updated_edges[:8]
+            ],
+            "related_actions": notable_actions,
+            "related_event_titles": [item.get("title") for item in events[:5]],
+        }
+
+    def _build_information_gain(self, *, graph_updates, accepted_actions: list, events: list[dict], next_state: WorldStateSnapshot) -> dict:
+        new_nodes = len(getattr(graph_updates, "new_nodes", [])) if graph_updates is not None else 0
+        new_edges = len(getattr(graph_updates, "new_edges", [])) if graph_updates is not None else 0
+        updated_edges = len(getattr(graph_updates, "updated_edges", [])) if graph_updates is not None else 0
+        clue_nodes = [
+            item for item in getattr(graph_updates, "new_nodes", [])
+            if getattr(item, "node_type", "") in {"clue", "evidence", "inference"}
+        ] if graph_updates is not None else []
+        return {
+            "new_information_count": new_nodes + new_edges + len(events),
+            "new_entities_detected": new_nodes,
+            "new_relations_detected": new_edges + updated_edges,
+            "new_clues_detected": len(clue_nodes),
+            "state_changes": {
+                "active_variables": next_state.active_variables[-4:],
+                "metrics": dict(next_state.metrics),
+            },
+            "agent_belief_changes": [
+                {
+                    "agent_id": item.get("agent_id"),
+                    "beliefs": (item.get("belief_updates") or {}).get("beliefs", []),
+                }
+                for item in next_state.agent_cognition_logs[:8]
+            ],
+            "current_metrics": dict(next_state.metrics),
+            "accepted_action_count": len(accepted_actions),
+        }
+
+    def _should_run_graph_judge(self, *, accepted_actions: list, events: list[dict]) -> bool:
+        if not accepted_actions or not events:
+            return False
+        graph_material_actions = {"collect", "verify", "question", "speak", "clarify", "respond", "hide", "deny", "withhold", "contact", "coordinate", "amplify", "spread"}
+        if any(action.action_type in graph_material_actions for action in accepted_actions):
+            return True
+        if any(event.get("related_entity_ids") for event in events):
+            return True
+        return False

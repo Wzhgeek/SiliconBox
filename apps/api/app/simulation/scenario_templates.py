@@ -20,6 +20,11 @@ SCENARIO_TEMPLATES: dict[str, dict] = {
             "witness_requires_progress_to_speak": True,
             "suspect_hide_window_closes_at_progress": 4,
         },
+        "termination_rules": {
+            "min_information_gain": 0,
+            "goal_metric": "investigation_progress",
+            "goal_threshold": 8,
+        },
     },
     "social_opinion": {
         "code": "social_opinion_core_v1",
@@ -38,6 +43,11 @@ SCENARIO_TEMPLATES: dict[str, dict] = {
         "rule_flags": {
             "official_response_min_sentiment": 0.15,
         },
+        "termination_rules": {
+            "min_information_gain": 0,
+            "goal_metric": "attention_level",
+            "goal_threshold": 12,
+        },
     },
 }
 
@@ -52,5 +62,8 @@ def get_scenario_template(scenario_type: str) -> dict:
             "initial_metrics": {"tension_level": 0.1},
             "role_round_quota": {},
             "rule_flags": {},
+            "termination_rules": {
+                "min_information_gain": 0,
+            },
         },
     )

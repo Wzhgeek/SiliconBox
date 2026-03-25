@@ -1,10 +1,16 @@
 from __future__ import annotations
 
 import uuid
+from concurrent.futures import ThreadPoolExecutor
+from collections import OrderedDict
 
 from sqlalchemy.orm import Session
 
+from app.agents.llm_client import build_provider_metadata
 from app.agents.llm_client import get_agent_llm
+from app.agents.llm_client import invoke_structured_json_with_raw
+from app.agents.contracts import ReportBuilderOutput
+from app.agents.prompts import build_report_builder_prompt
 from app.repositories.branch import list_branches
 from app.repositories.branch import list_interventions
 from app.repositories.project import get_project
@@ -13,6 +19,10 @@ from app.repositories.report import get_report
 from app.repositories.report import list_reports
 from app.services.simulation_graph_service import SimulationGraphService
 from app.services.simulation_service import SimulationService
+
+
+_REPORT_CHAT_CACHE: OrderedDict[tuple[str, str, str], dict] = OrderedDict()
+_REPORT_CHAT_CACHE_LIMIT = 128
 
 
 class ReportService:
@@ -69,47 +79,126 @@ class ReportService:
 
     def chat(self, *, project_id: uuid.UUID, report_id: uuid.UUID, message: str) -> dict:
         report = self.get(project_id=project_id, report_id=report_id)
-        llm = get_agent_llm()
+        cache_key = (str(project_id), str(report_id), message.strip())
+        cached = _REPORT_CHAT_CACHE.get(cache_key)
+        if cached is not None:
+            _REPORT_CHAT_CACHE.move_to_end(cache_key)
+            return cached
+        llm = get_agent_llm("report_chat")
         if llm is not None:
             try:
                 answer = llm.invoke(self._build_chat_prompt(report.report_json, report.markdown_content or "", message))
                 content = answer.content if isinstance(answer.content, str) else str(answer.content)
-                return {
+                result = {
                     "answer": content,
                     "citations": self._fallback_citations(report.report_json),
                     "source_method": "llm_report_chat",
+                    "llm": build_provider_metadata("report_chat"),
                 }
+                self._remember_chat(cache_key, result)
+                return result
             except Exception:
                 pass
-        return {
+        result = {
             "answer": self._fallback_answer(report.report_json, message),
             "citations": self._fallback_citations(report.report_json),
             "source_method": "rule_report_chat",
         }
+        self._remember_chat(cache_key, result)
+        return result
 
     def _build_report_json(self, *, project, run, detail: dict, graph: dict, round_summaries: list[dict], branches: list, interventions: list) -> dict:
         latest_round = round_summaries[-1] if round_summaries else None
-        key_events = [
-            {
-                "event_code": event.event_code,
-                "round_no": event.round_no,
-                "title": event.title,
-                "description": event.description,
-            }
-            for event in detail["events"][:12]
-        ]
-        agent_analysis = []
-        for decision in (run.summary_json or {}).get("latest_decisions", []):
-            agent_analysis.append(
-                {
-                    "agent_id": decision.get("agent_id"),
-                    "summary": decision.get("summary"),
-                    "selected_action_type": decision.get("selected_action_type"),
-                    "rationale": decision.get("rationale"),
-                    "priority_score": decision.get("priority_score"),
-                    "risk_score": decision.get("risk_score"),
-                }
+        with ThreadPoolExecutor(max_workers=3) as executor:
+            key_events_future = executor.submit(self._build_key_events, detail["events"])
+            agent_analysis_future = executor.submit(self._build_agent_analysis, run.summary_json or {})
+            citation_index_future = executor.submit(
+                self._build_citation_index,
+                detail=detail,
+                round_summaries=round_summaries,
+                graph=graph,
             )
+            key_events = key_events_future.result()
+            agent_analysis = agent_analysis_future.result()
+            citation_index = citation_index_future.result()
+        llm = get_agent_llm("report_builder")
+        if llm is not None:
+            try:
+                llm_result = invoke_structured_json_with_raw(
+                    ReportBuilderOutput,
+                    build_report_builder_prompt(
+                        project={
+                            "id": str(project.id),
+                            "name": project.name,
+                            "scenario_type": project.scenario_type,
+                        },
+                        run={
+                            "id": str(run.id),
+                            "run_name": run.run_name,
+                            "current_round": run.current_round,
+                            "max_rounds": run.max_rounds,
+                            "summary_json": run.summary_json or {},
+                        },
+                        round_summaries=round_summaries,
+                        key_events=key_events,
+                        agent_analysis=agent_analysis,
+                        graph_summary={
+                            "metadata": graph.get("metadata", {}),
+                            "stats": graph.get("stats", {}),
+                        },
+                        branch_count=len(branches),
+                        intervention_count=len(interventions),
+                    ),
+                    task="report_builder",
+                )
+                parsed = llm_result.parsed
+                return {
+                    "project": {
+                        "id": str(project.id),
+                        "name": project.name,
+                        "scenario_type": project.scenario_type,
+                    },
+                    "run": {
+                        "id": str(run.id),
+                        "run_name": run.run_name,
+                        "current_round": run.current_round,
+                        "max_rounds": run.max_rounds,
+                    },
+                    "executive_summary": {
+                        "headline": parsed.headline,
+                        "latest_round_summary": parsed.latest_round_summary or latest_round,
+                        "decision_source_counts": (run.summary_json or {}).get("decision_source_counts", {}),
+                        "llm_usage": (run.summary_json or {}).get("llm_usage", {}),
+                    },
+                    "report_source_method": "real_llm_report_builder",
+                    "round_overview": round_summaries,
+                    "key_turning_points": [item.model_dump() for item in parsed.key_turning_points],
+                    "agent_analysis": [item.model_dump() for item in parsed.agent_analysis],
+                    "graph_evolution_analysis": {
+                        "graph_mode": graph.get("metadata", {}).get("graph_mode"),
+                        "node_count": graph.get("stats", {}).get("node_count", 0),
+                        "edge_count": graph.get("stats", {}).get("edge_count", 0),
+                        "graph_explanation": graph.get("metadata", {}).get("graph_explanation", {}),
+                    },
+                    "intervention_branch_analysis": {
+                        "branch_count": len(branches),
+                        "intervention_count": len(interventions),
+                    },
+                    "risks_uncertainties": parsed.risks_uncertainties.model_dump(),
+                    "evidence_index": key_events,
+                    "citation_index": citation_index,
+                    "llm_raw_report": {
+                        **build_provider_metadata("report_builder"),
+                        "raw_content": llm_result.raw_content,
+                        "raw_json_text": llm_result.raw_json_text,
+                    },
+                }
+            except Exception as exc:
+                llm_error = f"{type(exc).__name__}: {exc}"
+            else:
+                llm_error = None
+        else:
+            llm_error = "llm_not_configured"
         return {
             "project": {
                 "id": str(project.id),
@@ -144,9 +233,11 @@ class ReportService:
             },
             "risks_uncertainties": {
                 "latest_risks": [item.get("risk_score") for item in agent_analysis if item.get("risk_score") is not None][:5],
-                "notes": ["报告基于当前模拟状态和图谱快照生成。"],
+                "notes": ["报告基于当前模拟状态和图谱快照生成。", f"llm_error={llm_error}"],
             },
             "evidence_index": key_events,
+            "citation_index": citation_index,
+            "llm_raw_report": {"provider": "fallback", "error": llm_error},
         }
 
     def _build_markdown(self, report_json: dict) -> str:
@@ -178,6 +269,32 @@ class ReportService:
             f"用户问题:\n{message}"
         )
 
+    def _build_key_events(self, events: list) -> list[dict]:
+        return [
+            {
+                "event_code": event.event_code,
+                "round_no": event.round_no,
+                "title": event.title,
+                "description": event.description,
+            }
+            for event in events[:12]
+        ]
+
+    def _build_agent_analysis(self, summary_json: dict) -> list[dict]:
+        agent_analysis = []
+        for decision in (summary_json or {}).get("latest_decisions", []):
+            agent_analysis.append(
+                {
+                    "agent_id": decision.get("agent_id"),
+                    "summary": decision.get("summary"),
+                    "selected_action_type": decision.get("selected_action_type"),
+                    "rationale": decision.get("rationale"),
+                    "priority_score": decision.get("priority_score"),
+                    "risk_score": decision.get("risk_score"),
+                }
+            )
+        return agent_analysis
+
     def _fallback_answer(self, report_json: dict, message: str) -> str:
         latest = report_json.get("executive_summary", {}).get("latest_round_summary") or {}
         if "哪一轮" in message or "转折" in message:
@@ -195,13 +312,51 @@ class ReportService:
         return latest.get("narrative_summary") or report_json.get("executive_summary", {}).get("headline", "当前报告已生成，但暂无更多可解释内容。")
 
     def _fallback_citations(self, report_json: dict) -> list[dict]:
-        citations = []
-        for item in report_json.get("key_turning_points", [])[:3]:
+        citations = list(report_json.get("citation_index", [])[:4])
+        if citations:
+            return citations
+        return [
+            {
+                "round_no": item.get("round_no"),
+                "event_code": item.get("event_code"),
+                "title": item.get("title"),
+            }
+            for item in report_json.get("key_turning_points", [])[:3]
+        ]
+
+    def _build_citation_index(self, *, detail: dict, round_summaries: list[dict], graph: dict) -> list[dict]:
+        citations: list[dict] = []
+        for event in detail.get("events", [])[:10]:
             citations.append(
                 {
-                    "round_no": item.get("round_no"),
-                    "event_code": item.get("event_code"),
-                    "title": item.get("title"),
+                    "type": "timeline_event",
+                    "round_no": event.round_no,
+                    "event_code": event.event_code,
+                    "title": event.title,
+                }
+            )
+        for summary in round_summaries[:6]:
+            citations.append(
+                {
+                    "type": "round_summary",
+                    "round_no": summary.get("round_no"),
+                    "title": summary.get("narrative_summary"),
+                    "graph_judge_source_method": summary.get("graph_judge_source_method"),
+                }
+            )
+        graph_explanation = (graph.get("metadata") or {}).get("graph_explanation") or {}
+        if graph_explanation:
+            citations.append(
+                {
+                    "type": "graph_explanation",
+                    "title": graph_explanation.get("summary"),
+                    "details": graph_explanation.get("recent_notes", []),
                 }
             )
         return citations
+
+    def _remember_chat(self, cache_key: tuple[str, str, str], value: dict) -> None:
+        _REPORT_CHAT_CACHE[cache_key] = value
+        _REPORT_CHAT_CACHE.move_to_end(cache_key)
+        while len(_REPORT_CHAT_CACHE) > _REPORT_CHAT_CACHE_LIMIT:
+            _REPORT_CHAT_CACHE.popitem(last=False)

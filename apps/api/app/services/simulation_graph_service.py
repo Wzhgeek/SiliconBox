@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from collections import defaultdict
+from collections import OrderedDict
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -16,6 +17,10 @@ from app.repositories.simulation import list_world_states
 from app.schemas.extraction import GraphEdge
 from app.schemas.extraction import GraphNode
 from app.schemas.extraction import GraphResponse
+
+
+_GRAPH_RESPONSE_CACHE: OrderedDict[tuple[str, str, int | None, str, int, int], GraphResponse] = OrderedDict()
+_GRAPH_RESPONSE_CACHE_LIMIT = 64
 
 
 class SimulationGraphService:
@@ -58,6 +63,18 @@ class SimulationGraphService:
         graph_snapshot = state_snapshot.get("graph_snapshot") or {}
         snapshot_nodes = graph_snapshot.get("nodes", [])
         snapshot_edges = graph_snapshot.get("edges", [])
+        cache_key = (
+            str(project_id),
+            str(run_id),
+            round_no,
+            str(getattr(selected_state, "id", "none")),
+            len(events),
+            len(entities),
+        )
+        cached = _GRAPH_RESPONSE_CACHE.get(cache_key)
+        if cached is not None:
+            _GRAPH_RESPONSE_CACHE.move_to_end(cache_key)
+            return cached
         entity_state_map = {
             item["entity_id"]: item
             for item in state_snapshot.get("entity_states", [])
@@ -180,7 +197,7 @@ class SimulationGraphService:
             "node_type_counts": dict(node_type_counts),
             "edge_type_counts": dict(edge_type_counts),
         }
-        return GraphResponse(
+        response = GraphResponse(
             nodes=nodes,
             edges=edges,
             stats={"node_count": len(nodes), "edge_count": len(edges)},
@@ -201,3 +218,8 @@ class SimulationGraphService:
                 "graph_explanation": graph_explanation,
             },
         )
+        _GRAPH_RESPONSE_CACHE[cache_key] = response
+        _GRAPH_RESPONSE_CACHE.move_to_end(cache_key)
+        while len(_GRAPH_RESPONSE_CACHE) > _GRAPH_RESPONSE_CACHE_LIMIT:
+            _GRAPH_RESPONSE_CACHE.popitem(last=False)
+        return response

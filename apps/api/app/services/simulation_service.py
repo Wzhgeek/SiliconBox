@@ -1,5 +1,6 @@
 import uuid
 from collections import defaultdict
+from collections import OrderedDict
 from collections.abc import Callable
 
 from sqlalchemy import text
@@ -19,6 +20,12 @@ from app.repositories.simulation import list_world_states
 from app.simulation.orchestrator import SimulationOrchestrator
 from app.simulation.schemas import SimulationRunConfig
 from app.simulation.scenario_templates import get_scenario_template
+
+
+_RUN_DETAIL_CACHE: OrderedDict[tuple[str, str, str], dict] = OrderedDict()
+_ROUNDS_CACHE: OrderedDict[tuple[str, str, str], dict] = OrderedDict()
+_ROUND_DETAIL_CACHE: OrderedDict[tuple[str, str, int, str], dict] = OrderedDict()
+_CACHE_LIMIT = 64
 
 
 class SimulationService:
@@ -76,8 +83,8 @@ class SimulationService:
                 },
             },
             summary_json={},
-            current_round=max_rounds,
-            stop_reason="completed",
+            current_round=0,
+            stop_reason=None,
             parent_run_id=parent_run_id,
             based_on_branch_id=based_on_branch_id,
             commit=False,
@@ -87,8 +94,8 @@ class SimulationService:
             max_rounds=max_rounds,
             run_name=run.run_name,
             use_llm_plan=(provider_mode == "llm"),
-            use_llm_reflection=False,
-            use_llm_graph_judge=False,
+            use_llm_reflection=(provider_mode == "llm"),
+            use_llm_graph_judge=(provider_mode == "llm"),
             branching_enabled=True,
             branch_threshold=0.7,
             save_every_round=True,
@@ -113,6 +120,8 @@ class SimulationService:
         create_simulation_timeline_events(self.db, events, commit=False)
         create_world_states(self.db, states, commit=False)
         self.db.add_all(branches)
+        run.current_round = int((summary or {}).get("total_rounds", len(states)))
+        run.stop_reason = str((summary or {}).get("stop_reason") or "completed")
         run.summary_json = summary
         if autocommit:
             self.db.commit()
@@ -133,14 +142,27 @@ class SimulationService:
             raise ValueError("simulation run not found")
         if run.project_id != project_id:
             raise ValueError("simulation run not found")
-        return {
+        cache_key = (str(project_id), str(run_id), str(getattr(run, "updated_at", getattr(run, "finished_at", run.current_round))))
+        cached = _RUN_DETAIL_CACHE.get(cache_key)
+        if cached is not None:
+            _RUN_DETAIL_CACHE.move_to_end(cache_key)
+            return cached
+        detail = {
             "run": run,
             "states": list_world_states(self.db, run_id),
             "events": list_run_timeline_events(self.db, run_id),
         }
+        self._remember(_RUN_DETAIL_CACHE, cache_key, detail)
+        return detail
 
     def get_rounds(self, project_id: uuid.UUID, run_id: uuid.UUID) -> dict:
         detail = self.get_run_detail(project_id, run_id)
+        run = detail["run"]
+        cache_key = (str(project_id), str(run_id), str(getattr(run, "updated_at", getattr(run, "finished_at", run.current_round))))
+        cached = _ROUNDS_CACHE.get(cache_key)
+        if cached is not None:
+            _ROUNDS_CACHE.move_to_end(cache_key)
+            return cached
         states_by_round = {item.round_no: item for item in detail["states"]}
         events_by_round: dict[int, list] = defaultdict(list)
         for event in detail["events"]:
@@ -155,14 +177,29 @@ class SimulationService:
             }
             for round_no in round_numbers
         ]
-        return {"run": detail["run"], "rounds": rounds}
+        result = {"run": detail["run"], "rounds": rounds}
+        self._remember(_ROUNDS_CACHE, cache_key, result)
+        return result
 
     def get_round_detail(self, project_id: uuid.UUID, run_id: uuid.UUID, round_no: int) -> dict:
         rounds = self.get_rounds(project_id, run_id)
+        run = rounds["run"]
+        cache_key = (
+            str(project_id),
+            str(run_id),
+            round_no,
+            str(getattr(run, "updated_at", getattr(run, "finished_at", run.current_round))),
+        )
+        cached = _ROUND_DETAIL_CACHE.get(cache_key)
+        if cached is not None:
+            _ROUND_DETAIL_CACHE.move_to_end(cache_key)
+            return cached
         round_item = next((item for item in rounds["rounds"] if item["round_no"] == round_no), None)
         if round_item is None:
             raise ValueError("simulation round not found")
-        return {"run": rounds["run"], "round": round_item}
+        result = {"run": rounds["run"], "round": round_item}
+        self._remember(_ROUND_DETAIL_CACHE, cache_key, result)
+        return result
 
     def get_project_dashboard(self, project_id: uuid.UUID) -> dict:
         project = get_project(self.db, project_id)
@@ -421,3 +458,9 @@ class SimulationService:
             "influence_edges": influence_edges,
             "agent_compare": list(agent_compare.values()),
         }
+
+    def _remember(self, cache: OrderedDict, key: tuple, value: dict) -> None:
+        cache[key] = value
+        cache.move_to_end(key)
+        while len(cache) > _CACHE_LIMIT:
+            cache.popitem(last=False)

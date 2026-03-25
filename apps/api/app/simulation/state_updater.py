@@ -179,9 +179,10 @@ class StateUpdater:
         relationship_deltas: list[dict],
         graph_updates,
     ) -> dict:
-        graph_snapshot = deepcopy(current_state.graph_snapshot or {"nodes": [], "edges": []})
+        graph_snapshot = deepcopy(current_state.graph_snapshot or {"nodes": [], "edges": [], "metadata": {}})
         nodes = graph_snapshot.setdefault("nodes", [])
         edges = graph_snapshot.setdefault("edges", [])
+        metadata = graph_snapshot.setdefault("metadata", {})
 
         node_map = {item["id"]: item for item in nodes if item.get("id")}
         for entity_state in entity_states:
@@ -253,6 +254,25 @@ class StateUpdater:
                     continue
                 edges.append(graph_edge)
                 edge_map[edge.edge_id] = graph_edge
+
+        metadata["last_round_summary"] = {
+            "accepted_action_count": len(accepted_actions),
+            "event_count": len(events),
+            "created_graph_nodes": len(getattr(graph_updates, "new_nodes", [])) if graph_updates is not None else 0,
+            "created_graph_edges": len(getattr(graph_updates, "new_edges", [])) if graph_updates is not None else 0,
+            "updated_graph_edges": len(getattr(graph_updates, "updated_edges", [])) if graph_updates is not None else 0,
+            "graph_judge_source_method": getattr(graph_updates, "source_method", "rule_graph_judge")
+            if graph_updates is not None
+            else "rule_graph_judge",
+        }
+        metadata["graph_explanation"] = {
+            "summary": (
+                f"当前图谱包含{len(nodes)}个节点和{len(edges)}条边；"
+                f"最近一轮新增{metadata['last_round_summary']['created_graph_nodes']}个节点、"
+                f"{metadata['last_round_summary']['created_graph_edges']}条边。"
+            ),
+            "recent_notes": list(getattr(graph_updates, "notes", [])) if graph_updates is not None else [],
+        }
 
         for event_index, event in enumerate(events, start=1):
             event_identifier = (

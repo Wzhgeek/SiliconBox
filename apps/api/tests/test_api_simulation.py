@@ -74,8 +74,14 @@ class SimulationApiTest(unittest.TestCase):
             summary_json={
                 "decision_source_counts": {"llm_deepseek": 4},
                 "llm_usage": {"plan": "real_llm", "reflection": "template_fallback", "graph_judge": "template_fallback"},
+                "stop_reason": "max_rounds_reached",
                 "latest_decisions": [{"summary": "优先收集证据", "selected_action_type": "collect"}],
-                "round_summaries": [{"round_no": 1, "narrative_summary": "第1轮总结", "graph_judge_source_method": "template_fallback"}],
+                "round_summaries": [{
+                    "round_no": 1,
+                    "narrative_summary": "第1轮总结",
+                    "graph_judge_source_method": "template_fallback",
+                    "graph_change_explanation": {"summary": "新增1条边"},
+                }],
             },
             created_at=now,
             started_at=now,
@@ -118,8 +124,8 @@ class SimulationApiTest(unittest.TestCase):
                 "priority_score": 0.86,
                 "risk_score": 0.31,
                 "reflection_notes": ["collect_first"],
-                "llm_raw_plan": {"provider": "deepseek"},
-                "llm_raw_reflection": {"provider": "deepseek"},
+                "llm_raw_plan": {"provider": "openai_compatible"},
+                "llm_raw_reflection": {"provider": "openai_compatible"},
             },
             created_at=now,
         )
@@ -139,12 +145,14 @@ class SimulationApiTest(unittest.TestCase):
         payload = response.json()["data"]
         self.assertEqual(payload["run"]["summary_json"]["decision_source_counts"]["llm_deepseek"], 4)
         self.assertEqual(payload["run"]["summary_json"]["llm_usage"]["plan"], "real_llm")
+        self.assertEqual(payload["run"]["summary_json"]["stop_reason"], "max_rounds_reached")
         self.assertEqual(payload["round_summaries"][0]["round_no"], 1)
         self.assertEqual(payload["round_summaries"][0]["graph_judge_source_method"], "template_fallback")
+        self.assertEqual(payload["round_summaries"][0]["graph_change_explanation"]["summary"], "新增1条边")
         self.assertEqual(payload["events"][0]["payload_json"]["decision_summary"], "优先收集证据")
         self.assertEqual(payload["events"][0]["payload_json"]["plan_source_method"], "real_llm")
         self.assertEqual(payload["events"][0]["payload_json"]["decision_rationale"], "证据不足，先补充客观线索。")
-        self.assertEqual(payload["events"][0]["payload_json"]["llm_raw_plan"]["provider"], "deepseek")
+        self.assertEqual(payload["events"][0]["payload_json"]["llm_raw_plan"]["provider"], "openai_compatible")
 
     def test_rounds_endpoints_return_grouped_round_data(self) -> None:
         project_id = uuid.uuid4()

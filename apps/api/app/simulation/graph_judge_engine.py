@@ -3,6 +3,7 @@ from __future__ import annotations
 import uuid
 
 from app.agents.contracts import GraphJudgeOutput
+from app.agents.llm_client import build_provider_metadata
 from app.agents.llm_client import get_agent_llm
 from app.agents.llm_client import invoke_structured_json_with_raw
 from app.agents.prompts import build_graph_judge_prompt
@@ -23,7 +24,7 @@ class GraphJudgeEngine:
         agents_by_id: dict[str, object],
         use_llm: bool = False,
     ) -> GraphJudgeResult:
-        llm = get_agent_llm() if use_llm else None
+        llm = get_agent_llm("graph_judge") if use_llm else None
         if llm is not None:
             try:
                 llm_result = invoke_structured_json_with_raw(
@@ -33,9 +34,10 @@ class GraphJudgeEngine:
                         [item.to_dict() for item in accepted_actions],
                         events,
                     ),
+                    task="graph_judge",
                 )
                 parsed = llm_result.parsed
-                return self._normalize_llm_result(graph_snapshot=graph_snapshot, parsed=parsed)
+                return self._normalize_llm_result(graph_snapshot=graph_snapshot, parsed=parsed, provider_meta=build_provider_metadata("graph_judge"))
             except Exception:
                 pass
 
@@ -111,11 +113,11 @@ class GraphJudgeEngine:
             result.notes.append("no_graph_updates_approved")
         return result
 
-    def _normalize_llm_result(self, *, graph_snapshot: dict, parsed: GraphJudgeOutput) -> GraphJudgeResult:
+    def _normalize_llm_result(self, *, graph_snapshot: dict, parsed: GraphJudgeOutput, provider_meta: dict) -> GraphJudgeResult:
         result = GraphJudgeResult(
             source_method="real_llm_graph_judge",
             rejected_updates=list(parsed.rejected_updates or []),
-            notes=list(parsed.notes or []),
+            notes=[*(parsed.notes or []), f"provider={provider_meta.get('provider')}", f"model={provider_meta.get('model')}"],
         )
         node_id_by_label: dict[str, str] = {}
         existing_node_ids = {node.get("id") for node in graph_snapshot.get("nodes", []) if node.get("id")}

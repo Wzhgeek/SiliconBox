@@ -27,10 +27,23 @@ class Settings(BaseSettings):
     neo4j_password: str = "neo4j_local_pwd"
     neo4j_db: str = "neo4j"
 
-    extraction_provider: str = "rule"
+    extraction_provider: str = "llm"
+    llm_provider_name: str = "openai_compatible"
     llm_base_url: str | None = None
     llm_api_key: str | None = None
     llm_model: str | None = None
+    llm_fast_model: str | None = None
+    llm_reasoning_model: str | None = None
+    llm_extract_model: str | None = None
+    llm_simulation_model: str | None = None
+    llm_reflection_model: str | None = None
+    llm_graph_judge_model: str | None = None
+    llm_report_model: str | None = None
+    llm_chat_model: str | None = None
+    llm_timeout_seconds: int = 20
+    llm_max_retries: int = 1
+    llm_extract_batch_size: int = 2
+    llm_document_snippet_chars: int = 4200
     cors_allow_origins: list[str] = ["http://127.0.0.1:3000", "http://localhost:3000"]
 
     model_config = SettingsConfigDict(
