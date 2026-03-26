@@ -146,6 +146,7 @@ def build_report_builder_prompt(
     return (
         "你是 Silicon Sandbox 的分析报告撰写器。"
         "请基于给定模拟结果生成结构化分析摘要。"
+        "优先压缩、归纳、提炼，不要复述全部明细。"
         "不要输出 Markdown，不要输出代码块。"
         "只返回一个 JSON 对象，格式为："
         '{"headline":"...",'
@@ -156,10 +157,33 @@ def build_report_builder_prompt(
         "内容必须基于提供的数据，不要虚构不存在的轮次、事件或角色。"
         f"\nproject={project}"
         f"\nrun={run}"
-        f"\nround_summaries={round_summaries[:8]}"
-        f"\nkey_events={key_events[:10]}"
-        f"\nagent_analysis={agent_analysis[:10]}"
+        f"\nround_summaries={round_summaries[:4]}"
+        f"\nkey_events={key_events[:6]}"
+        f"\nagent_analysis={agent_analysis[:6]}"
         f"\ngraph_summary={graph_summary}"
         f"\nbranch_count={branch_count}"
         f"\nintervention_count={intervention_count}"
+    )
+
+
+def build_report_executive_prompt(
+    *,
+    project: dict,
+    run: dict,
+    round_summaries: list[dict],
+    key_events: list[dict],
+    graph_summary: dict,
+) -> str:
+    return (
+        "你是 Silicon Sandbox 的快速报告摘要器。"
+        "请基于给定模拟结果生成一个极简 JSON 对象。"
+        "不要输出 Markdown，不要输出代码块，不要复述全部细节。"
+        '只返回 {"headline":"...","summary":"...","risk_notes":["..."]}。'
+        "headline 控制在 40 字以内，summary 控制在 120 字以内，risk_notes 最多 3 条。"
+        "内容必须严格基于输入，不要虚构。"
+        f"\nproject={project}"
+        f"\nrun={run}"
+        f"\nround_summaries={round_summaries[:2]}"
+        f"\nkey_events={key_events[:3]}"
+        f"\ngraph_summary={graph_summary}"
     )

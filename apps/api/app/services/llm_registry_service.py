@@ -299,6 +299,8 @@ class LLMRegistryService:
             policy = ranked[0]
             provider = get_llm_provider(self.db, policy.provider_id) if policy.provider_id else None
             model = get_llm_model(self.db, policy.model_id) if policy.model_id else None
+            provider_timeout = ((provider.config_json or {}).get("timeout_seconds") if provider else None)
+            provider_retries = ((provider.config_json or {}).get("max_retries") if provider else None)
             return ResolvedRoute(
                 source="database_policy",
                 provider=provider,
@@ -309,8 +311,8 @@ class LLMRegistryService:
                 base_url=(provider.base_url if provider else settings.llm_base_url),
                 api_key=(provider.api_key if provider else settings.llm_api_key),
                 model_code=(model.model_code if model else self._resolve_env_model_for_task(task_type)),
-                timeout_seconds=int((provider.config_json or {}).get("timeout_seconds") if provider else settings.llm_timeout_seconds) or settings.llm_timeout_seconds,
-                max_retries=int((provider.config_json or {}).get("max_retries") if provider else settings.llm_max_retries) or settings.llm_max_retries,
+                timeout_seconds=int(provider_timeout or settings.llm_timeout_seconds),
+                max_retries=int(provider_retries or settings.llm_max_retries),
             )
         provider_name = settings.llm_task_provider_map_json.get(task_type) or settings.llm_task_provider_map_json.get("default") or settings.llm_provider_name
         provider_entry = settings.llm_providers_json.get(provider_name, {})

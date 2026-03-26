@@ -11,8 +11,8 @@ from app.agents.llm_client import build_provider_metadata
 from app.agents.llm_client import get_agent_llm
 from app.agents.llm_client import invoke_text_with_trace
 from app.agents.llm_client import invoke_structured_json_with_raw
-from app.agents.contracts import ReportBuilderOutput
-from app.agents.prompts import build_report_builder_prompt
+from app.agents.contracts import ReportExecutiveOutput
+from app.agents.prompts import build_report_executive_prompt
 from app.models.scenario import SimulationRunMetric
 from app.repositories.branch import list_branches
 from app.repositories.branch import list_interventions
@@ -44,7 +44,7 @@ class ReportService:
         branches = list_branches(self.db, project_id, payload.run_id)
         interventions = list_interventions(self.db, project_id)
         round_summaries = list((run.summary_json or {}).get("round_summaries", []))
-        mode = getattr(payload, "mode", None)
+        mode = getattr(payload, "mode", None) or "fast"
         started = perf_counter()
         report_json = self._build_report_json(
             project=project,
@@ -168,9 +168,19 @@ class ReportService:
         llm = get_agent_llm("report_builder", project_id=project_id, mode=mode)
         if llm is not None:
             try:
-                llm_result = invoke_structured_json_with_raw(
-                    ReportBuilderOutput,
-                    build_report_builder_prompt(
+                compact_rounds = self._compact_round_summaries(round_summaries)
+                compact_key_events = key_events[:3]
+                compact_graph_summary = {
+                    "metadata": {
+                        "graph_mode": graph.get("metadata", {}).get("graph_mode"),
+                        "requested_round_no": graph.get("metadata", {}).get("requested_round_no"),
+                        "graph_explanation": (graph.get("metadata", {}).get("graph_explanation") or {}).get("summary"),
+                    },
+                    "stats": graph.get("stats", {}),
+                }
+                executive_result = invoke_structured_json_with_raw(
+                    ReportExecutiveOutput,
+                    build_report_executive_prompt(
                         project={
                             "id": str(project.id),
                             "name": project.name,
@@ -181,23 +191,21 @@ class ReportService:
                             "run_name": run.run_name,
                             "current_round": run.current_round,
                             "max_rounds": run.max_rounds,
-                            "summary_json": run.summary_json or {},
                         },
-                        round_summaries=round_summaries,
-                        key_events=key_events,
-                        agent_analysis=agent_analysis,
-                        graph_summary={
-                            "metadata": graph.get("metadata", {}),
-                            "stats": graph.get("stats", {}),
-                        },
-                        branch_count=len(branches),
-                        intervention_count=len(interventions),
+                        round_summaries=compact_rounds,
+                        key_events=compact_key_events,
+                        graph_summary=compact_graph_summary,
                     ),
                     task="report_builder",
                     project_id=project_id,
                     mode=mode,
                 )
-                parsed = llm_result.parsed
+                parsed = executive_result.parsed
+                llm_raw = {
+                    **build_provider_metadata("report_builder", project_id=project_id, mode=mode),
+                    "raw_content": executive_result.raw_content,
+                    "raw_json_text": executive_result.raw_json_text,
+                }
                 return {
                     "project": {
                         "id": str(project.id),
@@ -212,9 +220,10 @@ class ReportService:
                     },
                     "executive_summary": {
                         "headline": parsed.headline,
-                        "latest_round_summary": parsed.latest_round_summary or latest_round,
+                        "summary": parsed.summary,
+                        "latest_round_summary": latest_round,
                         "decision_source_counts": (run.summary_json or {}).get("decision_source_counts", {}),
-                    "llm_usage": (run.summary_json or {}).get("llm_usage", {}),
+                        "llm_usage": (run.summary_json or {}).get("llm_usage", {}),
                     },
                     "presentation": {
                         "adapter_code": adapter.code,
@@ -228,8 +237,8 @@ class ReportService:
                     },
                     "report_source_method": "real_llm_report_builder",
                     "round_overview": round_summaries,
-                    "key_turning_points": [item.model_dump() for item in parsed.key_turning_points],
-                    "agent_analysis": [item.model_dump() for item in parsed.agent_analysis],
+                    "key_turning_points": key_events[:5],
+                    "agent_analysis": agent_analysis,
                     "graph_evolution_analysis": {
                         "graph_mode": graph.get("metadata", {}).get("graph_mode"),
                         "node_count": graph.get("stats", {}).get("node_count", 0),
@@ -244,7 +253,10 @@ class ReportService:
                         "branch_count": len(branches),
                         "intervention_count": len(interventions),
                     },
-                    "risks_uncertainties": parsed.risks_uncertainties.model_dump(),
+                    "risks_uncertainties": {
+                        "latest_risks": [item.get("risk_score") for item in agent_analysis if item.get("risk_score") is not None][:5],
+                        "notes": parsed.risk_notes,
+                    },
                     "evidence_index": key_events,
                     "citation_index": citation_index,
                     "generation_metrics": {
@@ -252,11 +264,7 @@ class ReportService:
                         "provider": build_provider_metadata("report_builder", project_id=project_id, mode=mode).get("provider"),
                         "model": build_provider_metadata("report_builder", project_id=project_id, mode=mode).get("model"),
                     },
-                    "llm_raw_report": {
-                        **build_provider_metadata("report_builder", project_id=project_id, mode=mode),
-                        "raw_content": llm_result.raw_content,
-                        "raw_json_text": llm_result.raw_json_text,
-                    },
+                    "llm_raw_report": llm_raw,
                 }
             except Exception as exc:
                 llm_error = f"{type(exc).__name__}: {exc}"
@@ -367,6 +375,27 @@ class ReportService:
             }
             for event in events[:12]
         ]
+
+    def _compact_round_summaries(self, round_summaries: list[dict]) -> list[dict]:
+        compact: list[dict] = []
+        for item in round_summaries[:4]:
+            compact.append(
+                {
+                    "round_no": item.get("round_no"),
+                    "narrative_summary": item.get("narrative_summary"),
+                    "graph_judge_source_method": item.get("graph_judge_source_method"),
+                    "information_gain": {
+                        "new_information_count": ((item.get("information_gain") or {}).get("new_information_count")),
+                        "new_entities_detected": ((item.get("information_gain") or {}).get("new_entities_detected")),
+                        "new_relations_detected": ((item.get("information_gain") or {}).get("new_relations_detected")),
+                    },
+                    "interaction_summary": {
+                        "session_count": ((item.get("interaction_summary") or {}).get("session_count")),
+                        "session_briefs": list(((item.get("interaction_summary") or {}).get("session_briefs") or [])[:3]),
+                    },
+                }
+            )
+        return compact
 
     def _build_agent_analysis(self, summary_json: dict) -> list[dict]:
         agent_analysis = []

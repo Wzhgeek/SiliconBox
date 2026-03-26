@@ -11,7 +11,7 @@ class ReportCreateRequest(BaseModel):
     branch_id: UUID | None = None
     report_type: str = "summary"
     title: str | None = None
-    mode: str | None = "balanced"
+    mode: str | None = "fast"
 
 
 class ReportCreateResponse(BaseModel):

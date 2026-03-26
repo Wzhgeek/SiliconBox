@@ -9161,7 +9161,7 @@
               }
             ],
             "title": "Mode",
-            "default": "balanced"
+            "default": "fast"
           }
         },
         "type": "object",

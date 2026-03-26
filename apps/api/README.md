@@ -409,6 +409,17 @@ GET  /api/v1/projects/{project_id}/reports/{report_id}/download
 POST /api/v1/projects/{project_id}/reports/{report_id}/chat
 ```
 
+报告创建的 `mode` 建议：
+
+- `fast`
+  - 默认模式
+  - 使用更轻的 LLM 路由和更小的 prompt
+  - 由 LLM 生成执行摘要，其他结构化部分由系统稳定拼装
+- `balanced`
+  - 兼顾速度和表达质量
+- `deep`
+  - 预留给更重的模型和更长上下文
+
 下载格式：
 
 - `format=md`
@@ -457,6 +468,13 @@ GET /api/v1/observability/scenario-errors
 - `fallback_used`
 - `status`
 - `error_code/error_message`
+
+说明：
+
+- 真实命中模型时，`source_method` 通常是 `real_llm`
+- 命中缓存时，`source_method` 会是 `cache_hit`
+- 超时或结构化失败回退时，会记录 `template_fallback`
+- `report_builder` 当前采用“极简 LLM 执行摘要 + 固定 schema 拼装”的策略，以降低真实调用超时风险
 
 `simulation_run_metrics` 记录：
 

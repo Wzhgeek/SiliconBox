@@ -127,3 +127,9 @@ class ReportBuilderOutput(BaseModel):
     key_turning_points: list[ReportTurningPoint] = Field(default_factory=list)
     agent_analysis: list[ReportAgentAnalysisItem] = Field(default_factory=list)
     risks_uncertainties: ReportRisksOutput = Field(default_factory=ReportRisksOutput)
+
+
+class ReportExecutiveOutput(BaseModel):
+    headline: str
+    summary: str = ""
+    risk_notes: list[str] = Field(default_factory=list)
