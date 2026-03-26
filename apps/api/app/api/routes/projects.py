@@ -16,6 +16,7 @@ from fastapi import UploadFile
 from fastapi.responses import FileResponse
 from fastapi.responses import JSONResponse
 from fastapi.responses import PlainTextResponse
+from fastapi.responses import Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
@@ -186,6 +187,7 @@ def get_project_dashboard_endpoint(
             latest_round_summary=dashboard["latest_round_summary"],
             latest_report_summary=dashboard["latest_report"],
             scenario_template=dashboard["scenario_template"],
+            scenario_meta=dashboard.get("scenario_meta"),
         )
     )
 
@@ -745,6 +747,7 @@ def get_simulation_endpoint(
             run=SimulationRunItem.model_validate(detail["run"]),
             states=[WorldStateItem.model_validate(item) for item in detail["states"]],
             events=[TimelineEventItem.model_validate(item) for item in detail["events"]],
+            scenario=detail.get("scenario"),
             round_summaries=list((detail["run"].summary_json or {}).get("round_summaries", [])),
         )
     )
@@ -1073,6 +1076,14 @@ def download_report_endpoint(
         filename = f"{safe_title}.json"
         return JSONResponse(
             content=item.report_json,
+            headers={"Content-Disposition": _content_disposition("attachment", filename)},
+        )
+    if format == "pdf":
+        pdf_bytes = ReportService(db).render_pdf(item.report_json, item.markdown_content or "")
+        filename = f"{safe_title}.pdf"
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
             headers={"Content-Disposition": _content_disposition("attachment", filename)},
         )
     filename = f"{safe_title}.md"

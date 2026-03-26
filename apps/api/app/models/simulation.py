@@ -27,6 +27,8 @@ class SimulationRun(Base):
     max_rounds: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
     current_round: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     stop_reason: Mapped[str | None] = mapped_column(String(64))
+    scenario_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True, index=True)
+    scenario_version_no: Mapped[int | None] = mapped_column(Integer, nullable=True)
     config_json: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     summary_json: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())

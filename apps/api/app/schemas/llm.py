@@ -128,3 +128,4 @@ class LLMResolveResponse(BaseModel):
     provider: dict
     model: dict
     policy: dict | None = None
+    resolution_meta: dict = Field(default_factory=dict)

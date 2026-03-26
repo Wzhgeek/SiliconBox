@@ -10,6 +10,7 @@ from app.repositories.extraction import list_entities
 from app.repositories.extraction import list_relationships
 from app.repositories.extraction import list_timeline_events
 from app.repositories.project import get_project
+from app.simulation.scenario_adapters import get_scenario_adapter
 from app.simulation.scenario_templates import get_scenario_template
 
 
@@ -28,7 +29,8 @@ class AgentInitializationService:
         entities = list_entities(self.db, project_id)
         relationships = list_relationships(self.db, project_id)
         timeline = list_timeline_events(self.db, project_id)
-        scenario_template = get_scenario_template(project.scenario_type)
+        adapter = get_scenario_adapter(project.scenario_type)
+        scenario_template = adapter.to_template()
         if not entities:
             raise ValueError("no extracted entities available; run extract first")
 
@@ -55,9 +57,8 @@ class AgentInitializationService:
                 knowledge_by_entity.setdefault(entity_id, []).append(event.event_code)
                 timeline_mentions[entity_id] += 1
 
-        role_assignments = self._build_role_assignments(project.scenario_type, entities)
-        perpetrator_entity_id = self._select_primary_perpetrator(
-            scenario_type=project.scenario_type,
+        role_assignments = adapter.build_role_assignments(entities)
+        perpetrator_entity_id = adapter.select_primary_perpetrator(
             entities=entities,
             role_assignments=role_assignments,
             relation_degree=relation_degree,
@@ -79,17 +80,18 @@ class AgentInitializationService:
                     entity_id=entity.id,
                     role_type=role_type,
                     status="active",
-                    goals_json=self._goals_for_role(role_type),
-                    beliefs_json=self._beliefs_for_role(role_type, is_perpetrator=is_perpetrator),
-                    traits_json=self._traits_for_role(role_type),
+                    goals_json=adapter.goals_for_role(role_type),
+                    beliefs_json=adapter.beliefs_for_role(role_type, is_perpetrator=is_perpetrator),
+                    traits_json=adapter.traits_for_role(role_type),
                     knowledge_scope_json=knowledge_by_entity.get(str(entity.id), []),
                     relations_json=rels_by_entity.get(str(entity.id), []),
-                    action_space_json=self._actions_for_role(role_type),
+                    action_space_json=adapter.actions_for_role(role_type),
                     persona_json=self._build_persona(
                         project_id=project.id,
                         scenario_type=project.scenario_type,
                         template_code=scenario_template["code"],
                         entity=entity,
+                        adapter=adapter,
                         role_type=role_type,
                         is_perpetrator=is_perpetrator,
                         relation_degree=relation_degree.get(str(entity.id), 0),
@@ -215,6 +217,7 @@ class AgentInitializationService:
         scenario_type: str,
         template_code: str,
         entity,
+        adapter,
         role_type: str,
         is_perpetrator: bool,
         relation_degree: int,
@@ -231,9 +234,9 @@ class AgentInitializationService:
                 "summary": entity.summary,
                 "project_id": str(project_id),
             },
-            "role_directive": self._role_directive(role_type),
+            "role_directive": adapter.role_directive(role_type),
             "narrative_role": role_type,
-            "investigation_objective": self._investigation_objective(role_type),
+            "investigation_objective": adapter.scenario_objective(role_type),
             "suspicion_profile": {
                 "relation_degree": relation_degree,
                 "timeline_mentions": timeline_mentions,
@@ -242,7 +245,7 @@ class AgentInitializationService:
             "private_truth": {
                 "is_perpetrator": is_perpetrator,
                 "must_keep_hidden": role_type == "suspect" and is_perpetrator,
-                "hidden_facts": self._hidden_facts(role_type, is_perpetrator, entity.name),
+                "hidden_facts": adapter.hidden_facts(role_type, is_perpetrator, entity.name),
             },
         }
 

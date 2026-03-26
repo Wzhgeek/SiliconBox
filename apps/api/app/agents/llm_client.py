@@ -4,18 +4,23 @@ import json
 import re
 from collections import OrderedDict
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from functools import lru_cache
 from hashlib import sha256
+from time import perf_counter
 from urllib.parse import urlparse
 from typing import Literal
 from typing import TypeVar
 from uuid import UUID
+import uuid
 
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel
 
 from app.core.config import settings
 from app.db.session import SessionLocal
+from app.models.scenario import LLMCallTrace
+from app.repositories.observability import create_llm_call_trace
 from app.services.llm_registry_service import DEFAULT_MODE
 from app.services.llm_registry_service import LLMRegistryService
 
@@ -195,14 +200,58 @@ def invoke_structured_json_with_raw(
         raw_content, raw_json_text = cached
         parsed = model_cls.model_validate(json.loads(raw_json_text))
         _STRUCTURED_RESULT_CACHE.move_to_end(cache_key)
+        _record_llm_trace(
+            task=task,
+            project_id=project_id,
+            mode=mode,
+            resolved=resolved,
+            latency_ms=0,
+            status="ok",
+            cache_hit=True,
+            fallback_used=False,
+            source_method="cache_hit",
+            raw_content=raw_content,
+            response=None,
+        )
         return StructuredLLMResult(parsed=parsed, raw_content=raw_content, raw_json_text=raw_json_text)
 
-    response = llm.invoke(prompt)
-    content = response.content if isinstance(response.content, str) else str(response.content)
-    json_text = _extract_json_text(content)
-    _remember_structured_result(cache_key, content, json_text)
-    parsed = model_cls.model_validate(json.loads(json_text))
-    return StructuredLLMResult(parsed=parsed, raw_content=content, raw_json_text=json_text)
+    started = perf_counter()
+    try:
+        response = llm.invoke(prompt)
+        content = response.content if isinstance(response.content, str) else str(response.content)
+        json_text = _extract_json_text(content)
+        _remember_structured_result(cache_key, content, json_text)
+        parsed = model_cls.model_validate(json.loads(json_text))
+        _record_llm_trace(
+            task=task,
+            project_id=project_id,
+            mode=mode,
+            resolved=resolved,
+            latency_ms=int((perf_counter() - started) * 1000),
+            status="ok",
+            cache_hit=False,
+            fallback_used=False,
+            source_method="real_llm",
+            raw_content=content,
+            response=response,
+        )
+        return StructuredLLMResult(parsed=parsed, raw_content=content, raw_json_text=json_text)
+    except Exception as exc:
+        _record_llm_trace(
+            task=task,
+            project_id=project_id,
+            mode=mode,
+            resolved=resolved,
+            latency_ms=int((perf_counter() - started) * 1000),
+            status="error",
+            cache_hit=False,
+            fallback_used=True,
+            source_method="template_fallback",
+            raw_content=None,
+            response=None,
+            error=exc,
+        )
+        raise
 
 
 def build_provider_metadata(
@@ -222,6 +271,53 @@ def build_provider_metadata(
         "mode": (mode or DEFAULT_MODE).strip() or DEFAULT_MODE,
         "policy_code": resolved.policy_code,
     }
+
+
+def invoke_text_with_trace(
+    prompt: str,
+    *,
+    task: LLMTask = "default",
+    project_id: UUID | str | None = None,
+    mode: str | None = None,
+) -> str:
+    llm = get_agent_llm(task, project_id=project_id, mode=mode)
+    if llm is None:
+        raise RuntimeError("llm_not_configured")
+    resolved = _resolve_llm_config(task, project_id=project_id, mode=mode)
+    started = perf_counter()
+    try:
+        response = llm.invoke(prompt)
+        content = response.content if isinstance(response.content, str) else str(response.content)
+        _record_llm_trace(
+            task=task,
+            project_id=project_id,
+            mode=mode,
+            resolved=resolved,
+            latency_ms=int((perf_counter() - started) * 1000),
+            status="ok",
+            cache_hit=False,
+            fallback_used=False,
+            source_method="real_llm",
+            raw_content=content,
+            response=response,
+        )
+        return content
+    except Exception as exc:
+        _record_llm_trace(
+            task=task,
+            project_id=project_id,
+            mode=mode,
+            resolved=resolved,
+            latency_ms=int((perf_counter() - started) * 1000),
+            status="error",
+            cache_hit=False,
+            fallback_used=True,
+            source_method="template_fallback",
+            raw_content=None,
+            response=None,
+            error=exc,
+        )
+        raise
 
 
 def clear_llm_runtime_caches() -> None:
@@ -258,3 +354,59 @@ def _base_url_host(base_url: str | None) -> str | None:
     if not base_url:
         return None
     return urlparse(base_url).netloc or base_url
+
+
+def _record_llm_trace(
+    *,
+    task: LLMTask,
+    project_id: UUID | str | None,
+    mode: str | None,
+    resolved: ResolvedLLMConfig,
+    latency_ms: int,
+    status: str,
+    cache_hit: bool,
+    fallback_used: bool,
+    source_method: str,
+    raw_content: str | None,
+    response,
+    error: Exception | None = None,
+) -> None:
+    usage = getattr(response, "response_metadata", {}) if response is not None else {}
+    token_usage = usage.get("token_usage", {}) if isinstance(usage, dict) else {}
+    db = SessionLocal()
+    try:
+        create_llm_call_trace(
+            db,
+            LLMCallTrace(
+                id=uuid.uuid4(),
+                project_id=UUID(str(project_id)) if project_id else None,
+                run_id=None,
+                report_id=None,
+                job_id=None,
+                task_type=task,
+                mode=(mode or DEFAULT_MODE).strip() or DEFAULT_MODE,
+                provider_code=resolved.provider_name,
+                model_code=resolved.model,
+                source_method=source_method,
+                latency_ms=max(latency_ms, 0),
+                prompt_tokens=token_usage.get("prompt_tokens"),
+                completion_tokens=token_usage.get("completion_tokens"),
+                total_tokens=token_usage.get("total_tokens"),
+                cache_hit=cache_hit,
+                fallback_used=fallback_used,
+                status=status,
+                error_code=type(error).__name__ if error else None,
+                error_message=str(error) if error else None,
+                meta_json={
+                    "provider_kind": resolved.provider_kind,
+                    "base_url_host": _base_url_host(resolved.base_url),
+                    "policy_code": resolved.policy_code,
+                    "created_at": datetime.now(timezone.utc).isoformat(),
+                    "raw_content_preview": (raw_content or "")[:500],
+                },
+            ),
+        )
+    except Exception:
+        pass
+    finally:
+        db.close()

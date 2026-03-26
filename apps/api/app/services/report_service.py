@@ -1,16 +1,19 @@
 from __future__ import annotations
 
-import uuid
-from concurrent.futures import ThreadPoolExecutor
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
+from time import perf_counter
+import uuid
 
 from sqlalchemy.orm import Session
 
 from app.agents.llm_client import build_provider_metadata
 from app.agents.llm_client import get_agent_llm
+from app.agents.llm_client import invoke_text_with_trace
 from app.agents.llm_client import invoke_structured_json_with_raw
 from app.agents.contracts import ReportBuilderOutput
 from app.agents.prompts import build_report_builder_prompt
+from app.models.scenario import SimulationRunMetric
 from app.repositories.branch import list_branches
 from app.repositories.branch import list_interventions
 from app.repositories.project import get_project
@@ -19,6 +22,7 @@ from app.repositories.report import get_report
 from app.repositories.report import list_reports
 from app.services.simulation_graph_service import SimulationGraphService
 from app.services.simulation_service import SimulationService
+from app.simulation.scenario_adapters import get_scenario_adapter
 
 
 _REPORT_CHAT_CACHE: OrderedDict[tuple[str, str, str], dict] = OrderedDict()
@@ -35,11 +39,13 @@ class ReportService:
             raise ValueError("project not found")
         simulation_detail = SimulationService(self.db).get_run_detail(project_id, payload.run_id)
         run = simulation_detail["run"]
+        adapter = get_scenario_adapter(project.scenario_type)
         graph = SimulationGraphService(self.db).get_run_graph(project_id, payload.run_id)
         branches = list_branches(self.db, project_id, payload.run_id)
         interventions = list_interventions(self.db, project_id)
         round_summaries = list((run.summary_json or {}).get("round_summaries", []))
         mode = getattr(payload, "mode", None)
+        started = perf_counter()
         report_json = self._build_report_json(
             project=project,
             run=run,
@@ -52,17 +58,27 @@ class ReportService:
             mode=mode,
         )
         markdown = self._build_markdown(report_json)
+        report_json["generation_metrics"] = {
+            **(report_json.get("generation_metrics") or {}),
+            "report_build_ms": int((perf_counter() - started) * 1000),
+            "cache_hit": False,
+        }
         item = create_report(
             self.db,
             project_id=project_id,
             run_id=payload.run_id,
             branch_id=payload.branch_id,
             report_type=payload.report_type,
-            title=payload.title or f"{project.name} - {run.run_name} 报告",
+            title=payload.title or adapter.report_title(project.name, run.run_name),
             status="ready",
             report_json=report_json,
             markdown_content=markdown,
         )
+        metric = self.db.query(SimulationRunMetric).filter(SimulationRunMetric.run_id == payload.run_id).order_by(SimulationRunMetric.created_at.desc()).first()
+        if metric:
+            metric.report_build_ms = int(report_json["generation_metrics"]["report_build_ms"])
+            self.db.add(metric)
+            self.db.commit()
         return {"report_id": item.id, "status": item.status}
 
     def list(self, *, project_id: uuid.UUID) -> list:
@@ -90,8 +106,12 @@ class ReportService:
         llm = get_agent_llm("report_chat", project_id=project_id, mode=mode)
         if llm is not None:
             try:
-                answer = llm.invoke(self._build_chat_prompt(report.report_json, report.markdown_content or "", message))
-                content = answer.content if isinstance(answer.content, str) else str(answer.content)
+                content = invoke_text_with_trace(
+                    self._build_chat_prompt(report.report_json, report.markdown_content or "", message),
+                    task="report_chat",
+                    project_id=project_id,
+                    mode=mode,
+                )
                 result = {
                     "answer": content,
                     "citations": self._fallback_citations(report.report_json),
@@ -110,6 +130,14 @@ class ReportService:
         self._remember_chat(cache_key, result)
         return result
 
+    def render_pdf(self, report_json: dict, markdown_content: str) -> bytes:
+        lines = []
+        heading = report_json.get("presentation", {}).get("report_heading") or "Report"
+        lines.append(str(heading).replace("#", "").strip())
+        lines.append("")
+        lines.extend((markdown_content or "").splitlines())
+        return _build_simple_pdf("\n".join(lines))
+
     def _build_report_json(
         self,
         *,
@@ -123,6 +151,7 @@ class ReportService:
         project_id: uuid.UUID,
         mode: str | None,
     ) -> dict:
+        adapter = get_scenario_adapter(project.scenario_type)
         latest_round = round_summaries[-1] if round_summaries else None
         with ThreadPoolExecutor(max_workers=3) as executor:
             key_events_future = executor.submit(self._build_key_events, detail["events"])
@@ -185,7 +214,17 @@ class ReportService:
                         "headline": parsed.headline,
                         "latest_round_summary": parsed.latest_round_summary or latest_round,
                         "decision_source_counts": (run.summary_json or {}).get("decision_source_counts", {}),
-                        "llm_usage": (run.summary_json or {}).get("llm_usage", {}),
+                    "llm_usage": (run.summary_json or {}).get("llm_usage", {}),
+                    },
+                    "presentation": {
+                        "adapter_code": adapter.code,
+                        "report_heading": adapter.report_markdown_heading(project.name),
+                    },
+                    "scenario": {
+                        "scenario_id": str(run.scenario_id) if getattr(run, "scenario_id", None) else None,
+                        "scenario_type": run.scenario_type,
+                        "scenario_version_no": getattr(run, "scenario_version_no", None),
+                        "scenario_snapshot_summary": (run.config_json or {}).get("scenario_snapshot_summary", {}),
                     },
                     "report_source_method": "real_llm_report_builder",
                     "round_overview": round_summaries,
@@ -197,6 +236,10 @@ class ReportService:
                         "edge_count": graph.get("stats", {}).get("edge_count", 0),
                         "graph_explanation": graph.get("metadata", {}).get("graph_explanation", {}),
                     },
+                    "interaction_analysis": {
+                        "latest_round_interactions": latest_round.get("interaction_summary") if latest_round else {},
+                        "interaction_session_count": sum(int((item.get("interaction_summary") or {}).get("session_count", 0)) for item in round_summaries),
+                    },
                     "intervention_branch_analysis": {
                         "branch_count": len(branches),
                         "intervention_count": len(interventions),
@@ -204,6 +247,11 @@ class ReportService:
                     "risks_uncertainties": parsed.risks_uncertainties.model_dump(),
                     "evidence_index": key_events,
                     "citation_index": citation_index,
+                    "generation_metrics": {
+                        "cache_hit": False,
+                        "provider": build_provider_metadata("report_builder", project_id=project_id, mode=mode).get("provider"),
+                        "model": build_provider_metadata("report_builder", project_id=project_id, mode=mode).get("model"),
+                    },
                     "llm_raw_report": {
                         **build_provider_metadata("report_builder", project_id=project_id, mode=mode),
                         "raw_content": llm_result.raw_content,
@@ -228,11 +276,25 @@ class ReportService:
                 "current_round": run.current_round,
                 "max_rounds": run.max_rounds,
             },
+            "scenario": {
+                "scenario_id": str(run.scenario_id) if getattr(run, "scenario_id", None) else None,
+                "scenario_type": run.scenario_type,
+                "scenario_version_no": getattr(run, "scenario_version_no", None),
+                "scenario_snapshot_summary": (run.config_json or {}).get("scenario_snapshot_summary", {}),
+            },
             "executive_summary": {
-                "headline": f"{run.run_name} 共推进 {run.current_round} 轮，产生 {len(detail['events'])} 个事件。",
+                "headline": adapter.report_headline(
+                    run_name=run.run_name,
+                    current_round=run.current_round,
+                    event_count=len(detail["events"]),
+                ),
                 "latest_round_summary": latest_round,
                 "decision_source_counts": (run.summary_json or {}).get("decision_source_counts", {}),
                 "llm_usage": (run.summary_json or {}).get("llm_usage", {}),
+            },
+            "presentation": {
+                "adapter_code": adapter.code,
+                "report_heading": adapter.report_markdown_heading(project.name),
             },
             "report_source_method": "template_report_builder",
             "round_overview": round_summaries,
@@ -244,6 +306,10 @@ class ReportService:
                 "edge_count": graph.get("stats", {}).get("edge_count", 0),
                 "graph_explanation": graph.get("metadata", {}).get("graph_explanation", {}),
             },
+            "interaction_analysis": {
+                "latest_round_interactions": latest_round.get("interaction_summary") if latest_round else {},
+                "interaction_session_count": sum(int((item.get("interaction_summary") or {}).get("session_count", 0)) for item in round_summaries),
+            },
             "intervention_branch_analysis": {
                 "branch_count": len(branches),
                 "intervention_count": len(interventions),
@@ -254,12 +320,17 @@ class ReportService:
             },
             "evidence_index": key_events,
             "citation_index": citation_index,
+            "generation_metrics": {
+                "cache_hit": False,
+                "provider": "fallback",
+                "model": None,
+            },
             "llm_raw_report": {"provider": "fallback", "error": llm_error},
         }
 
     def _build_markdown(self, report_json: dict) -> str:
         lines = [
-            f"# {report_json['project']['name']} 报告",
+            report_json.get("presentation", {}).get("report_heading") or f"# {report_json['project']['name']} 报告",
             "",
             "## 执行摘要",
             report_json["executive_summary"]["headline"],
@@ -273,7 +344,7 @@ class ReportService:
             lines.append(f"- 第{item.get('round_no')}轮 `{item.get('event_code')}`: {item.get('title')}")
         lines.extend(["", "## Agent 分析"])
         for item in report_json.get("agent_analysis", [])[:8]:
-            lines.append(f"- {item.get('agent_id')}: {item.get('summary')} ({item.get('selected_action_type')})")
+            lines.append(f"- {item.get('display_name') or item.get('agent_label') or item.get('agent_id')}: {item.get('summary')} ({item.get('selected_action_type')})")
         return "\n".join(lines)
 
     def _build_chat_prompt(self, report_json: dict, markdown_content: str, message: str) -> str:
@@ -303,6 +374,9 @@ class ReportService:
             agent_analysis.append(
                 {
                     "agent_id": decision.get("agent_id"),
+                    "display_name": decision.get("display_name"),
+                    "agent_label": decision.get("agent_label"),
+                    "role_type": decision.get("role_type"),
                     "summary": decision.get("summary"),
                     "selected_action_type": decision.get("selected_action_type"),
                     "rationale": decision.get("rationale"),
@@ -324,7 +398,7 @@ class ReportService:
             items = report_json.get("agent_analysis", [])[:3]
             if items:
                 return "当前最值得关注的角色包括：" + "；".join(
-                    f"{item.get('agent_id')} 采取 {item.get('selected_action_type')}，原因是 {item.get('rationale')}" for item in items
+                    f"{item.get('display_name') or item.get('agent_label') or item.get('agent_id')} 采取 {item.get('selected_action_type')}，原因是 {item.get('rationale')}" for item in items
                 ) + "。"
         return latest.get("narrative_summary") or report_json.get("executive_summary", {}).get("headline", "当前报告已生成，但暂无更多可解释内容。")
 
@@ -377,3 +451,36 @@ class ReportService:
         _REPORT_CHAT_CACHE.move_to_end(cache_key)
         while len(_REPORT_CHAT_CACHE) > _REPORT_CHAT_CACHE_LIMIT:
             _REPORT_CHAT_CACHE.popitem(last=False)
+
+
+def _build_simple_pdf(text: str) -> bytes:
+    safe_text = text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    lines = [line[:100] for line in safe_text.splitlines()[:80]]
+    stream_parts = ["BT /F1 12 Tf 40 800 Td"]
+    for index, line in enumerate(lines):
+        if index:
+            stream_parts.append("0 -14 Td")
+        stream_parts.append(f"({line or ' '}) Tj")
+    stream_parts.append("ET")
+    stream = "\n".join(stream_parts).encode("latin-1", errors="replace")
+    objects = [
+        b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n",
+        b"2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n",
+        b"3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >> endobj\n",
+        b"4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n",
+        f"5 0 obj << /Length {len(stream)} >> stream\n".encode("latin-1") + stream + b"\nendstream endobj\n",
+    ]
+    header = b"%PDF-1.4\n"
+    offsets = []
+    body = b""
+    position = len(header)
+    for obj in objects:
+        offsets.append(position)
+        body += obj
+        position += len(obj)
+    xref_offset = len(header) + len(body)
+    xref = [b"xref\n", f"0 {len(objects) + 1}\n".encode("latin-1"), b"0000000000 65535 f \n"]
+    for offset in offsets:
+        xref.append(f"{offset:010d} 00000 n \n".encode("latin-1"))
+    trailer = f"trailer << /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF".encode("latin-1")
+    return header + body + b"".join(xref) + trailer

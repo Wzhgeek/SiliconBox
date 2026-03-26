@@ -3,6 +3,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Callable
 from dataclasses import asdict
+from time import perf_counter
 
 from app.models.branch import HypothesisBranch
 from app.models.simulation import WorldState
@@ -55,6 +56,16 @@ class SimulationOrchestrator:
         total_accepted_actions = 0
         decision_source_counts: dict[str, int] = {}
         round_summaries: list[dict] = []
+        phase_timings = {
+            "decision": 0,
+            "rule": 0,
+            "interaction": 0,
+            "event": 0,
+            "graph_judge": 0,
+            "state_update": 0,
+        }
+        graph_update_source_counts: dict[str, int] = {}
+        fallback_counts = {"plan": 0, "reflection": 0, "graph_judge": 0}
 
         stop_reason = "completed"
         for _ in range(config.max_rounds):
@@ -67,6 +78,7 @@ class SimulationOrchestrator:
                         "state": current_state.to_dict(),
                     }
                 )
+            phase_started = perf_counter()
             decision_results = self.decision_engine.plan(
                 agents=agents,
                 world_state=current_state,
@@ -77,6 +89,7 @@ class SimulationOrchestrator:
                 project_id=project_id,
                 llm_mode=llm_mode,
             )
+            phase_timings["decision"] += int((perf_counter() - phase_started) * 1000)
             if event_callback:
                 event_callback(
                     {
@@ -103,17 +116,23 @@ class SimulationOrchestrator:
                 for action in result.candidate_actions
             ]
             decision_results_by_agent = {result.agent_id: result for result in decision_results}
+            phase_started = perf_counter()
             rule_result = self.rule_engine.filter(
                 candidate_actions=candidate_actions,
                 world_state=current_state,
                 agents_by_id=agents_by_id,
             )
+            phase_timings["rule"] += int((perf_counter() - phase_started) * 1000)
+            phase_started = perf_counter()
             interaction_sessions = self.interaction_engine.build_sessions(
+                scenario_type=config.scenario_type,
                 round_no=round_no,
                 accepted_actions=rule_result.accepted_actions,
                 decision_results_by_agent=decision_results_by_agent,
                 agents_by_id=agents_by_id,
             )
+            phase_timings["interaction"] += int((perf_counter() - phase_started) * 1000)
+            phase_started = perf_counter()
             events = self.event_engine.generate_events(
                 scenario_type=config.scenario_type,
                 accepted_actions=rule_result.accepted_actions,
@@ -124,11 +143,14 @@ class SimulationOrchestrator:
                 intervention_context=config.intervention_context,
                 rule_notes=rule_result.conflict_notes,
             )
+            phase_timings["event"] += int((perf_counter() - phase_started) * 1000)
             should_run_graph_judge = self._should_run_graph_judge(
                 accepted_actions=rule_result.accepted_actions,
                 events=events,
             )
+            phase_started = perf_counter()
             graph_updates = self.graph_judge_engine.evaluate(
+                scenario_type=config.scenario_type,
                 graph_snapshot=current_state.graph_snapshot,
                 accepted_actions=rule_result.accepted_actions,
                 events=events,
@@ -137,6 +159,7 @@ class SimulationOrchestrator:
                 project_id=project_id,
                 mode=llm_mode,
             )
+            phase_timings["graph_judge"] += int((perf_counter() - phase_started) * 1000)
             if not should_run_graph_judge:
                 graph_updates.source_method = "skipped_graph_judge"
                 graph_updates.notes.append("skipped:no_graph_material")
@@ -160,6 +183,7 @@ class SimulationOrchestrator:
             ]
             timeline_rows.extend(event_rows)
 
+            phase_started = perf_counter()
             next_state = self.state_updater.update(
                 current_state=current_state,
                 accepted_actions=rule_result.accepted_actions,
@@ -170,6 +194,7 @@ class SimulationOrchestrator:
                 interaction_sessions=interaction_sessions,
                 graph_updates=graph_updates,
             )
+            phase_timings["state_update"] += int((perf_counter() - phase_started) * 1000)
             next_state.recent_event_ids = [str(item.id) for item in event_rows]
             round_summary = self._build_round_summary(
                 round_no=round_no,
@@ -264,6 +289,15 @@ class SimulationOrchestrator:
             total_accepted_actions += len(step_result.accepted_actions)
             for action in step_result.accepted_actions:
                 decision_source_counts[action.decision_source] = decision_source_counts.get(action.decision_source, 0) + 1
+            graph_source = getattr(graph_updates, "source_method", "rule_graph_judge")
+            graph_update_source_counts[graph_source] = graph_update_source_counts.get(graph_source, 0) + 1
+            for result in decision_results:
+                if getattr(result, "plan_source_method", "") != "real_llm":
+                    fallback_counts["plan"] += 1
+                if getattr(result, "reflection_source_method", "") != "real_llm":
+                    fallback_counts["reflection"] += 1
+            if graph_source != "real_llm_graph_judge":
+                fallback_counts["graph_judge"] += 1
             recent_events_for_observation = [
                 {
                     "event_code": row.event_code,
@@ -280,6 +314,7 @@ class SimulationOrchestrator:
                 accepted_action_count=len(step_result.accepted_actions),
                 information_gain=round_summary.get("information_gain", {}),
                 scenario_template=get_scenario_template(config.scenario_type),
+                scenario_type=config.scenario_type,
             )
             if should_stop:
                 break
@@ -315,6 +350,9 @@ class SimulationOrchestrator:
                 "reflection": "real_llm" if config.use_llm_reflection else "template_fallback",
                 "graph_judge": "real_llm" if config.use_llm_graph_judge else "template_fallback",
             },
+            "phase_timings_ms": phase_timings,
+            "graph_update_source_counts": graph_update_source_counts,
+            "fallback_counts": fallback_counts,
             "latest_decisions": latest_decisions,
             "round_summaries": round_summaries,
         }
@@ -429,6 +467,7 @@ class SimulationOrchestrator:
             next_state=next_state,
         )
         narrative_summary = self.round_narrative_builder.build(
+            scenario_type=self._scenario_type_from_metrics(next_state.metrics),
             round_no=round_no,
             agent_summaries=agent_summaries,
             accepted_action_count=len(accepted_actions),
@@ -496,6 +535,9 @@ class SimulationOrchestrator:
                 for item in interaction_sessions[:6]
             ],
         }
+
+    def _scenario_type_from_metrics(self, metrics: dict) -> str:
+        return str((metrics or {}).get("scenario_type") or "case_reasoning")
 
     def _build_graph_change_explanation(self, *, graph_updates, accepted_actions: list, events: list[dict]) -> dict:
         new_nodes = list(getattr(graph_updates, "new_nodes", []))

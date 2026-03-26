@@ -187,5 +187,11 @@ def resolve_llm_route_endpoint(
             }
             if resolved.policy
             else None,
+            resolution_meta={
+                "provider_kind": resolved.provider_kind,
+                "timeout_seconds": getattr(resolved, "timeout_seconds", None),
+                "max_retries": getattr(resolved, "max_retries", None),
+                "has_api_key": bool(getattr(resolved, "api_key", None)),
+            },
         )
     )

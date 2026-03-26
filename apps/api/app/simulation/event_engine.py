@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from app.simulation.scenario_adapters import get_scenario_adapter
 from app.simulation.schemas import CandidateAction
 from app.simulation.schemas import TimelineEventPayload
 
@@ -18,6 +19,7 @@ class EventEngine:
         rule_notes: list[str] | None = None,
     ) -> list[dict]:
         events: list[dict] = []
+        adapter = get_scenario_adapter(scenario_type)
         agents_by_entity_id = {str(agent.entity_id): agent for agent in agents_by_id.values()}
         for index, action in enumerate(accepted_actions, start=1):
             agent = agents_by_id[action.actor_agent_id]
@@ -62,8 +64,8 @@ class EventEngine:
                 {
                     "event_code_suffix": f"{round_no:02d}_{index:02d}",
                     "event_type": "simulated",
-                    "title": self._build_title(scenario_type, agent.role_type, action.action_type, round_no),
-                    "description": self._build_description(
+                    "title": adapter.event_title(role_type=agent.role_type, action_type=action.action_type, round_no=round_no),
+                    "description": adapter.event_description(
                         role_type=agent.role_type,
                         action_type=action.action_type,
                         reason=action.reason,
@@ -80,40 +82,6 @@ class EventEngine:
                 }
             )
         return events
-
-    def _build_title(self, scenario_type: str, role_type: str, action_type: str, round_no: int) -> str:
-        if scenario_type == "social_opinion":
-            return f"{role_type} 发起 {action_type} 第{round_no}轮"
-        return f"{role_type} 执行 {action_type} 第{round_no}轮"
-
-    def _build_description(
-        self,
-        *,
-        role_type: str,
-        action_type: str,
-        reason: str,
-        decision_summary: str | None,
-        decision_rationale: str | None,
-        priority_score: float | None,
-        risk_score: float | None,
-        transcript: list[dict],
-    ) -> str:
-        parts = [f"{role_type} 采取 `{action_type}` 动作。"]
-        if decision_summary:
-            parts.append(f"决策总结：{decision_summary}。")
-        if decision_rationale:
-            parts.append(f"决策理由：{decision_rationale}。")
-        else:
-            parts.append(f"原因：{reason}")
-        if priority_score is not None:
-            parts.append(f"优先级评分：{priority_score:.2f}。")
-        if risk_score is not None:
-            parts.append(f"风险评分：{risk_score:.2f}。")
-        if transcript:
-            dialogue_excerpt = " ".join(item.get("text", "") for item in transcript[:2] if item.get("text"))
-            if dialogue_excerpt:
-                parts.append(f"本轮对话：{dialogue_excerpt}")
-        return " ".join(parts)
 
     def _build_dialogue_transcript(
         self,

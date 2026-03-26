@@ -21,6 +21,7 @@ class SimulationCreateResponse(BaseModel):
     current_round: int
     total_events: int
     provider: str | None = None
+    elapsed_ms: int | None = None
 
 
 class WorldStateItem(BaseModel):
@@ -61,6 +62,7 @@ class SimulationDetailResponse(BaseModel):
     run: SimulationRunItem
     states: list[WorldStateItem]
     events: list[TimelineEventItem]
+    scenario: dict | None = None
     round_summaries: list[dict] = Field(default_factory=list)
 
 
