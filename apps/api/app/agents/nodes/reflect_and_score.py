@@ -21,20 +21,24 @@ def reflect_and_score(state: dict) -> dict:
     if early_decision is not None:
         return early_decision
 
+    project_id = state.get("project_id")
+    llm_mode = state.get("llm_mode")
     llm_enabled = state.get("use_llm_reflection", False)
-    llm = get_agent_llm("simulation_reflection") if llm_enabled else None
+    llm = get_agent_llm("simulation_reflection", project_id=project_id, mode=llm_mode) if llm_enabled else None
     if llm is not None:
         try:
             llm_result = invoke_structured_json_with_raw(
                 ReflectionOutput,
                 build_reflection_prompt(state["agent_context"], candidate_actions),
                 task="simulation_reflection",
+                project_id=project_id,
+                mode=llm_mode,
             )
             result = llm_result.parsed
             return {
                 "reflection_notes": result.notes or [f"selected:{result.selected_action_type or 'unknown'}"],
                 "llm_raw_reflection": {
-                    **build_provider_metadata("simulation_reflection"),
+                    **build_provider_metadata("simulation_reflection", project_id=project_id, mode=llm_mode),
                     "raw_content": llm_result.raw_content,
                     "raw_json_text": llm_result.raw_json_text,
                     "parsed": result.model_dump(),

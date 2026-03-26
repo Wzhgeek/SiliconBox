@@ -12,6 +12,7 @@ class SimulationCreateRequest(BaseModel):
     run_name: str | None = None
     max_rounds: int = Field(default=3, ge=1, le=10)
     provider: str | None = "llm"
+    mode: str | None = "balanced"
 
 
 class SimulationCreateResponse(BaseModel):

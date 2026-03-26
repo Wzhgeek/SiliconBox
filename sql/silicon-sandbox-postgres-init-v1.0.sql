@@ -231,6 +231,49 @@ CREATE TABLE IF NOT EXISTS scenario_templates (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS llm_providers (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  provider_code VARCHAR(64) UNIQUE NOT NULL,
+  display_name VARCHAR(255) NOT NULL,
+  provider_kind VARCHAR(64) NOT NULL,
+  base_url TEXT,
+  api_key TEXT,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  config_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS llm_models (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  provider_id UUID REFERENCES llm_providers(id) ON DELETE SET NULL,
+  model_code VARCHAR(128) UNIQUE NOT NULL,
+  display_name VARCHAR(255) NOT NULL,
+  model_family VARCHAR(64),
+  context_window INT,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  capabilities_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  config_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS llm_routing_policies (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  policy_code VARCHAR(128) UNIQUE NOT NULL,
+  name VARCHAR(255) NOT NULL,
+  task_type VARCHAR(64) NOT NULL,
+  mode VARCHAR(64) NOT NULL DEFAULT 'default',
+  project_id UUID REFERENCES projects(id) ON DELETE CASCADE,
+  provider_id UUID REFERENCES llm_providers(id) ON DELETE SET NULL,
+  model_id UUID REFERENCES llm_models(id) ON DELETE SET NULL,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  priority INT NOT NULL DEFAULT 100,
+  config_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE INDEX IF NOT EXISTS idx_projects_scenario_type ON projects(scenario_type);
 CREATE INDEX IF NOT EXISTS idx_projects_status ON projects(status);
 CREATE INDEX IF NOT EXISTS idx_documents_project_id ON documents(project_id);
@@ -258,6 +301,11 @@ CREATE INDEX IF NOT EXISTS idx_interventions_project_id ON interventions(project
 CREATE INDEX IF NOT EXISTS idx_interventions_run_id ON interventions(run_id);
 CREATE INDEX IF NOT EXISTS idx_reports_project_id ON reports(project_id);
 CREATE INDEX IF NOT EXISTS idx_reports_run_branch ON reports(run_id, branch_id);
+CREATE INDEX IF NOT EXISTS idx_llm_providers_code ON llm_providers(provider_code);
+CREATE INDEX IF NOT EXISTS idx_llm_models_code ON llm_models(model_code);
+CREATE INDEX IF NOT EXISTS idx_llm_models_provider_id ON llm_models(provider_id);
+CREATE INDEX IF NOT EXISTS idx_llm_routing_task_mode ON llm_routing_policies(task_type, mode);
+CREATE INDEX IF NOT EXISTS idx_llm_routing_project_id ON llm_routing_policies(project_id);
 CREATE INDEX IF NOT EXISTS idx_scenario_templates_type ON scenario_templates(scenario_type);
 
 DROP TRIGGER IF EXISTS trg_projects_updated_at ON projects;

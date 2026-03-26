@@ -45,11 +45,11 @@ def build_plan_actions_prompt(agent_context: dict) -> str:
 def build_reflection_prompt(agent_context: dict, candidate_actions: list[dict]) -> str:
     return (
         "你是模拟引擎中的动作反思器。"
-        "请根据候选动作选择优先动作，并给出简短决策理由、优先级评分和风险评分。"
+        "请根据候选动作选择优先动作，并给出简短决策理由、优先级评分、风险评分，以及一句适合在对话中说出的发言。"
         "如果 persona.private_truth 存在，你需要把它视为角色的私有真实动机来源，但不要在输出中直接泄露隐藏事实。"
         "不要解释，不要输出 Markdown，不要输出代码块。"
         "只返回一个 JSON 对象，格式为："
-        '{"summary":"...","selected_action_type":"...","rationale":"...","priority_score":0.0,"risk_score":0.0,"confidence":0.0,"notes":["..."]}。'
+        '{"summary":"...","selected_action_type":"...","rationale":"...","priority_score":0.0,"risk_score":0.0,"confidence":0.0,"utterance":"...","information_share":["..."],"notes":["..."]}。'
         "selected_action_type 必须来自 candidate_actions。priority_score、risk_score、confidence 都必须是 0 到 1 之间的小数。"
         f"\nagent_context={agent_context}"
         f"\ncandidate_actions={candidate_actions}"
@@ -75,10 +75,11 @@ def build_combined_decision_prompt(agent_context: dict) -> str:
         "请在一次输出中完成候选动作生成和优先动作选择。"
         "你必须只从 action_space 中选择最多2个候选动作，并基于当前演化后的关系图谱、最近事件、记忆和角色目标决定优先动作。"
         "persona.private_truth 只属于当前角色自己。你必须据此建模角色行为，但除非动作本身要求暴露，否则不要直接公开隐藏事实。"
+        "同时请给出一句适合本轮交流场景的发言 utterance，以及本轮会主动分享的信息点 information_share。"
         "不要输出 Markdown，不要输出代码块。"
         "只返回一个 JSON 对象，格式为："
         '{"candidate_actions":[{"action_type":"...","reason":"...","confidence":0.0,"expected_effects":["..."],"preconditions":["..."],"parameters":{},"target_entity_id":null,"target_event_id":null}],'
-        '"summary":"...","selected_action_type":"...","rationale":"...","priority_score":0.0,"risk_score":0.0,"confidence":0.0,"notes":["..."]}。'
+        '"summary":"...","selected_action_type":"...","rationale":"...","priority_score":0.0,"risk_score":0.0,"confidence":0.0,"utterance":"...","information_share":["..."],"notes":["..."]}。'
         "selected_action_type 必须来自 candidate_actions，所有评分必须在 0 到 1 之间。"
         f"\nagent_context={prompt_context}"
     )

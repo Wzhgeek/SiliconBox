@@ -23,7 +23,14 @@ class ExtractionService:
     def __init__(self, db: Session):
         self.db = db
 
-    def run(self, *, project_id: uuid.UUID, document_ids: list[uuid.UUID] | None, provider: str | None) -> dict:
+    def run(
+        self,
+        *,
+        project_id: uuid.UUID,
+        document_ids: list[uuid.UUID] | None,
+        provider: str | None,
+        mode: str | None = None,
+    ) -> dict:
         project = get_project(self.db, project_id)
         if not project:
             raise ValueError("project not found")
@@ -35,7 +42,7 @@ class ExtractionService:
         if not documents:
             raise ValueError("no documents available for extraction")
 
-        extractor = self._get_extractor(provider or settings.extraction_provider)
+        extractor = self._get_extractor(provider or settings.extraction_provider, project_id=project_id, mode=mode)
         result = extractor.extract(
             scenario_type=project.scenario_type,
             documents=[
@@ -131,6 +138,7 @@ class ExtractionService:
             progress=100,
             request_json={
                 "provider": extractor.provider_name,
+                "mode": mode or "balanced",
                 "source_method": extraction_source_method,
                 "document_ids": source_document_ids,
             },
@@ -149,15 +157,16 @@ class ExtractionService:
             "job_id": job.id,
             "status": job.status,
             "provider": extractor.provider_name,
+            "mode": mode or "balanced",
             "source_method": extraction_source_method,
             "entity_count": len(entity_rows),
             "relationship_count": len(relationship_rows),
             "timeline_event_count": len(timeline_rows),
         }
 
-    def _get_extractor(self, provider: str) -> BaseExtractor:
+    def _get_extractor(self, provider: str, *, project_id: uuid.UUID, mode: str | None) -> BaseExtractor:
         if provider == "rule":
             return RuleExtractor()
         if provider == "llm":
-            return LLMExtractor()
+            return LLMExtractor(project_id=project_id, mode=mode)
         raise ValueError(f"unsupported extraction provider: {provider}")

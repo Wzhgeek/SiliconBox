@@ -28,6 +28,7 @@ def build_agent_context(
     known_relations = _build_known_relations(graph_snapshot, str(agent.entity_id), agent.relations_json or [])
     graph_neighbors = _build_graph_neighbors(graph_snapshot, str(agent.entity_id))
     trimmed_events = _trim_recent_events(recent_events)
+    private_truth = _normalize_private_truth((agent.persona_json or {}).get("private_truth"))
     memory_trace = {
         "last_actions": list(previous_agent_state.get("last_actions", [])),
         "selected_action": previous_agent_state.get("selected_action"),
@@ -37,7 +38,7 @@ def build_agent_context(
         "recent_event_descriptions": [event["description"][:MAX_RECENT_EVENT_DESC_LENGTH] for event in trimmed_events[-2:]],
         "graph_neighbor_count": len(graph_neighbors),
         "known_relation_count": len(known_relations),
-        "private_truth_active": bool((agent.persona_json or {}).get("private_truth", {}).get("is_perpetrator")),
+        "private_truth_active": bool(private_truth.get("is_perpetrator") or private_truth.get("text")),
     }
     observation = Observation(
         round_no=world_state.round_no,
@@ -59,7 +60,7 @@ def build_agent_context(
         knowledge_scope=list(agent.knowledge_scope_json or []),
         relations=list(agent.relations_json or []),
         action_space=list(agent.action_space_json or []),
-        persona=dict(agent.persona_json or {}),
+        persona={**dict(agent.persona_json or {}), "private_truth": private_truth},
         memory_trace=memory_trace,
         observation=observation,
     )
@@ -163,3 +164,15 @@ def _trim_edge(edge: dict) -> dict:
         "weight": edge.get("weight"),
         "attrs": trimmed_attrs,
     }
+
+
+def _normalize_private_truth(value) -> dict:
+    if isinstance(value, dict):
+        return {
+            **value,
+            "text": str(value.get("text") or value.get("summary") or ""),
+            "is_perpetrator": bool(value.get("is_perpetrator", False)),
+        }
+    if isinstance(value, str):
+        return {"text": value, "is_perpetrator": True}
+    return {"text": "", "is_perpetrator": False}

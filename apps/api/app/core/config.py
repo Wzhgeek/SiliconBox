@@ -1,5 +1,7 @@
+import json
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -40,10 +42,13 @@ class Settings(BaseSettings):
     llm_graph_judge_model: str | None = None
     llm_report_model: str | None = None
     llm_chat_model: str | None = None
+    llm_dialogue_model: str | None = None
     llm_timeout_seconds: int = 20
     llm_max_retries: int = 1
     llm_extract_batch_size: int = 2
     llm_document_snippet_chars: int = 4200
+    llm_providers_json: dict[str, dict[str, Any]] = {}
+    llm_task_provider_map_json: dict[str, str] = {}
     cors_allow_origins: list[str] = ["http://127.0.0.1:3000", "http://localhost:3000"]
 
     model_config = SettingsConfigDict(
@@ -69,6 +74,15 @@ class Settings(BaseSettings):
     def parse_cors_allow_origins(cls, value: str | list[str]) -> list[str]:
         if isinstance(value, str):
             return [item.strip() for item in value.split(",") if item.strip()]
+        return value
+
+    @field_validator("llm_providers_json", "llm_task_provider_map_json", mode="before")
+    @classmethod
+    def parse_json_dict(cls, value: str | dict[str, Any] | None) -> dict[str, Any]:
+        if value in (None, "", {}):
+            return {}
+        if isinstance(value, str):
+            return json.loads(value)
         return value
 
 

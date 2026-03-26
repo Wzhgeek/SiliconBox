@@ -343,6 +343,7 @@ def extract_project_endpoint(
             project_id=project_id,
             document_ids=payload.document_ids,
             provider=payload.provider,
+            mode=payload.mode,
         )
     except NotImplementedError as exc:
         raise HTTPException(status_code=501, detail=str(exc)) from exc
@@ -714,6 +715,7 @@ def create_simulation_endpoint(
             run_name=payload.run_name,
             max_rounds=payload.max_rounds,
             provider=payload.provider,
+            mode=payload.mode,
         )
     except NotImplementedError as exc:
         raise HTTPException(status_code=501, detail=str(exc)) from exc
@@ -856,6 +858,7 @@ def stream_simulation_endpoint(
                 run_name=payload.run_name,
                 max_rounds=payload.max_rounds,
                 provider=payload.provider,
+                mode=payload.mode,
                 event_callback=queue.put,
             )
             queue.put({"type": "simulation_result", "result": {"run_id": str(result["run_id"]), **{k: v for k, v in result.items() if k != "run_id"}}})
@@ -1089,7 +1092,7 @@ def chat_report_endpoint(
 ) -> ApiResponse[ReportChatResponse]:
     service = ReportService(db)
     try:
-        result = service.chat(project_id=project_id, report_id=report_id, message=payload.message)
+        result = service.chat(project_id=project_id, report_id=report_id, message=payload.message, mode=payload.mode)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return ApiResponse(data=ReportChatResponse(**result))

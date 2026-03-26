@@ -8,4 +8,3 @@ class BaseExtractor(ABC):
     @abstractmethod
     def extract(self, *, scenario_type: str, documents: list[dict]) -> dict:
         raise NotImplementedError
-

@@ -15,15 +15,19 @@ def plan_actions(state: dict) -> dict:
         return {"candidate_actions": []}
     round_no = agent_context["observation"]["round_no"]
     llm_error: str | None = None
+    project_id = state.get("project_id")
+    llm_mode = state.get("llm_mode")
 
     llm_enabled = state.get("use_llm", True)
-    llm = get_agent_llm("simulation_plan") if llm_enabled else None
+    llm = get_agent_llm("simulation_plan", project_id=project_id, mode=llm_mode) if llm_enabled else None
     if llm is not None:
         try:
             llm_result = invoke_structured_json_with_raw(
                 PlanActionsOutput,
                 build_plan_actions_prompt(agent_context),
                 task="simulation_plan",
+                project_id=project_id,
+                mode=llm_mode,
             )
             result = llm_result.parsed
             valid_actions = []
@@ -71,7 +75,7 @@ def plan_actions(state: dict) -> dict:
                 return {
                     "candidate_actions": valid_actions,
                     "llm_raw_plan": {
-                        **build_provider_metadata("simulation_plan"),
+                        **build_provider_metadata("simulation_plan", project_id=project_id, mode=llm_mode),
                         "raw_content": llm_result.raw_content,
                         "raw_json_text": llm_result.raw_json_text,
                         "parsed": result.model_dump(),

@@ -9,6 +9,7 @@ class SimulationRunConfig:
     scenario_type: str
     max_rounds: int
     run_name: str
+    llm_mode: str = "balanced"
     use_llm_plan: bool = False
     use_llm_reflection: bool = False
     use_llm_graph_judge: bool = False
@@ -149,6 +150,9 @@ class DecisionResult:
     risk_score: float | None = None
     plan_source_method: str = "template_fallback"
     reflection_source_method: str = "template_fallback"
+    utterance: str | None = None
+    information_share: list[str] = field(default_factory=list)
+    dialogue_transcript: list[dict[str, Any]] = field(default_factory=list)
     reflection_notes: list[str] = field(default_factory=list)
     llm_raw_plan: dict[str, Any] = field(default_factory=dict)
     llm_raw_reflection: dict[str, Any] = field(default_factory=dict)
@@ -175,6 +179,9 @@ class TimelineEventPayload:
     selected_action_type: str | None = None
     priority_score: float | None = None
     risk_score: float | None = None
+    utterance: str | None = None
+    information_share: list[str] = field(default_factory=list)
+    dialogue_transcript: list[dict[str, Any]] = field(default_factory=list)
     reflection_notes: list[str] = field(default_factory=list)
     llm_raw_plan: dict[str, Any] = field(default_factory=dict)
     llm_raw_reflection: dict[str, Any] = field(default_factory=dict)
@@ -195,6 +202,9 @@ class TimelineEventPayload:
             "selected_action_type": self.selected_action_type,
             "priority_score": self.priority_score,
             "risk_score": self.risk_score,
+            "utterance": self.utterance,
+            "information_share": self.information_share,
+            "dialogue_transcript": self.dialogue_transcript,
             "reflection_notes": self.reflection_notes,
             "llm_raw_plan": self.llm_raw_plan,
             "llm_raw_reflection": self.llm_raw_reflection,

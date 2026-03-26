@@ -26,6 +26,8 @@ class ReflectionOutput(BaseModel):
     priority_score: float | None = Field(default=None, ge=0, le=1)
     risk_score: float | None = Field(default=None, ge=0, le=1)
     confidence: float = Field(ge=0, le=1)
+    utterance: str | None = None
+    information_share: list[str] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
 
 
@@ -37,6 +39,8 @@ class CombinedDecisionOutput(BaseModel):
     priority_score: float | None = Field(default=None, ge=0, le=1)
     risk_score: float | None = Field(default=None, ge=0, le=1)
     confidence: float = Field(ge=0, le=1)
+    utterance: str | None = None
+    information_share: list[str] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
 
 

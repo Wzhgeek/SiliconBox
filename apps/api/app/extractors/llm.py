@@ -15,6 +15,10 @@ from app.extractors.rule import RuleExtractor
 class LLMExtractor(BaseExtractor):
     provider_name = "llm"
 
+    def __init__(self, *, project_id=None, mode: str | None = None):
+        self.project_id = project_id
+        self.mode = mode
+
     def extract(self, *, scenario_type: str, documents: list[dict]) -> dict:
         try:
             prepared_docs = self._prepare_documents(documents)
@@ -49,7 +53,7 @@ class LLMExtractor(BaseExtractor):
                             **(item.get("payload_json") or {}),
                             "source_method": "real_llm",
                             "llm_raw_extraction": {
-                                **build_provider_metadata("extract"),
+                                **build_provider_metadata("extract", project_id=self.project_id, mode=self.mode),
                                 "batch_count": len(batches),
                             },
                         },
@@ -61,7 +65,7 @@ class LLMExtractor(BaseExtractor):
                     "provider": self.provider_name,
                     "source_method": "real_llm",
                     "batch_count": len(batches),
-                    "llm": build_provider_metadata("extract"),
+                    "llm": build_provider_metadata("extract", project_id=self.project_id, mode=self.mode),
                 },
             }
         except Exception as exc:
@@ -128,6 +132,8 @@ class LLMExtractor(BaseExtractor):
             ExtractionOutput,
             build_extraction_prompt(scenario_type, batch),
             task="extract",
+            project_id=self.project_id,
+            mode=self.mode,
         )
         parsed = llm_result.parsed
         return {

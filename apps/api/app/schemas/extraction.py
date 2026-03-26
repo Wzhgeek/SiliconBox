@@ -10,6 +10,7 @@ from pydantic import Field
 class ExtractRequest(BaseModel):
     document_ids: list[UUID] | None = None
     provider: str | None = None
+    mode: str | None = "balanced"
 
 
 class ExtractResponse(BaseModel):

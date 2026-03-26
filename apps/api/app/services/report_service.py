@@ -39,6 +39,7 @@ class ReportService:
         branches = list_branches(self.db, project_id, payload.run_id)
         interventions = list_interventions(self.db, project_id)
         round_summaries = list((run.summary_json or {}).get("round_summaries", []))
+        mode = getattr(payload, "mode", None)
         report_json = self._build_report_json(
             project=project,
             run=run,
@@ -47,6 +48,8 @@ class ReportService:
             round_summaries=round_summaries,
             branches=branches,
             interventions=interventions,
+            project_id=project_id,
+            mode=mode,
         )
         markdown = self._build_markdown(report_json)
         item = create_report(
@@ -77,14 +80,14 @@ class ReportService:
             raise ValueError("report not found")
         return item
 
-    def chat(self, *, project_id: uuid.UUID, report_id: uuid.UUID, message: str) -> dict:
+    def chat(self, *, project_id: uuid.UUID, report_id: uuid.UUID, message: str, mode: str | None = None) -> dict:
         report = self.get(project_id=project_id, report_id=report_id)
         cache_key = (str(project_id), str(report_id), message.strip())
         cached = _REPORT_CHAT_CACHE.get(cache_key)
         if cached is not None:
             _REPORT_CHAT_CACHE.move_to_end(cache_key)
             return cached
-        llm = get_agent_llm("report_chat")
+        llm = get_agent_llm("report_chat", project_id=project_id, mode=mode)
         if llm is not None:
             try:
                 answer = llm.invoke(self._build_chat_prompt(report.report_json, report.markdown_content or "", message))
@@ -93,7 +96,7 @@ class ReportService:
                     "answer": content,
                     "citations": self._fallback_citations(report.report_json),
                     "source_method": "llm_report_chat",
-                    "llm": build_provider_metadata("report_chat"),
+                    "llm": build_provider_metadata("report_chat", project_id=project_id, mode=mode),
                 }
                 self._remember_chat(cache_key, result)
                 return result
@@ -107,7 +110,19 @@ class ReportService:
         self._remember_chat(cache_key, result)
         return result
 
-    def _build_report_json(self, *, project, run, detail: dict, graph: dict, round_summaries: list[dict], branches: list, interventions: list) -> dict:
+    def _build_report_json(
+        self,
+        *,
+        project,
+        run,
+        detail: dict,
+        graph: dict,
+        round_summaries: list[dict],
+        branches: list,
+        interventions: list,
+        project_id: uuid.UUID,
+        mode: str | None,
+    ) -> dict:
         latest_round = round_summaries[-1] if round_summaries else None
         with ThreadPoolExecutor(max_workers=3) as executor:
             key_events_future = executor.submit(self._build_key_events, detail["events"])
@@ -121,7 +136,7 @@ class ReportService:
             key_events = key_events_future.result()
             agent_analysis = agent_analysis_future.result()
             citation_index = citation_index_future.result()
-        llm = get_agent_llm("report_builder")
+        llm = get_agent_llm("report_builder", project_id=project_id, mode=mode)
         if llm is not None:
             try:
                 llm_result = invoke_structured_json_with_raw(
@@ -150,6 +165,8 @@ class ReportService:
                         intervention_count=len(interventions),
                     ),
                     task="report_builder",
+                    project_id=project_id,
+                    mode=mode,
                 )
                 parsed = llm_result.parsed
                 return {
@@ -188,7 +205,7 @@ class ReportService:
                     "evidence_index": key_events,
                     "citation_index": citation_index,
                     "llm_raw_report": {
-                        **build_provider_metadata("report_builder"),
+                        **build_provider_metadata("report_builder", project_id=project_id, mode=mode),
                         "raw_content": llm_result.raw_content,
                         "raw_json_text": llm_result.raw_json_text,
                     },

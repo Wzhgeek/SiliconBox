@@ -39,6 +39,7 @@ class SimulationService:
         run_name: str | None,
         max_rounds: int,
         provider: str | None,
+        mode: str | None = None,
         parent_run_id: uuid.UUID | None = None,
         based_on_branch_id: uuid.UUID | None = None,
         intervention_context: dict | None = None,
@@ -46,6 +47,7 @@ class SimulationService:
         event_callback: Callable[[dict], None] | None = None,
     ) -> dict:
         provider_mode = provider or "llm"
+        llm_mode = (mode or "balanced").strip() or "balanced"
         if provider_mode not in {"rule", "llm"}:
             raise NotImplementedError("simulation provider is not implemented yet")
 
@@ -74,6 +76,7 @@ class SimulationService:
             config_json={
                 "provider": provider_mode,
                 "resolved_provider": provider_mode,
+                "llm_mode": llm_mode,
                 "intervention_context": intervention_context or {},
                 "parent_run_id": str(parent_run_id) if parent_run_id else None,
                 "based_on_branch_id": str(based_on_branch_id) if based_on_branch_id else None,
@@ -93,6 +96,7 @@ class SimulationService:
             scenario_type=project.scenario_type,
             max_rounds=max_rounds,
             run_name=run.run_name,
+            llm_mode=llm_mode,
             use_llm_plan=(provider_mode == "llm"),
             use_llm_reflection=(provider_mode == "llm"),
             use_llm_graph_judge=(provider_mode == "llm"),
@@ -110,6 +114,7 @@ class SimulationService:
             agents=agents,
             entities=entities,
             relationships=relationships,
+            llm_mode=llm_mode,
             event_callback=event_callback,
         )
 
@@ -134,6 +139,7 @@ class SimulationService:
             "current_round": run.current_round,
             "total_events": len(events),
             "provider": provider_mode,
+            "mode": llm_mode,
         }
 
     def get_run_detail(self, project_id: uuid.UUID, run_id: uuid.UUID) -> dict:
@@ -374,6 +380,7 @@ class SimulationService:
                             "belief_updates": dict(log.get("belief_updates") or {}),
                             "candidate_actions": list(log.get("candidate_actions") or []),
                             "final_decision": dict(log.get("final_decision") or {}),
+                            "dialogue_transcript": list(log.get("dialogue_transcript") or []),
                             "reflection_notes": list(log.get("reflection_notes") or []),
                             "llm_raw_plan": dict(log.get("llm_raw_plan") or {}),
                             "llm_raw_reflection": dict(log.get("llm_raw_reflection") or {}),

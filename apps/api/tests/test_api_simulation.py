@@ -123,9 +123,12 @@ class SimulationApiTest(unittest.TestCase):
                 "selected_action_type": "collect",
                 "priority_score": 0.86,
                 "risk_score": 0.31,
+                "utterance": "我先核对时间线，再决定下一步。",
+                "information_share": ["监控记录存在空白段"],
+                "dialogue_transcript": [{"kind": "utterance", "text": "我先核对时间线，再决定下一步。"}],
                 "reflection_notes": ["collect_first"],
-                "llm_raw_plan": {"provider": "openai_compatible"},
-                "llm_raw_reflection": {"provider": "openai_compatible"},
+                "llm_raw_plan": {"provider": "fast"},
+                "llm_raw_reflection": {"provider": "fast"},
             },
             created_at=now,
         )
@@ -152,7 +155,8 @@ class SimulationApiTest(unittest.TestCase):
         self.assertEqual(payload["events"][0]["payload_json"]["decision_summary"], "优先收集证据")
         self.assertEqual(payload["events"][0]["payload_json"]["plan_source_method"], "real_llm")
         self.assertEqual(payload["events"][0]["payload_json"]["decision_rationale"], "证据不足，先补充客观线索。")
-        self.assertEqual(payload["events"][0]["payload_json"]["llm_raw_plan"]["provider"], "openai_compatible")
+        self.assertEqual(payload["events"][0]["payload_json"]["utterance"], "我先核对时间线，再决定下一步。")
+        self.assertEqual(payload["events"][0]["payload_json"]["llm_raw_plan"]["provider"], "fast")
 
     def test_rounds_endpoints_return_grouped_round_data(self) -> None:
         project_id = uuid.uuid4()

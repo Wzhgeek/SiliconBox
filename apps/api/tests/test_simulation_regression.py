@@ -73,6 +73,8 @@ class SimulationRegressionTest(unittest.TestCase):
                     priority_score=0.86,
                     risk_score=0.31,
                     confidence=0.9,
+                    utterance="我先核对时间线，再决定下一步。",
+                    information_share=["监控记录存在空白段"],
                     notes=["collect_first"],
                 ),
                 raw_content='{"summary":"优先收集证据","selected_action_type":"collect","rationale":"证据不足，先补充客观线索。","priority_score":0.86,"risk_score":0.31,"confidence":0.9,"notes":["collect_first"]}',
@@ -87,6 +89,8 @@ class SimulationRegressionTest(unittest.TestCase):
                     priority_score=0.78,
                     risk_score=0.72,
                     confidence=0.82,
+                    utterance="我没有更多可补充的内容。",
+                    information_share=[],
                     notes=["hide_first"],
                 ),
                 raw_content='{"summary":"先隐藏关键痕迹","selected_action_type":"hide","rationale":"调查压力上升，需要压缩暴露面。","priority_score":0.78,"risk_score":0.72,"confidence":0.82,"notes":["hide_first"]}',
@@ -124,10 +128,14 @@ class SimulationRegressionTest(unittest.TestCase):
         self.assertEqual(first_payload["selected_action_type"], "collect")
         self.assertEqual(first_payload["priority_score"], 0.86)
         self.assertEqual(first_payload["risk_score"], 0.31)
-        self.assertEqual(first_payload["llm_raw_plan"]["provider"], "openai_compatible")
-        self.assertEqual(first_payload["llm_raw_reflection"]["provider"], "openai_compatible")
+        self.assertTrue(first_payload["llm_raw_plan"]["provider"])
+        self.assertTrue(first_payload["llm_raw_reflection"]["provider"])
+        self.assertEqual(first_payload["utterance"], "我先核对时间线，再决定下一步。")
+        self.assertEqual(first_payload["information_share"], ["监控记录存在空白段"])
+        self.assertGreaterEqual(len(first_payload["dialogue_transcript"]), 1)
         self.assertIn("决策总结：优先收集证据。", events[0].description)
         self.assertIn("决策理由：证据不足，先补充客观线索。", events[0].description)
+        self.assertIn("本轮对话：", events[0].description)
         self.assertIn("graph_snapshot", states[0].snapshot_json)
         self.assertIn("agent_cognition_logs", states[0].snapshot_json)
         self.assertIn("metadata", states[0].snapshot_json["graph_snapshot"])
@@ -135,7 +143,15 @@ class SimulationRegressionTest(unittest.TestCase):
         self.assertEqual(states[0].snapshot_json["agent_cognition_logs"][0]["observation_summary"]["round_no"], 1)
         self.assertEqual(states[0].snapshot_json["agent_cognition_logs"][0]["belief_updates"]["beliefs"][0], "initial_belief")
         self.assertEqual(states[0].snapshot_json["agent_cognition_logs"][0]["final_decision"]["plan_source_method"], "real_llm")
-        self.assertEqual(states[0].snapshot_json["agent_cognition_logs"][0]["llm_raw_plan"]["provider"], "openai_compatible")
+        self.assertTrue(states[0].snapshot_json["agent_cognition_logs"][0]["llm_raw_plan"]["provider"])
+        self.assertEqual(
+            states[0].snapshot_json["agent_cognition_logs"][0]["final_decision"]["utterance"],
+            "我先核对时间线，再决定下一步。",
+        )
+        self.assertGreaterEqual(
+            len(states[0].snapshot_json["agent_cognition_logs"][0]["dialogue_transcript"]),
+            1,
+        )
         self.assertGreaterEqual(len(states[0].snapshot_json["graph_snapshot"]["nodes"]), 2)
         self.assertIn("graph_change_explanation", summary["round_summaries"][0])
         self.assertEqual(summary["stop_reason"], "max_rounds_reached")

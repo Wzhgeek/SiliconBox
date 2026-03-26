@@ -11,6 +11,7 @@ class ReportCreateRequest(BaseModel):
     branch_id: UUID | None = None
     report_type: str = "summary"
     title: str | None = None
+    mode: str | None = "balanced"
 
 
 class ReportCreateResponse(BaseModel):
@@ -36,6 +37,7 @@ class ReportItem(BaseModel):
 
 class ReportChatRequest(BaseModel):
     message: str = Field(min_length=1)
+    mode: str | None = "balanced"
 
 
 class ReportChatResponse(BaseModel):

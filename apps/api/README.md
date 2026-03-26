@@ -29,6 +29,66 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 
 建议在 `apps/api` 目录执行第 4 步。
 
+## 产品级多供应商 LLM 架构
+
+后端现在支持四层 LLM 架构：
+
+1. `.env`
+   - 作为默认配置来源和启动时 bootstrap 输入
+2. `llm_providers`
+   - 统一供应商注册
+3. `llm_models`
+   - 统一模型目录
+4. `llm_routing_policies`
+   - 统一任务路由策略，支持 `task_type + mode + project override`
+
+运行时原则：
+
+- 业务代码只传：
+  - `task_type`
+  - `mode`
+  - `project_id`
+- 实际使用哪个 provider/model，由路由层统一解析
+- 如果数据库里没有匹配策略，才回退到 `.env`
+
+当前已提供的控制面 API：
+
+```bash
+GET    /api/v1/llm/providers
+POST   /api/v1/llm/providers
+PATCH  /api/v1/llm/providers/{provider_id}
+DELETE /api/v1/llm/providers/{provider_id}
+
+GET    /api/v1/llm/models
+POST   /api/v1/llm/models
+PATCH  /api/v1/llm/models/{model_id}
+DELETE /api/v1/llm/models/{model_id}
+
+GET    /api/v1/llm/routing-policies
+POST   /api/v1/llm/routing-policies
+PATCH  /api/v1/llm/routing-policies/{policy_id}
+DELETE /api/v1/llm/routing-policies/{policy_id}
+
+GET    /api/v1/llm/resolve?task_type=simulation_decision&mode=fast&project_id=<project_id>
+```
+
+推荐的 mode：
+
+- `fast`
+- `balanced`
+- `deep`
+
+典型任务类型包括：
+
+- `extract`
+- `simulation_plan`
+- `simulation_decision`
+- `simulation_reflection`
+- `graph_judge`
+- `report_builder`
+- `report_chat`
+- `dialogue`
+
 ## 文件存储约定
 
 上传或导入的项目材料会保存在项目级目录：

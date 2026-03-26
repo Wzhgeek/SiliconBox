@@ -23,8 +23,10 @@ class GraphJudgeEngine:
         events: list[dict],
         agents_by_id: dict[str, object],
         use_llm: bool = False,
+        project_id=None,
+        mode: str | None = None,
     ) -> GraphJudgeResult:
-        llm = get_agent_llm("graph_judge") if use_llm else None
+        llm = get_agent_llm("graph_judge", project_id=project_id, mode=mode) if use_llm else None
         if llm is not None:
             try:
                 llm_result = invoke_structured_json_with_raw(
@@ -35,9 +37,15 @@ class GraphJudgeEngine:
                         events,
                     ),
                     task="graph_judge",
+                    project_id=project_id,
+                    mode=mode,
                 )
                 parsed = llm_result.parsed
-                return self._normalize_llm_result(graph_snapshot=graph_snapshot, parsed=parsed, provider_meta=build_provider_metadata("graph_judge"))
+                return self._normalize_llm_result(
+                    graph_snapshot=graph_snapshot,
+                    parsed=parsed,
+                    provider_meta=build_provider_metadata("graph_judge", project_id=project_id, mode=mode),
+                )
             except Exception:
                 pass
 

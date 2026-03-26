@@ -41,6 +41,7 @@ class SimulationOrchestrator:
         agents: list,
         entities: list,
         relationships: list,
+        llm_mode: str = "balanced",
         event_callback: Callable[[dict], None] | None = None,
     ) -> tuple[list[WorldState], list[TimelineEvent], list[HypothesisBranch], dict]:
         current_state = self._initial_state(config=config, agents=agents, entities=entities, relationships=relationships)
@@ -71,6 +72,8 @@ class SimulationOrchestrator:
                 intervention_context=config.intervention_context,
                 use_llm_plan=config.use_llm_plan,
                 use_llm_reflection=config.use_llm_reflection,
+                project_id=project_id,
+                llm_mode=llm_mode,
             )
             if event_callback:
                 event_callback(
@@ -122,6 +125,8 @@ class SimulationOrchestrator:
                 events=events,
                 agents_by_id=agents_by_id,
                 use_llm=(config.use_llm_graph_judge and should_run_graph_judge),
+                project_id=project_id,
+                mode=llm_mode,
             )
             if not should_run_graph_judge:
                 graph_updates.source_method = "skipped_graph_judge"

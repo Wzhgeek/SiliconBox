@@ -27,6 +27,8 @@ class DecisionEngine:
         intervention_context: dict | None = None,
         use_llm_plan: bool = False,
         use_llm_reflection: bool = False,
+        project_id=None,
+        llm_mode: str = "balanced",
     ) -> list[DecisionResult]:
         results_by_agent: dict[str, DecisionResult] = {}
         max_workers = min(max(len(agents), 1), 8)
@@ -40,6 +42,8 @@ class DecisionEngine:
                     intervention_context=intervention_context,
                     use_llm_plan=use_llm_plan,
                     use_llm_reflection=use_llm_reflection,
+                    project_id=project_id,
+                    llm_mode=llm_mode,
                 ): str(agent.id)
                 for agent in agents
             }
@@ -57,6 +61,8 @@ class DecisionEngine:
         intervention_context: dict | None,
         use_llm_plan: bool,
         use_llm_reflection: bool,
+        project_id,
+        llm_mode: str,
     ) -> DecisionResult:
         context = build_agent_context(
             agent=agent,
@@ -65,7 +71,7 @@ class DecisionEngine:
             intervention_context=intervention_context,
         )
         if use_llm_plan and use_llm_reflection:
-            combined_result = self._invoke_combined_decision(context.to_dict())
+            combined_result = self._invoke_combined_decision(context.to_dict(), project_id=project_id, mode=llm_mode)
             if combined_result is not None:
                 return self._build_decision_result(context=context, graph_result=combined_result)
 
@@ -74,17 +80,21 @@ class DecisionEngine:
                 "agent_context": context.to_dict(),
                 "use_llm": use_llm_plan,
                 "use_llm_reflection": use_llm_reflection,
+                "project_id": str(project_id) if project_id else None,
+                "llm_mode": llm_mode,
             },
             config={"configurable": {"thread_id": f"agent-{context.agent_id}-round-{world_state.round_no}"}},
         )
         return self._build_decision_result(context=context, graph_result=graph_result)
 
-    def _invoke_combined_decision(self, agent_context: dict) -> dict | None:
+    def _invoke_combined_decision(self, agent_context: dict, *, project_id=None, mode: str = "balanced") -> dict | None:
         try:
             llm_result = invoke_structured_json_with_raw(
                 CombinedDecisionOutput,
                 build_combined_decision_prompt(agent_context),
                 task="simulation_decision",
+                project_id=project_id,
+                mode=mode,
             )
             parsed = llm_result.parsed
             return {
@@ -120,13 +130,13 @@ class DecisionEngine:
                 ],
                 "reflection_notes": list(parsed.notes or []),
                 "llm_raw_plan": {
-                    **build_provider_metadata("simulation_decision"),
+                    **build_provider_metadata("simulation_decision", project_id=project_id, mode=mode),
                     "raw_content": llm_result.raw_content,
                     "raw_json_text": llm_result.raw_json_text,
                     "parsed": parsed.model_dump(),
                 },
                 "llm_raw_reflection": {
-                    **build_provider_metadata("simulation_decision"),
+                    **build_provider_metadata("simulation_decision", project_id=project_id, mode=mode),
                     "raw_content": llm_result.raw_content,
                     "raw_json_text": llm_result.raw_json_text,
                     "parsed": parsed.model_dump(),
@@ -138,6 +148,8 @@ class DecisionEngine:
                     "priority_score": parsed.priority_score,
                     "risk_score": parsed.risk_score,
                     "confidence": parsed.confidence,
+                    "utterance": parsed.utterance,
+                    "information_share": list(parsed.information_share or []),
                 },
             }
         except Exception:
@@ -186,6 +198,8 @@ class DecisionEngine:
             risk_score=final_decision.get("risk_score"),
             plan_source_method=plan_source_method,
             reflection_source_method=reflection_source_method,
+            utterance=final_decision.get("utterance"),
+            information_share=list(final_decision.get("information_share") or []),
             reflection_notes=list(graph_result.get("reflection_notes") or []),
             llm_raw_plan=dict(graph_result.get("llm_raw_plan") or {}),
             llm_raw_reflection=dict(graph_result.get("llm_raw_reflection") or {}),
