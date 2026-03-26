@@ -11,6 +11,7 @@ from app.simulation.branch_engine import BranchEngine
 from app.simulation.decision_engine import DecisionEngine
 from app.simulation.event_engine import EventEngine
 from app.simulation.graph_judge_engine import GraphJudgeEngine
+from app.simulation.interaction_engine import InteractionEngine
 from app.simulation.round_narrative_builder import RoundNarrativeBuilder
 from app.simulation.rule_engine import RuleEngine
 from app.simulation.schemas import SimulationRunConfig
@@ -27,6 +28,7 @@ class SimulationOrchestrator:
         self.rule_engine = RuleEngine()
         self.event_engine = EventEngine()
         self.graph_judge_engine = GraphJudgeEngine()
+        self.interaction_engine = InteractionEngine()
         self.state_updater = StateUpdater()
         self.branch_engine = BranchEngine()
         self.round_narrative_builder = RoundNarrativeBuilder()
@@ -106,12 +108,19 @@ class SimulationOrchestrator:
                 world_state=current_state,
                 agents_by_id=agents_by_id,
             )
+            interaction_sessions = self.interaction_engine.build_sessions(
+                round_no=round_no,
+                accepted_actions=rule_result.accepted_actions,
+                decision_results_by_agent=decision_results_by_agent,
+                agents_by_id=agents_by_id,
+            )
             events = self.event_engine.generate_events(
                 scenario_type=config.scenario_type,
                 accepted_actions=rule_result.accepted_actions,
                 decision_results_by_agent=decision_results_by_agent,
                 round_no=round_no,
                 agents_by_id=agents_by_id,
+                interaction_sessions=interaction_sessions,
                 intervention_context=config.intervention_context,
                 rule_notes=rule_result.conflict_notes,
             )
@@ -158,6 +167,7 @@ class SimulationOrchestrator:
                 agents=agents,
                 scenario_type=config.scenario_type,
                 decision_results=decision_results,
+                interaction_sessions=interaction_sessions,
                 graph_updates=graph_updates,
             )
             next_state.recent_event_ids = [str(item.id) for item in event_rows]
@@ -165,9 +175,11 @@ class SimulationOrchestrator:
                 round_no=round_no,
                 decision_results=decision_results,
                 accepted_actions=rule_result.accepted_actions,
+                interaction_sessions=interaction_sessions,
                 graph_updates=graph_updates,
                 next_state=next_state,
                 events=events,
+                agents_by_id=agents_by_id,
             )
             round_summaries.append(round_summary)
 
@@ -213,6 +225,7 @@ class SimulationOrchestrator:
                         "type": "round_completed",
                         "round_no": round_no,
                         "accepted_actions": [item.to_dict() for item in rule_result.accepted_actions],
+                        "interaction_sessions": [item.to_dict() for item in interaction_sessions],
                         "events": events,
                         "graph_updates": {
                             "source_method": getattr(graph_updates, "source_method", "rule_graph_judge"),
@@ -242,6 +255,7 @@ class SimulationOrchestrator:
                 round_no=round_no,
                 decision_results=decision_results,
                 accepted_actions=rule_result.accepted_actions,
+                interaction_sessions=interaction_sessions,
                 events=events,
                 next_state=next_state,
                 graph_updates=graph_updates,
@@ -273,6 +287,9 @@ class SimulationOrchestrator:
         latest_decisions = [
             {
                 "agent_id": result.agent_id,
+                "display_name": self._agent_display_name(agents_by_id.get(result.agent_id)),
+                "agent_label": self._agent_label(agents_by_id.get(result.agent_id)),
+                "role_type": getattr(agents_by_id.get(result.agent_id), "role_type", None),
                 "summary": result.decision_summary,
                 "selected_action_type": result.selected_action_type,
                 "rationale": result.decision_rationale,
@@ -281,6 +298,7 @@ class SimulationOrchestrator:
                 "plan_source_method": result.plan_source_method,
                 "reflection_source_method": result.reflection_source_method,
                 "notes": result.reflection_notes,
+                "latest_utterance": result.utterance,
             }
             for result in decision_results
         ]
@@ -368,13 +386,18 @@ class SimulationOrchestrator:
         round_no: int,
         decision_results: list,
         accepted_actions: list,
+        interaction_sessions: list,
         graph_updates,
         next_state: WorldStateSnapshot,
         events: list[dict],
+        agents_by_id: dict[str, object],
         ) -> dict:
         agent_summaries = [
             {
                 "agent_id": result.agent_id,
+                "display_name": self._agent_display_name(agents_by_id.get(result.agent_id)),
+                "agent_label": self._agent_label(agents_by_id.get(result.agent_id)),
+                "role_type": getattr(agents_by_id.get(result.agent_id), "role_type", None),
                 "summary": result.decision_summary,
                 "selected_action_type": result.selected_action_type,
                 "rationale": result.decision_rationale,
@@ -413,6 +436,7 @@ class SimulationOrchestrator:
             graph_change_explanation=graph_change_explanation,
             information_gain=information_gain,
         )
+        interaction_summary = self._build_interaction_summary(interaction_sessions=interaction_sessions)
         return {
             "round_no": round_no,
             "agent_count": len(decision_results),
@@ -425,10 +449,52 @@ class SimulationOrchestrator:
             "graph_judge_notes": list(getattr(graph_updates, "notes", [])),
             "graph_change_explanation": graph_change_explanation,
             "information_gain": information_gain,
+            "interaction_summary": interaction_summary,
             "key_metrics": dict(next_state.metrics),
             "agent_summaries": agent_summaries,
             "event_briefs": event_briefs,
             "narrative_summary": narrative_summary,
+        }
+
+    def _agent_display_name(self, agent) -> str | None:
+        if agent is None:
+            return None
+        persona = getattr(agent, "persona_json", {}) or {}
+        if isinstance(persona, dict):
+            public_profile = persona.get("public_profile", {})
+            if isinstance(public_profile, dict) and public_profile.get("entity_name"):
+                return public_profile.get("entity_name")
+            if persona.get("entity_name"):
+                return persona.get("entity_name")
+        return None
+
+    def _agent_label(self, agent) -> str | None:
+        if agent is None:
+            return None
+        display_name = self._agent_display_name(agent)
+        role_type = getattr(agent, "role_type", None)
+        if display_name and role_type:
+            return f"{display_name}（{role_type}）"
+        return display_name or role_type
+
+    def _build_interaction_summary(self, *, interaction_sessions: list) -> dict:
+        return {
+            "session_count": len(interaction_sessions),
+            "session_types": [item.session_type for item in interaction_sessions],
+            "public_session_count": len([item for item in interaction_sessions if item.visibility == "public"]),
+            "private_session_count": len([item for item in interaction_sessions if item.visibility == "private"]),
+            "group_session_count": len([item for item in interaction_sessions if item.session_type in {"group_discussion", "public_discussion"}]),
+            "session_briefs": [
+                {
+                    "session_id": item.session_id,
+                    "session_type": item.session_type,
+                    "topic": item.topic,
+                    "participant_agent_ids": item.participant_agent_ids,
+                    "turn_count": len(item.turns),
+                    "new_information_count": int((item.outcome or {}).get("new_information_count", 0)),
+                }
+                for item in interaction_sessions[:6]
+            ],
         }
 
     def _build_graph_change_explanation(self, *, graph_updates, accepted_actions: list, events: list[dict]) -> dict:

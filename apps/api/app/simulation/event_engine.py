@@ -13,6 +13,7 @@ class EventEngine:
         decision_results_by_agent: dict[str, object],
         round_no: int,
         agents_by_id: dict[str, object],
+        interaction_sessions: list | None = None,
         intervention_context: dict | None = None,
         rule_notes: list[str] | None = None,
     ) -> list[dict]:
@@ -49,6 +50,11 @@ class EventEngine:
                 reflection_notes=list(getattr(decision_result, "reflection_notes", []) or []),
                 llm_raw_plan=dict(getattr(decision_result, "llm_raw_plan", {}) or {}),
                 llm_raw_reflection=dict(getattr(decision_result, "llm_raw_reflection", {}) or {}),
+                interaction_session_refs=self._match_session_refs(
+                    actor_agent_id=str(agent.id),
+                    target_entity_id=action.target_entity_id,
+                    interaction_sessions=interaction_sessions or [],
+                ),
                 intervention_context=intervention_context or {},
                 rule_notes=rule_notes or [],
             )
@@ -192,3 +198,11 @@ class EventEngine:
             "hide": f"{target_agent.role_type} 明显回避了关键细节。",
         }
         return mapping.get(source_action)
+
+    def _match_session_refs(self, *, actor_agent_id: str, target_entity_id: str | None, interaction_sessions: list) -> list[str]:
+        matched: list[str] = []
+        for item in interaction_sessions:
+            participant_ids = set(item.participant_agent_ids if hasattr(item, "participant_agent_ids") else item.get("participant_agent_ids", []))
+            if actor_agent_id in participant_ids:
+                matched.append(item.session_id if hasattr(item, "session_id") else item.get("session_id"))
+        return [item for item in matched if item]

@@ -1,4 +1,4 @@
-# Silicon Sandbox 后端测试命令手册 v1.0
+# Silicon Sandbox 后端测试命令手册 v1.1
 
 这份文档用于本地手动验证后端能力，目标是：
 
@@ -13,6 +13,7 @@
 - 后端目录：`/Volumes/WorkFile/AIDriver/apps/api`
 - API 地址：`http://127.0.0.1:8000/api/v1`
 - 当前 shell 以 `zsh` 为主
+- 当前后端已支持数据库驱动的多供应商 LLM 控制面
 
 ---
 
@@ -41,10 +42,12 @@ docker ps
 ```bash
 cd /Volumes/WorkFile/AIDriver/apps/api
 conda activate ss
-uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-如果你不想用自动重载，可改为：
+推荐优先使用**非 `--reload`** 启动，便于做稳定后端测试。
+
+如果你确实需要自动重载，可改为：
 
 ```bash
 uvicorn app.main:app --host 127.0.0.1 --port 8000
@@ -73,7 +76,73 @@ curl -s http://127.0.0.1:8000/openapi.json | jq '.info, .paths | keys | length'
 
 ---
 
-## 3. 创建项目主链路
+## 3. LLM 控制面与路由策略
+
+当前后端已支持：
+
+- `llm_providers`
+- `llm_models`
+- `llm_routing_policies`
+
+业务代码不再直接绑定某个固定 provider/model，而是通过：
+
+- `task_type`
+- `mode`
+- `project_id`
+
+由后端统一路由解析最终使用的模型。
+
+### 3.1 查看 provider 列表
+
+```bash
+curl -s http://127.0.0.1:8000/api/v1/llm/providers | jq '.data'
+```
+
+### 3.2 查看 model 列表
+
+```bash
+curl -s http://127.0.0.1:8000/api/v1/llm/models | jq '.data'
+```
+
+### 3.3 查看 routing policy 列表
+
+```bash
+curl -s http://127.0.0.1:8000/api/v1/llm/routing-policies | jq '.data'
+```
+
+### 3.4 解析某个任务最终使用的模型
+
+```bash
+curl -s "http://127.0.0.1:8000/api/v1/llm/resolve?task_type=simulation_plan&mode=balanced" | jq '.data'
+```
+
+### 3.5 新增 provider
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/api/v1/llm/providers \
+  -H 'Content-Type: application/json' \
+  -d '{"provider_key":"openai_compatible_test","display_name":"OpenAI Compatible Test","base_url":"https://example.com/v1","api_key_env":"TEST_API_KEY","provider_type":"openai_compatible","enabled":true}'
+```
+
+### 3.6 新增 model
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/api/v1/llm/models \
+  -H 'Content-Type: application/json' \
+  -d '{"model_key":"fast_test_model","provider_key":"openai_compatible_test","display_name":"Fast Test Model","model_name":"test-fast","task_type":"simulation_plan","mode":"fast","enabled":true}'
+```
+
+### 3.7 新增 routing policy
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/api/v1/llm/routing-policies \
+  -H 'Content-Type: application/json' \
+  -d '{"policy_key":"simulation_fast_default","task_type":"simulation_plan","mode":"fast","provider_key":"openai_compatible_test","model_key":"fast_test_model","priority":100,"enabled":true}'
+```
+
+---
+
+## 4. 创建项目主链路
 
 ### 3.1 创建项目
 
@@ -97,7 +166,7 @@ PROJECT_ID="65b64edf-09ed-4da3-9c22-1f4a4808b8aa"
 在 `fish` 中：
 
 ```fish
-set PROJECT_ID "这里替换成项目ID"
+set PROJECT_ID "0a884111-80c4-4ff8-b41b-8137aac20be0"
 ```
 
 ### 3.3 查看项目详情
@@ -122,7 +191,7 @@ curl -s -X PATCH http://127.0.0.1:8000/api/v1/projects/$PROJECT_ID \
 
 ---
 
-## 4. 文档相关测试
+## 5. 文档相关测试
 
 ### 4.1 导入 demo 文档
 
@@ -144,7 +213,7 @@ curl -s http://127.0.0.1:8000/api/v1/projects/$PROJECT_ID/documents | jq '.data'
 
 ```bash
 DOCUMENT_ID="这里替换成document_id"
-set DOCUMENT_ID "ccfea721-a80c-4aed-8761-04116f9d7754"
+set DOCUMENT_ID "4c02124a-413d-475f-acea-673b6b2e8040"
 ```
 
 ### 4.4 文档详情
@@ -176,7 +245,7 @@ curl -s -X POST http://127.0.0.1:8000/api/v1/projects/$PROJECT_ID/documents \
 
 ---
 
-## 5. 抽取与静态图谱
+## 6. 抽取与静态图谱
 
 ### 5.1 用规则抽取
 
@@ -192,6 +261,14 @@ curl -s -X POST http://127.0.0.1:8000/api/v1/projects/$PROJECT_ID/extract \
 curl -s -X POST http://127.0.0.1:8000/api/v1/projects/$PROJECT_ID/extract \
   -H 'Content-Type: application/json' \
   -d '{"provider":"llm"}' | jq '.data'
+```
+
+也可以显式指定模式：
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/api/v1/projects/$PROJECT_ID/extract \
+  -H 'Content-Type: application/json' \
+  -d '{"provider":"llm","mode":"fast"}' | jq '.data'
 ```
 
 重点关注：
@@ -228,7 +305,7 @@ curl -s -X POST http://127.0.0.1:8000/api/v1/projects/$PROJECT_ID/graph/sync | j
 
 ---
 
-## 6. 图谱管理
+## 7. 图谱管理
 
 ### 6.1 新增图节点
 
@@ -295,7 +372,7 @@ curl -s -X DELETE http://127.0.0.1:8000/api/v1/projects/$PROJECT_ID/graph/nodes/
 
 ---
 
-## 7. Agent 相关测试
+## 8. Agent 相关测试
 
 ### 7.1 初始化 Agent
 
@@ -373,21 +450,21 @@ curl -s -X POST http://127.0.0.1:8000/api/v1/projects/$PROJECT_ID/graph/nodes/$N
 
 ---
 
-## 8. Simulation 主链路
+## 9. Simulation 主链路
 
 ### 8.1 同步运行一次 simulation
 
 ```bash
 curl -s -X POST http://127.0.0.1:8000/api/v1/projects/$PROJECT_ID/simulations \
   -H 'Content-Type: application/json' \
-  -d '{"run_name":"manual_backend_run","max_rounds":2,"provider":"llm"}'
+  -d '{"run_name":"manual_backend_run","max_rounds":2,"provider":"llm","mode":"balanced"}'
 ```
 
 从返回中取出 `run_id`：
 
 ```bash
 RUN_ID="这里替换成run_id"
-set RUN_ID "cbb6ae8c-03cd-4cc4-a847-fe74f4a1cd2e"
+set RUN_ID "fbc03948-acb0-42c3-9d0b-e869327176e2"
 ```
 
 ### 8.2 Simulation 详情
@@ -406,6 +483,12 @@ curl -s http://127.0.0.1:8000/api/v1/projects/$PROJECT_ID/simulations/$RUN_ID | 
 curl -s http://127.0.0.1:8000/api/v1/projects/$PROJECT_ID/simulations/$RUN_ID | jq '.data.events[] | {event_code, decision_source: .payload_json.decision_source, plan_source_method: .payload_json.plan_source_method, reflection_source_method: .payload_json.reflection_source_method}'
 ```
 
+再看 run 级来源汇总：
+
+```bash
+curl -s http://127.0.0.1:8000/api/v1/projects/$PROJECT_ID/simulations/$RUN_ID | jq '.data.run.summary_json.llm_usage'
+```
+
 ### 8.4 所有轮次
 
 ```bash
@@ -418,6 +501,14 @@ curl -s http://127.0.0.1:8000/api/v1/projects/$PROJECT_ID/simulations/$RUN_ID/ro
 curl -s http://127.0.0.1:8000/api/v1/projects/$PROJECT_ID/simulations/$RUN_ID/rounds/1 | jq '.data'
 ```
 
+重点关注：
+
+- `summary.narrative_summary`
+- `summary.interaction_summary`
+- `summary.information_gain`
+- `state.snapshot_json.interaction_sessions`
+- `state.snapshot_json.graph_snapshot`
+
 ### 8.6 多 Agent 联动聚合
 
 ```bash
@@ -426,12 +517,12 @@ curl -s http://127.0.0.1:8000/api/v1/projects/$PROJECT_ID/simulations/$RUN_ID/ag
 
 ---
 
-## 9. 实时流式 simulation
+## 10. 实时流式 simulation
 
 ```bash
 curl -N -X POST http://127.0.0.1:8000/api/v1/projects/$PROJECT_ID/simulations/stream \
   -H 'Content-Type: application/json' \
-  -d '{"run_name":"manual_stream_run","max_rounds":5,"provider":"llm"}'
+  -d '{"run_name":"manual_stream_run","max_rounds":5,"provider":"llm","mode":"balanced"}'
 ```
 
 预期会收到：
@@ -446,7 +537,42 @@ curl -N -X POST http://127.0.0.1:8000/api/v1/projects/$PROJECT_ID/simulations/st
 
 ---
 
-## 10. 动态演化图谱
+## 11. 互动 transcript 与社会交互验证
+
+当前后端已支持每轮多方互动 session：
+
+- `targeted_exchange`
+- `group_discussion`
+- `public_discussion`
+- `public_statement`
+
+### 11.1 查看某轮 interaction sessions
+
+```bash
+curl -s http://127.0.0.1:8000/api/v1/projects/$PROJECT_ID/simulations/$RUN_ID/rounds/1 | jq '.data.state.snapshot_json.interaction_sessions'
+```
+
+### 11.2 只看 session 类型、参与者和对话 turns
+
+```bash
+curl -s http://127.0.0.1:8000/api/v1/projects/$PROJECT_ID/simulations/$RUN_ID/rounds/1 | jq '.data.state.snapshot_json.interaction_sessions[] | {session_id, session_type, visibility, participant_roles, turns}'
+```
+
+### 11.3 查看 round summary 的 interaction 摘要
+
+```bash
+curl -s http://127.0.0.1:8000/api/v1/projects/$PROJECT_ID/simulations/$RUN_ID/rounds/1 | jq '.data.summary.interaction_summary'
+```
+
+### 11.4 查看事件与 interaction session 的关联
+
+```bash
+curl -s http://127.0.0.1:8000/api/v1/projects/$PROJECT_ID/simulations/$RUN_ID | jq '.data.events[] | {event_code, interaction_session_refs: .payload_json.interaction_session_refs, utterance: .payload_json.utterance}'
+```
+
+---
+
+## 12. 动态演化图谱
 
 ### 10.1 整个 run 的动态图谱
 
@@ -468,7 +594,7 @@ curl -s http://127.0.0.1:8000/api/v1/projects/$PROJECT_ID/simulations/$RUN_ID/gr
 
 ---
 
-## 11. 干预与分支
+## 13. 干预与分支
 
 ### 11.1 创建干预
 
@@ -504,21 +630,21 @@ curl -s http://127.0.0.1:8000/api/v1/projects/$PROJECT_ID/branches | jq '.data'
 
 ---
 
-## 12. 报告系统
+## 14. 报告系统
 
 ### 12.1 生成报告
 
 ```bash
 curl -s -X POST http://127.0.0.1:8000/api/v1/projects/$PROJECT_ID/reports \
   -H 'Content-Type: application/json' \
-  -d "{\"run_id\":\"$RUN_ID\",\"report_type\":\"summary\"}"
+  -d "{\"run_id\":\"$RUN_ID\",\"report_type\":\"summary\",\"mode\":\"balanced\"}"
 ```
 
 从返回中取出 `report_id`：
 
 ```bash
 REPORT_ID="这里替换成report_id"
-set REPORT_ID "c73e1b18-8941-4f8a-9a51-756cce2ee680"
+set REPORT_ID "dec4c791-07fc-4f8a-a3ab-83e78e0c839c"
 ```
 
 ### 12.2 报告列表
@@ -532,6 +658,13 @@ curl -s http://127.0.0.1:8000/api/v1/projects/$PROJECT_ID/reports | jq '.data'
 ```bash
 curl -s http://127.0.0.1:8000/api/v1/projects/$PROJECT_ID/reports/$REPORT_ID | jq '.data'
 ```
+
+重点关注：
+
+- `report_json.report_source_method`
+- `report_json.citation_index`
+- `report_json.executive_summary`
+- `report_json.round_overview`
 
 ### 12.4 下载 markdown 报告
 
@@ -550,12 +683,12 @@ curl -I "http://127.0.0.1:8000/api/v1/projects/$PROJECT_ID/reports/$REPORT_ID/do
 ```bash
 curl -s -X POST http://127.0.0.1:8000/api/v1/projects/$PROJECT_ID/reports/$REPORT_ID/chat \
   -H 'Content-Type: application/json' \
-  -d '{"message":"请总结这次演化的关键转折和最重要的角色。"}' | jq '.data'
+  -d '{"message":"请总结这次演化的关键转折和最重要的角色。","mode":"balanced"}' | jq '.data'
 ```
 
 ---
 
-## 13. 自动化测试命令
+## 15. 自动化测试命令
 
 ### 13.1 编译检查
 
@@ -570,6 +703,10 @@ python3 -m compileall apps/api/app apps/api/tests
 cd /Volumes/WorkFile/AIDriver/apps/api
 conda run -n ss python -m unittest discover -s tests -p 'test_*.py'
 ```
+
+当前预期：
+
+- `Ran 31 tests ... OK`
 
 ### 13.3 单独跑 agent 初始化测试
 
@@ -587,7 +724,7 @@ conda run -n ss python -m unittest tests.test_simulation_regression -v
 
 ---
 
-## 14. Smoke / Demo 脚本
+## 16. Smoke / Demo 脚本
 
 ### 14.1 simulation smoke
 
@@ -631,7 +768,7 @@ REPORT_QUESTION="请总结这次演化的关键转折和最重要的角色。"
 
 ---
 
-## 15. 最稳的一套完整验证顺序
+## 17. 最稳的一套完整验证顺序
 
 推荐按这个顺序执行：
 
@@ -643,13 +780,13 @@ REPORT_QUESTION="请总结这次演化的关键转折和最重要的角色。"
 6. `extract`
 7. `agents/init`
 8. 创建 simulation
-9. 看 simulation detail / rounds / graph
+9. 看 simulation detail / rounds / interaction_sessions / graph
 10. 创建 report
 11. 调用 report chat
 
 ---
 
-## 16. 常见问题
+## 18. 常见问题
 
 ### 16.1 zsh 中不要直接写 `<PROJECT_ID>`
 
@@ -694,9 +831,32 @@ docker ps
 docker compose logs neo4j --tail=100
 ```
 
+### 18.5 如何确认本次是否真实命中 LLM
+
+优先查看这些字段：
+
+- extract:
+  - `source_method`
+- simulation:
+  - `run.summary_json.llm_usage`
+  - `events[].payload_json.plan_source_method`
+  - `events[].payload_json.reflection_source_method`
+  - `round_summaries[].graph_judge_source_method`
+- report:
+  - `report_json.report_source_method`
+
+常见取值：
+
+- `real_llm`
+- `template_fallback`
+- `llm_disabled`
+- `real_llm_graph_judge`
+- `rule_graph_judge`
+- `skipped_graph_judge`
+
 ---
 
-## 17. 备注
+## 19. 备注
 
 当前系统中：
 
@@ -706,4 +866,5 @@ docker compose logs neo4j --tail=100
   - simulation
   - report
   - report chat
+- 当前 simulation 已支持多方互动 transcript
 - 可以通过返回字段里的 `source_method` / `decision_source` / `plan_source_method` / `reflection_source_method` 判断本次是否真实命中 LLM

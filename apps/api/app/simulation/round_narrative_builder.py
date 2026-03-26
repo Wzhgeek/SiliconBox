@@ -17,7 +17,7 @@ class RoundNarrativeBuilder:
             if item.get("summary") or item.get("selected_action_type")
         ]
         actor_text = "；".join(
-            f"{item.get('agent_id')} 选择 {item.get('selected_action_type') or 'unknown'}，{item.get('summary') or '暂无总结'}"
+            f"{item.get('display_name') or item.get('agent_label') or item.get('agent_id')} 选择 {item.get('selected_action_type') or 'unknown'}，{item.get('summary') or '暂无总结'}"
             for item in leading_agents
         )
         graph_text = graph_change_explanation.get("summary") or "本轮图谱无明显变化。"

@@ -15,6 +15,7 @@ class StateUpdater:
         agents: list,
         scenario_type: str,
         decision_results: list | None = None,
+        interaction_sessions: list | None = None,
         graph_updates=None,
     ) -> WorldStateSnapshot:
         metrics = dict(current_state.metrics)
@@ -134,6 +135,7 @@ class StateUpdater:
             entity_states=entity_states,
             relationship_deltas=relationship_deltas,
             graph_snapshot=graph_snapshot,
+            interaction_sessions=[item.to_dict() for item in (interaction_sessions or [])],
             agent_cognition_logs=self._build_agent_cognition_logs(decision_results or []),
             active_variables=active_variables[-8:],
             recent_event_ids=[],

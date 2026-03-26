@@ -152,8 +152,12 @@ class SimulationRegressionTest(unittest.TestCase):
             len(states[0].snapshot_json["agent_cognition_logs"][0]["dialogue_transcript"]),
             1,
         )
+        self.assertIn("interaction_sessions", states[0].snapshot_json)
+        self.assertGreaterEqual(len(states[0].snapshot_json["interaction_sessions"]), 1)
         self.assertGreaterEqual(len(states[0].snapshot_json["graph_snapshot"]["nodes"]), 2)
         self.assertIn("graph_change_explanation", summary["round_summaries"][0])
+        self.assertIn("interaction_summary", summary["round_summaries"][0])
+        self.assertGreaterEqual(summary["round_summaries"][0]["interaction_summary"]["session_count"], 1)
         self.assertEqual(summary["stop_reason"], "max_rounds_reached")
         self.assertEqual(summary["total_rounds"], 1)
 
