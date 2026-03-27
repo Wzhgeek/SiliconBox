@@ -316,9 +316,9 @@ class SimulationService:
             ),
             "scenario_template": get_scenario_template(project.scenario_type),
             "scenario_meta": {
-                "scenario_id": str(scenario.id) if scenario else None,
-                "scenario_version_no": scenario.version_no if scenario else None,
-                "published_at": scenario.published_at.isoformat() if scenario and scenario.published_at else None,
+                "scenario_id": None,
+                "scenario_version_no": None,
+                "published_at": None,
             },
         }
 

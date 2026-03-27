@@ -256,9 +256,33 @@ export const api = {
   getProject: (id: string) => request<ProjectDetail>(`/projects/${id}`),
   createProject: (data: { name: string; scenario_type: string; description?: string; demo_dataset_code?: string }) =>
     request<Project>("/projects", { method: "POST", body: JSON.stringify(data) }),
+  updateProject: (id: string, data: { name?: string; description?: string; status?: string }) =>
+    request<Project>(`/projects/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+  deleteProject: (id: string) =>
+    request<{ id: string }>(`/projects/${id}`, { method: "DELETE" }),
 
   // 文档
   listDocuments: (projectId: string) => request<DocumentItem[]>(`/projects/${projectId}/documents`),
+  getDocument: (projectId: string, documentId: string) =>
+    request<DocumentItem>(`/projects/${projectId}/documents/${documentId}`),
+  uploadDocument: async (projectId: string, file: File): Promise<{ document_id: string; parse_status: string }> => {
+    const formData = new FormData();
+    formData.append("file", file);
+    const res = await fetch(`${API_BASE}/projects/${projectId}/documents`, {
+      method: "POST",
+      body: formData,
+    });
+    if (!res.ok) {
+      const text = await res.text().catch(() => "unknown error");
+      throw new Error(`API ${res.status}: ${text}`);
+    }
+    const json = await res.json();
+    return json.data;
+  },
+  getDocumentDownloadUrl: (projectId: string, documentId: string) =>
+    `${API_BASE}/projects/${projectId}/documents/${documentId}/download`,
+  getDocumentPreviewUrl: (projectId: string, documentId: string) =>
+    `${API_BASE}/projects/${projectId}/documents/${documentId}/preview`,
   importDemo: (projectId: string, code: string) =>
     request<{ document_id: string; parse_status: string }>(`/projects/${projectId}/documents/import-demo`, {
       method: "POST",
@@ -284,6 +308,16 @@ export const api = {
       body: JSON.stringify({}),
     }),
   listAgents: (projectId: string) => request<AgentItem[]>(`/projects/${projectId}/agents`),
+  createAgent: (projectId: string, data: {
+    entity_id?: string; role_type: string; goals_json?: string[]; beliefs_json?: string[];
+    traits_json?: string[]; knowledge_scope_json?: string[]; action_space_json?: string[];
+    persona_json?: Record<string, unknown>;
+  }) =>
+    request<AgentItem>(`/projects/${projectId}/agents`, { method: "POST", body: JSON.stringify(data) }),
+  updateAgent: (projectId: string, agentId: string, data: Record<string, unknown>) =>
+    request<AgentItem>(`/projects/${projectId}/agents/${agentId}`, { method: "PATCH", body: JSON.stringify(data) }),
+  deleteAgent: (projectId: string, agentId: string) =>
+    request<{ id: string }>(`/projects/${projectId}/agents/${agentId}`, { method: "DELETE" }),
   getAgentDetail: (projectId: string, agentId: string) =>
     request<AgentDetail>(`/projects/${projectId}/agents/${agentId}`),
   getAgentMemory: (projectId: string, agentId: string) =>
@@ -295,7 +329,7 @@ export const api = {
       `/projects/${projectId}/agents/${agentId}/sessions`,
     ),
   getAgentInteractions: (projectId: string, runId: string) =>
-    request<AgentInteractions>(`/projects/${projectId}/simulations/${runId}/interactions`),
+    request<AgentInteractions>(`/projects/${projectId}/simulations/${runId}/agent-interactions`),
 
   // 模拟
   createSimulation: (projectId: string, data: { run_name?: string; max_rounds?: number }) =>
@@ -400,6 +434,8 @@ export const api = {
     }),
   listReports: (projectId: string) => request<ReportItem[]>(`/projects/${projectId}/reports`),
   getReport: (projectId: string, reportId: string) => request<ReportItem>(`/projects/${projectId}/reports/${reportId}`),
+  getReportDownloadUrl: (projectId: string, reportId: string, format?: "markdown" | "json") =>
+    `${API_BASE}/projects/${projectId}/reports/${reportId}/download${format === "json" ? "?format=json" : ""}`,
   chatReport: (projectId: string, reportId: string, message: string) =>
     request<{ answer: string; citations: Record<string, unknown>[]; source_method: string }>(
       `/projects/${projectId}/reports/${reportId}/chat`,
@@ -411,14 +447,18 @@ export const api = {
     request<GraphData>(`/projects/${projectId}/graph/sync`, { method: "POST" }),
   createGraphNode: (projectId: string, data: { label: string; type: string; attrs?: Record<string, unknown> }) =>
     request<GraphNode>(`/projects/${projectId}/graph/nodes`, { method: "POST", body: JSON.stringify(data) }),
+  updateGraphNode: (projectId: string, nodeId: string, data: { label?: string; type?: string; attrs?: Record<string, unknown> }) =>
+    request<GraphNode>(`/projects/${projectId}/graph/nodes/${nodeId}`, { method: "PATCH", body: JSON.stringify(data) }),
   deleteGraphNode: (projectId: string, nodeId: string) =>
     request<void>(`/projects/${projectId}/graph/nodes/${nodeId}`, { method: "DELETE" }),
   createGraphEdge: (projectId: string, data: { source: string; target: string; type: string; weight?: number }) =>
     request<GraphEdge>(`/projects/${projectId}/graph/edges`, { method: "POST", body: JSON.stringify(data) }),
+  updateGraphEdge: (projectId: string, edgeId: string, data: { type?: string; weight?: number; attrs?: Record<string, unknown> }) =>
+    request<GraphEdge>(`/projects/${projectId}/graph/edges/${edgeId}`, { method: "PATCH", body: JSON.stringify(data) }),
   deleteGraphEdge: (projectId: string, edgeId: string) =>
     request<void>(`/projects/${projectId}/graph/edges/${edgeId}`, { method: "DELETE" }),
   promoteNodeToAgent: (projectId: string, nodeId: string, data: { entity_id: string; role_type: string }) =>
-    request<AgentItem>(`/projects/${projectId}/graph/nodes/${nodeId}/promote-agent`, {
+    request<AgentItem>(`/projects/${projectId}/graph/nodes/${nodeId}/promote-to-agent`, {
       method: "POST",
       body: JSON.stringify(data),
     }),

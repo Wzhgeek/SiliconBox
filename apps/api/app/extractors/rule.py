@@ -37,13 +37,30 @@ class RuleExtractor(BaseExtractor):
         entities: list[dict] = []
         seen: OrderedDict[str, dict] = OrderedDict()
 
-        person_names = re.findall(r"[一-龥]{1,3}某", text)
-        for name in person_names:
+        # 第一步：提取带角色前缀的人名（如 "证人王某"、"保安刘某"）
+        role_person_map: dict[str, str] = {}  # name -> role
+        role_prefixes = r"证人|学生|保安|室友|同学|实验员|秘书|经理|老师|教授"
+        role_person_matches = re.findall(rf"({role_prefixes})([一-龥]{{1,2}}某)", text)
+        for role, name in role_person_matches:
+            if name not in role_person_map:
+                role_person_map[name] = role
+
+        # 第二步：匹配独立人名（姓氏1-2字 + 某），排除前面紧跟汉字的情况
+        person_matches = re.findall(r"(?<![一-龥])([一-龥]{1,2}某)", text)
+        # 合并：独立人名 + 角色前缀人名（确保 "保安刘某" 中的 "刘某" 也被收录）
+        all_person_names = list(dict.fromkeys(list(person_matches) + list(role_person_map.keys())))
+        for name in all_person_names:
+            if len(name) < 2:
+                continue
+            # 跳过角色类通用词（由 case_terms 处理）
+            if name in ("调查者", "证人"):
+                continue
+            role_hint = role_person_map.get(name)
             seen[f"person:{name}"] = {
                 "entity_type": "person",
                 "name": name,
-                "summary": "案件人物",
-                "attrs_json": {"source_method": "rule"},
+                "summary": f"案件人物（{role_hint}）" if role_hint else "案件人物",
+                "attrs_json": {"source_method": "rule", **({"role_hint": role_hint} if role_hint else {})},
                 "confidence_score": 0.82,
             }
 

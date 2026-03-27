@@ -63,6 +63,9 @@ class ExtractionService:
         entity_id_by_name: dict[str, uuid.UUID] = {}
 
         for index, item in enumerate(result["entities"], start=1):
+            # 按 name 去重：同名实体只保留第一个
+            if item["name"] in entity_id_by_name:
+                continue
             entity_id = uuid.uuid4()
             entity_code = f"{item['entity_type']}_{index:03d}"
             entity = Entity(

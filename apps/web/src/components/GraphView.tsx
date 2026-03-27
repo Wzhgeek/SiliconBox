@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { Network, ChevronLeft, ChevronRight } from "lucide-react";
-import { api, type EntityItem, type GraphData } from "@/lib/api";
+import { Network, ChevronLeft, ChevronRight, Plus, RefreshCw, Loader2, X, Trash2 } from "lucide-react";
+import { api, type EntityItem, type GraphData, type GraphNode, type GraphEdge } from "@/lib/api";
 
 /** 实体类型 → 颜色映射 */
 const COLOR_MAP: Record<string, string> = {
@@ -32,6 +32,35 @@ export default function GraphView({ projectId, runId, maxRounds: maxRoundsProp, 
   const [roundNo, setRoundNo] = useState<number | null>(null);
   const [cyRef, setCyRef] = useState<{ destroy: () => void } | null>(null);
   const [actualMaxRounds, setActualMaxRounds] = useState<number | null>(maxRoundsProp ?? null);
+  const [showAddNode, setShowAddNode] = useState(false);
+  const [showAddEdge, setShowAddEdge] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  /** 同步图谱到 Neo4j */
+  const handleSync = async () => {
+    setSyncing(true);
+    try {
+      await api.syncGraph(projectId);
+      setRefreshKey((k) => k + 1);
+    } catch (err) {
+      console.error("同步失败:", err);
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  /** 创建节点后刷新 */
+  const handleNodeCreated = () => {
+    setShowAddNode(false);
+    setRefreshKey((k) => k + 1);
+  };
+
+  /** 创建边后刷新 */
+  const handleEdgeCreated = () => {
+    setShowAddEdge(false);
+    setRefreshKey((k) => k + 1);
+  };
 
   /** 获取图谱数据 */
   const fetchGraph = useCallback(async (round: number | null): Promise<GraphData> => {
@@ -152,7 +181,7 @@ export default function GraphView({ projectId, runId, maxRounds: maxRoundsProp, 
       return () => { destroyed = true; };
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [projectId, runId, roundNo, onSelectEntity],
+    [projectId, runId, roundNo, onSelectEntity, refreshKey],
   );
 
   /** 切换轮次 */
@@ -174,6 +203,23 @@ export default function GraphView({ projectId, runId, maxRounds: maxRoundsProp, 
           {runId ? "推演图谱" : "世界图谱"}
         </h2>
         <div className="flex items-center gap-4 text-xs text-[var(--text-muted)]">
+          {/* 管理按钮（仅静态图谱模式） */}
+          {!runId && (
+            <div className="flex items-center gap-1">
+              <button onClick={handleSync} disabled={syncing}
+                className="px-2 py-1 rounded flex items-center gap-1 hover:bg-[var(--bg-hover)] transition-colors">
+                {syncing ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />} 同步
+              </button>
+              <button onClick={() => setShowAddNode(true)}
+                className="px-2 py-1 rounded flex items-center gap-1 hover:bg-[var(--bg-hover)] transition-colors">
+                <Plus className="w-3 h-3" /> 节点
+              </button>
+              <button onClick={() => setShowAddEdge(true)}
+                className="px-2 py-1 rounded flex items-center gap-1 hover:bg-[var(--bg-hover)] transition-colors">
+                <Plus className="w-3 h-3" /> 边
+              </button>
+            </div>
+          )}
           {/* 推演模式：轮次切换 */}
           {runId && (
             <div className="flex items-center gap-1">
@@ -211,6 +257,131 @@ export default function GraphView({ projectId, runId, maxRounds: maxRoundsProp, 
         </div>
       </div>
       <div ref={containerRef} className="flex-1 rounded-xl border border-[var(--border)] bg-[var(--bg-card)] min-h-[400px]" />
+
+      {/* 新增节点弹窗 */}
+      {showAddNode && <AddNodeDialog projectId={projectId} onClose={() => setShowAddNode(false)} onCreated={handleNodeCreated} />}
+      {/* 新增边弹窗 */}
+      {showAddEdge && <AddEdgeDialog projectId={projectId} onClose={() => setShowAddEdge(false)} onCreated={handleEdgeCreated} />}
+    </div>
+  );
+}
+
+/** 新增节点弹窗 */
+function AddNodeDialog({ projectId, onClose, onCreated }: {
+  projectId: string; onClose: () => void; onCreated: () => void;
+}) {
+  const [label, setLabel] = useState("");
+  const [type, setType] = useState("person");
+  const [saving, setSaving] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!label.trim()) return;
+    setSaving(true);
+    try {
+      await api.createGraphNode(projectId, { label: label.trim(), type });
+      onCreated();
+    } catch (err) {
+      console.error("创建节点失败:", err);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
+      <div className="bg-[var(--bg-card)] border border-[var(--border)] rounded-xl p-6 w-80" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="font-semibold text-sm">新增节点</h3>
+          <button onClick={onClose} className="text-[var(--text-muted)] hover:text-[var(--text)]"><X className="w-4 h-4" /></button>
+        </div>
+        <form onSubmit={handleSubmit} className="space-y-3">
+          <div>
+            <label className="text-xs text-[var(--text-muted)] block mb-1">名称</label>
+            <input value={label} onChange={(e) => setLabel(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg bg-[var(--bg)] border border-[var(--border)] text-sm" placeholder="节点名称" />
+          </div>
+          <div>
+            <label className="text-xs text-[var(--text-muted)] block mb-1">类型</label>
+            <select value={type} onChange={(e) => setType(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg bg-[var(--bg)] border border-[var(--border)] text-sm">
+              {Object.entries(TYPE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+          </div>
+          <button type="submit" disabled={saving || !label.trim()}
+            className="w-full py-2 rounded-lg bg-[var(--accent)] text-white text-sm font-medium hover:opacity-90 disabled:opacity-50 flex items-center justify-center gap-2">
+            {saving && <Loader2 className="w-4 h-4 animate-spin" />} 创建
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+/** 新增边弹窗 */
+function AddEdgeDialog({ projectId, onClose, onCreated }: {
+  projectId: string; onClose: () => void; onCreated: () => void;
+}) {
+  const [source, setSource] = useState("");
+  const [target, setTarget] = useState("");
+  const [type, setType] = useState("related_to");
+  const [saving, setSaving] = useState(false);
+  const [nodes, setNodes] = useState<{ id: string; label: string }[]>([]);
+
+  // 加载节点列表供选择
+  useState(() => {
+    api.getGraph(projectId).then((g) => setNodes(g.nodes.map((n) => ({ id: n.id, label: n.label })))).catch(() => {});
+  });
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!source || !target) return;
+    setSaving(true);
+    try {
+      await api.createGraphEdge(projectId, { source, target, type });
+      onCreated();
+    } catch (err) {
+      console.error("创建边失败:", err);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
+      <div className="bg-[var(--bg-card)] border border-[var(--border)] rounded-xl p-6 w-80" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="font-semibold text-sm">新增边</h3>
+          <button onClick={onClose} className="text-[var(--text-muted)] hover:text-[var(--text)]"><X className="w-4 h-4" /></button>
+        </div>
+        <form onSubmit={handleSubmit} className="space-y-3">
+          <div>
+            <label className="text-xs text-[var(--text-muted)] block mb-1">起始节点</label>
+            <select value={source} onChange={(e) => setSource(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg bg-[var(--bg)] border border-[var(--border)] text-sm">
+              <option value="">选择节点</option>
+              {nodes.map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="text-xs text-[var(--text-muted)] block mb-1">目标节点</label>
+            <select value={target} onChange={(e) => setTarget(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg bg-[var(--bg)] border border-[var(--border)] text-sm">
+              <option value="">选择节点</option>
+              {nodes.map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="text-xs text-[var(--text-muted)] block mb-1">关系类型</label>
+            <input value={type} onChange={(e) => setType(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg bg-[var(--bg)] border border-[var(--border)] text-sm" placeholder="related_to" />
+          </div>
+          <button type="submit" disabled={saving || !source || !target}
+            className="w-full py-2 rounded-lg bg-[var(--accent)] text-white text-sm font-medium hover:opacity-90 disabled:opacity-50 flex items-center justify-center gap-2">
+            {saving && <Loader2 className="w-4 h-4 animate-spin" />} 创建
+          </button>
+        </form>
+      </div>
     </div>
   );
 }

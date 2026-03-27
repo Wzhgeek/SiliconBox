@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Users, ChevronRight, Brain, Activity, X, Loader2 } from "lucide-react";
+import { Users, ChevronRight, Brain, Activity, X, Loader2, Plus, Trash2, Edit3 } from "lucide-react";
 import { api, type AgentItem, type AgentDetail, type AgentSessionRound } from "@/lib/api";
 
 /** 角色类型中文映射 */
@@ -26,10 +26,13 @@ export default function AgentsView({ projectId }: Props) {
   const [sessions, setSessions] = useState<AgentSessionRound[]>([]);
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<"trajectory" | "memory" | "sessions">("trajectory");
+  const [showCreateDialog, setShowCreateDialog] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [deleting, setDeleting] = useState<string | null>(null);
 
-  useEffect(() => {
-    api.listAgents(projectId).then(setAgents).catch(console.error);
-  }, [projectId]);
+  const loadAgents = () => api.listAgents(projectId).then(setAgents).catch(console.error);
+
+  useEffect(() => { loadAgents(); }, [projectId]);
 
   /** 点击 Agent 卡片加载详情 */
   const handleSelect = async (agentId: string) => {
@@ -48,6 +51,35 @@ export default function AgentsView({ projectId }: Props) {
       console.error("加载 Agent 详情失败:", err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  /** 创建 Agent */
+  const handleCreate = async (data: { role_type: string; goals_json: string[]; traits_json: string[] }) => {
+    setCreating(true);
+    try {
+      await api.createAgent(projectId, data);
+      await loadAgents();
+      setShowCreateDialog(false);
+    } catch (err) {
+      console.error("创建 Agent 失败:", err);
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  /** 删除 Agent */
+  const handleDelete = async (agentId: string) => {
+    if (!confirm("确定删除该角色？")) return;
+    setDeleting(agentId);
+    try {
+      await api.deleteAgent(projectId, agentId);
+      await loadAgents();
+      if (detail?.agent.id === agentId) setDetail(null);
+    } catch (err) {
+      console.error("删除 Agent 失败:", err);
+    } finally {
+      setDeleting(null);
     }
   };
 
@@ -161,37 +193,63 @@ export default function AgentsView({ projectId }: Props) {
   /* ===== Agent 列表 ===== */
   return (
     <div>
-      <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
-        <Users className="w-5 h-5 text-[var(--accent)]" />
-        角色列表（{agents.length}）
-      </h2>
+      <div className="flex items-center justify-between mb-4">
+        <h2 className="text-lg font-semibold flex items-center gap-2">
+          <Users className="w-5 h-5 text-[var(--accent)]" />
+          角色列表（{agents.length}）
+        </h2>
+        <button
+          onClick={() => setShowCreateDialog(true)}
+          className="px-3 py-1.5 rounded-md text-xs flex items-center gap-1.5 bg-[var(--accent)]/15 text-[var(--accent)] hover:bg-[var(--accent)]/25 transition-colors"
+        >
+          <Plus className="w-3.5 h-3.5" /> 新建角色
+        </button>
+      </div>
       {loading && (
         <div className="flex justify-center py-8"><Loader2 className="w-6 h-6 animate-spin text-[var(--accent)]" /></div>
       )}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {agents.map((agent) => (
-          <button
+          <div
             key={agent.id}
-            onClick={() => handleSelect(agent.id)}
-            className="text-left rounded-xl border border-[var(--border)] bg-[var(--bg-card)] p-4 hover:border-[var(--accent)]/50 transition-colors"
+            className="relative rounded-xl border border-[var(--border)] bg-[var(--bg-card)] p-4 hover:border-[var(--accent)]/50 transition-colors"
           >
-            <div className="flex items-center gap-2 mb-3">
-              <span className={`text-xs px-2 py-0.5 rounded-full ${ROLE_COLOR[agent.role_type] || "bg-gray-500/20 text-gray-300"}`}>
-                {ROLE_LABEL[agent.role_type] || agent.role_type}
-              </span>
-              <span className="text-sm font-medium">
-                {(agent.persona_json as Record<string, string>).entity_name || "未知"}
-              </span>
-              <ChevronRight className="w-3.5 h-3.5 text-[var(--text-muted)] ml-auto" />
-            </div>
-            <div className="space-y-1.5 text-xs text-[var(--text-muted)]">
-              <div>目标：{agent.goals_json.join("、") || "无"}</div>
-              <div>特质：{agent.traits_json.join("、") || "无"}</div>
-              <div>信念：{agent.beliefs_json.join("、") || "无"}</div>
-            </div>
-          </button>
+            <button onClick={() => handleSelect(agent.id)} className="text-left w-full">
+              <div className="flex items-center gap-2 mb-3">
+                <span className={`text-xs px-2 py-0.5 rounded-full ${ROLE_COLOR[agent.role_type] || "bg-gray-500/20 text-gray-300"}`}>
+                  {ROLE_LABEL[agent.role_type] || agent.role_type}
+                </span>
+                <span className="text-sm font-medium">
+                  {(agent.persona_json as Record<string, string>).entity_name || "未知"}
+                </span>
+                <ChevronRight className="w-3.5 h-3.5 text-[var(--text-muted)] ml-auto" />
+              </div>
+              <div className="space-y-1.5 text-xs text-[var(--text-muted)]">
+                <div>目标：{agent.goals_json.join("、") || "无"}</div>
+                <div>特质：{agent.traits_json.join("、") || "无"}</div>
+                <div>信念：{agent.beliefs_json.join("、") || "无"}</div>
+              </div>
+            </button>
+            <button
+              onClick={(e) => { e.stopPropagation(); handleDelete(agent.id); }}
+              disabled={deleting === agent.id}
+              className="absolute top-3 right-3 p-1 rounded text-[var(--text-muted)] hover:text-red-400 hover:bg-red-500/10 transition-colors"
+              title="删除角色"
+            >
+              {deleting === agent.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+            </button>
+          </div>
         ))}
       </div>
+
+      {/* 创建 Agent 弹窗 */}
+      {showCreateDialog && (
+        <CreateAgentDialog
+          onClose={() => setShowCreateDialog(false)}
+          onCreate={handleCreate}
+          creating={creating}
+        />
+      )}
     </div>
   );
 }
@@ -205,6 +263,79 @@ function JsonBlock({ title, data }: { title: string; data: Record<string, unknow
       <pre className="mt-1 p-2 rounded bg-[var(--bg)] text-[var(--text-muted)] overflow-x-auto max-h-32 overflow-y-auto whitespace-pre-wrap">
         {JSON.stringify(data, null, 2)}
       </pre>
+    </div>
+  );
+}
+
+/** 创建 Agent 弹窗 */
+function CreateAgentDialog({ onClose, onCreate, creating }: {
+  onClose: () => void;
+  onCreate: (data: { role_type: string; goals_json: string[]; traits_json: string[] }) => void;
+  creating: boolean;
+}) {
+  const [roleType, setRoleType] = useState("investigator");
+  const [goals, setGoals] = useState("");
+  const [traits, setTraits] = useState("");
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    onCreate({
+      role_type: roleType,
+      goals_json: goals.split("\n").map((s) => s.trim()).filter(Boolean),
+      traits_json: traits.split("\n").map((s) => s.trim()).filter(Boolean),
+    });
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
+      <div className="bg-[var(--bg-card)] border border-[var(--border)] rounded-xl p-6 w-96 max-w-[90vw]" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="font-semibold">新建角色</h3>
+          <button onClick={onClose} className="text-[var(--text-muted)] hover:text-[var(--text)]"><X className="w-4 h-4" /></button>
+        </div>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="text-xs text-[var(--text-muted)] block mb-1">角色类型</label>
+            <select
+              value={roleType}
+              onChange={(e) => setRoleType(e.target.value)}
+              className="w-full px-3 py-2 rounded-lg bg-[var(--bg)] border border-[var(--border)] text-sm"
+            >
+              {Object.entries(ROLE_LABEL).map(([k, v]) => (
+                <option key={k} value={k}>{v}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="text-xs text-[var(--text-muted)] block mb-1">目标（每行一个）</label>
+            <textarea
+              value={goals}
+              onChange={(e) => setGoals(e.target.value)}
+              rows={3}
+              className="w-full px-3 py-2 rounded-lg bg-[var(--bg)] border border-[var(--border)] text-sm resize-none"
+              placeholder="查明真相&#10;收集证据"
+            />
+          </div>
+          <div>
+            <label className="text-xs text-[var(--text-muted)] block mb-1">特质（每行一个）</label>
+            <textarea
+              value={traits}
+              onChange={(e) => setTraits(e.target.value)}
+              rows={3}
+              className="w-full px-3 py-2 rounded-lg bg-[var(--bg)] border border-[var(--border)] text-sm resize-none"
+              placeholder="谨慎&#10;善于观察"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={creating}
+            className="w-full py-2 rounded-lg bg-[var(--accent)] text-white text-sm font-medium hover:opacity-90 disabled:opacity-50 flex items-center justify-center gap-2"
+          >
+            {creating && <Loader2 className="w-4 h-4 animate-spin" />}
+            创建
+          </button>
+        </form>
+      </div>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef, useCallback } from "react";
-import { Play, GitBranch, Loader2, ChevronLeft, ChevronRight, Brain, AlertTriangle, Zap } from "lucide-react";
+import { Play, GitBranch, Loader2, ChevronLeft, ChevronRight, Brain, AlertTriangle, Zap, Users } from "lucide-react";
 import {
   api,
   type SimulationRun,
@@ -9,6 +9,7 @@ import {
   type BranchItem,
   type InterventionItem,
   type SSEEvent,
+  type AgentInteractions,
 } from "@/lib/api";
 
 interface Props {
@@ -53,6 +54,11 @@ export default function SimulationView({ projectId, runId, onRunCreated }: Props
   /* ===== 事件详情展开 ===== */
   const [expandedEventId, setExpandedEventId] = useState<string | null>(null);
 
+  /* ===== Agent 交互矩阵 ===== */
+  const [interactions, setInteractions] = useState<AgentInteractions | null>(null);
+  const [showInteractions, setShowInteractions] = useState(false);
+  const [loadingInteractions, setLoadingInteractions] = useState(false);
+
   /** 加载已有推演数据（含重试，SSE 完成后数据库可能有短暂延迟） */
   const loadRunData = useCallback(async (rid: string, retries = 2) => {
     for (let attempt = 0; attempt <= retries; attempt++) {
@@ -69,6 +75,8 @@ export default function SimulationView({ projectId, runId, onRunCreated }: Props
         if (roundsData.rounds.length > 0) {
           setActiveRound(roundsData.rounds[roundsData.rounds.length - 1].round_no);
         }
+        // 加载 Agent 交互矩阵
+        api.getAgentInteractions(projectId, rid).then(setInteractions).catch(() => {});
         return; // 成功则退出
       } catch (err) {
         console.error(`加载推演数据失败 (第${attempt + 1}次):`, err);
@@ -108,14 +116,79 @@ export default function SimulationView({ projectId, runId, onRunCreated }: Props
             const decisions = event.decisions as Array<Record<string, unknown>>;
             log.message = `第 ${event.round_no} 轮决策完成 · ${decisions.length} 个 Agent`;
             log.detail = { decisions };
-            break;
+            // 为每个 Agent 的决策生成详细日志
+            setStreamLogs((prev) => {
+              const newLogs = [...prev, log];
+              for (const d of decisions) {
+                const agentName = String(d.agent_label || d.agent_id || "未知");
+                const action = String(d.selected_action_type || "无动作");
+                const rationale = String(d.rationale || d.summary || "");
+                const notes = (d.notes as string[]) || [];
+                const candidates = (d.candidate_actions as Array<Record<string, unknown>>) || [];
+                // Agent 思考摘要
+                newLogs.push({
+                  type: "agent_thinking",
+                  roundNo: event.round_no as number,
+                  message: `🤔 ${agentName} → ${action}${rationale ? `：${rationale.slice(0, 80)}` : ""}`,
+                });
+                // 候选动作
+                if (candidates.length > 1) {
+                  const candidateStr = candidates.map((c) =>
+                    `${c.action_type}(${((c.confidence as number) * 100).toFixed(0)}%)`
+                  ).join("、");
+                  newLogs.push({
+                    type: "agent_candidates",
+                    roundNo: event.round_no as number,
+                    message: `   候选: ${candidateStr}`,
+                  });
+                }
+                // 反思笔记
+                if (notes.length > 0) {
+                  newLogs.push({
+                    type: "agent_reflection",
+                    roundNo: event.round_no as number,
+                    message: `   反思: ${notes.join("；").slice(0, 100)}`,
+                  });
+                }
+              }
+              return newLogs;
+            });
+            return; // 已手动添加日志，跳过末尾的 setStreamLogs
           }
           case "round_completed": {
             log.roundNo = event.round_no as number;
-            const actions = event.accepted_actions as unknown[];
-            const events = event.events as unknown[];
-            log.message = `第 ${event.round_no} 轮完成 · ${actions.length} 个动作 · ${events.length} 个事件`;
-            break;
+            const actions = (event.accepted_actions as unknown[]) || [];
+            const evts = (event.events as unknown[]) || [];
+            const graphUpdates = event.graph_updates as Record<string, unknown> | undefined;
+            const roundSummary = event.round_summary as Record<string, unknown> | undefined;
+            log.message = `第 ${event.round_no} 轮完成 · ${actions.length} 个动作 · ${evts.length} 个事件`;
+            // 追加图谱变化和叙事摘要
+            setStreamLogs((prev) => {
+              const newLogs = [...prev, log];
+              if (graphUpdates) {
+                const newNodes = (graphUpdates.new_nodes as unknown[]) || [];
+                const newEdges = (graphUpdates.new_edges as unknown[]) || [];
+                if (newNodes.length > 0 || newEdges.length > 0) {
+                  newLogs.push({
+                    type: "graph_update",
+                    roundNo: event.round_no as number,
+                    message: `   📊 图谱变化: +${newNodes.length} 节点, +${newEdges.length} 边`,
+                  });
+                }
+              }
+              if (roundSummary?.narrative_summary) {
+                const narrative = String(roundSummary.narrative_summary);
+                if (narrative.length > 0) {
+                  newLogs.push({
+                    type: "narrative",
+                    roundNo: event.round_no as number,
+                    message: `   📝 ${narrative.slice(0, 150)}`,
+                  });
+                }
+              }
+              return newLogs;
+            });
+            return;
           }
           case "simulation_completed": {
             const summary = event.summary as Record<string, unknown>;
@@ -238,15 +311,29 @@ export default function SimulationView({ projectId, runId, onRunCreated }: Props
             中止
           </button>
         </div>
-        <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-card)] p-4 max-h-96 overflow-y-auto space-y-1.5">
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-card)] p-4 max-h-[500px] overflow-y-auto space-y-1.5">
           {streamLogs.map((log, i) => (
-            <div key={i} className="flex items-start gap-2 text-xs">
+            <div key={i} className={`flex items-start gap-2 text-xs ${
+              log.type.startsWith("agent_") || log.type === "graph_update" || log.type === "narrative"
+                ? "pl-4" : ""
+            }`}>
               <span className={`shrink-0 mt-0.5 w-2 h-2 rounded-full ${
                 log.type === "error" ? "bg-red-400" :
                 log.type === "round_completed" ? "bg-green-400" :
-                log.type === "decision_results" ? "bg-amber-400" : "bg-blue-400"
+                log.type === "decision_results" ? "bg-amber-400" :
+                log.type === "agent_thinking" ? "bg-purple-400" :
+                log.type === "agent_candidates" ? "bg-indigo-300" :
+                log.type === "agent_reflection" ? "bg-pink-300" :
+                log.type === "graph_update" ? "bg-emerald-400" :
+                log.type === "narrative" ? "bg-cyan-400" : "bg-blue-400"
               }`} />
-              <span className="text-[var(--text-muted)]">{log.message}</span>
+              <span className={`${
+                log.type === "agent_thinking" ? "text-purple-300" :
+                log.type === "agent_candidates" || log.type === "agent_reflection" ? "text-[var(--text-muted)] opacity-80" :
+                log.type === "narrative" ? "text-cyan-300" :
+                log.type === "graph_update" ? "text-emerald-300" :
+                "text-[var(--text-muted)]"
+              }`}>{log.message}</span>
             </div>
           ))}
         </div>
@@ -435,6 +522,58 @@ export default function SimulationView({ projectId, runId, onRunCreated }: Props
           );
         })}
       </div>
+
+      {/* Agent 交互矩阵 */}
+      {interactions && (
+        <div>
+          <button
+            onClick={() => setShowInteractions(!showInteractions)}
+            className="text-sm font-semibold mb-3 flex items-center gap-2 hover:text-[var(--accent)] transition-colors"
+          >
+            <Users className="w-4 h-4 text-[var(--accent)]" />
+            Agent 交互分析
+            <span className="text-xs text-[var(--text-muted)]">
+              {showInteractions ? "收起" : "展开"}
+            </span>
+          </button>
+          {showInteractions && (
+            <div className="space-y-3">
+              {/* 影响边 */}
+              {interactions.influence_edges.length > 0 && (
+                <div>
+                  <h4 className="text-xs text-[var(--text-muted)] mb-2">影响关系</h4>
+                  <div className="space-y-1">
+                    {interactions.influence_edges.map((edge, i) => (
+                      <div key={i} className="flex items-center gap-2 text-xs px-3 py-2 rounded bg-[var(--bg-card)] border border-[var(--border)]">
+                        <span className="font-medium">{String(edge.source_name ?? edge.source)}</span>
+                        <span className="text-[var(--text-muted)]">→</span>
+                        <span className="font-medium">{String(edge.target_name ?? edge.target)}</span>
+                        {edge.weight != null && (
+                          <span className="ml-auto text-[var(--text-muted)]">权重: {String(edge.weight)}</span>
+                        )}
+                        {edge.type != null && (
+                          <span className="px-1.5 py-0.5 rounded bg-[var(--bg-hover)] text-[var(--text-muted)]">{String(edge.type)}</span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {/* Agent 对比 */}
+              {interactions.agent_compare.length > 0 && (
+                <div>
+                  <h4 className="text-xs text-[var(--text-muted)] mb-2">Agent 对比</h4>
+                  <div className="overflow-x-auto">
+                    <pre className="text-xs text-[var(--text-muted)] p-3 rounded bg-[var(--bg)] whitespace-pre-wrap">
+                      {JSON.stringify(interactions.agent_compare, null, 2)}
+                    </pre>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* 分支列表 */}
       {branches.length > 0 ? (

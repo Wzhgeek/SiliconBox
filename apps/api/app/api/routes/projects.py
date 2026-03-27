@@ -991,6 +991,12 @@ def import_demo_document_endpoint(
     except KeyError as exc:
         raise HTTPException(status_code=400, detail="unsupported demo_dataset_code") from exc
 
+    # 去重：同一项目下同名 demo 文档不重复导入
+    existing_docs = list_documents(db, project_id)
+    for doc in existing_docs:
+        if doc.name == demo_payload["name"] and doc.source_type == "demo":
+            return ApiResponse(data=DocumentCreateResponse(document_id=doc.id, parse_status=doc.parse_status))
+
     storage_path = ensure_demo_storage(
         project.code,
         demo_payload["storage_filename"],
@@ -1106,4 +1112,11 @@ def chat_report_endpoint(
         result = service.chat(project_id=project_id, report_id=report_id, message=payload.message, mode=payload.mode)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        # LLM 调用或其他异常时返回降级回答
+        return ApiResponse(data=ReportChatResponse(
+            answer=f"对话服务暂时不可用，请稍后重试。（{type(exc).__name__}）",
+            citations=[],
+            source_method="error_fallback",
+        ))
     return ApiResponse(data=ReportChatResponse(**result))

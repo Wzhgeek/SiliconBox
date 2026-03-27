@@ -5,12 +5,15 @@ import { useParams } from "next/navigation";
 import {
   Shield, FileText, Network, Users, Play, GitBranch,
   ChevronRight, Loader2, CheckCircle, AlertCircle, Clock, ClipboardList,
+  BarChart3, FolderOpen,
 } from "lucide-react";
 import { api, type ProjectDetail, type DocumentItem, type EntityItem } from "@/lib/api";
 import GraphView from "@/components/GraphView";
 import AgentsView from "@/components/AgentsView";
 import SimulationView from "@/components/SimulationView";
 import ReportView from "@/components/ReportView";
+import DashboardView from "@/components/DashboardView";
+import DocumentManager from "@/components/DocumentManager";
 import EntityDrawer from "@/components/EntityDrawer";
 
 /** 流程步骤定义 */
@@ -32,7 +35,7 @@ interface StepState {
 }
 
 /** 视图类型 */
-type ViewType = "graph" | "timeline" | "agents" | "simulation" | "sim-graph" | "report" | null;
+type ViewType = "dashboard" | "documents" | "graph" | "timeline" | "agents" | "simulation" | "sim-graph" | "report" | null;
 
 export default function ProjectPage() {
   const { id } = useParams<{ id: string }>();
@@ -47,7 +50,7 @@ export default function ProjectPage() {
     branch: { status: "idle" },
     report: { status: "idle" },
   });
-  const [activeView, setActiveView] = useState<ViewType>(null);
+  const [activeView, setActiveView] = useState<ViewType>("dashboard");
   const [runId, setRunId] = useState<string | null>(null);
 
   /** 更新单个步骤状态 */
@@ -55,12 +58,73 @@ export default function ProjectPage() {
     setSteps((prev) => ({ ...prev, [key]: { ...prev[key], ...state } }));
   }, []);
 
-  /** 加载项目信息 */
+  /** 加载项目信息并恢复历史步骤状态 */
   useEffect(() => {
     if (!id) return;
-    api.getProject(id).then(setProject).catch(console.error);
-    api.listDocuments(id).then(setDocuments).catch(() => {});
-  }, [id]);
+
+    const restore = async () => {
+      try {
+        const proj = await api.getProject(id);
+        setProject(proj);
+
+        const docs = await api.listDocuments(id);
+        setDocuments(docs);
+
+        // 根据已有数据恢复步骤状态
+        if (docs.length > 0) {
+          updateStep("import", { status: "done", message: `已导入 ${docs.length} 份材料` });
+        }
+
+        if ((proj.entity_count ?? 0) > 0) {
+          updateStep("extract", {
+            status: "done",
+            message: `实体 ${proj.entity_count ?? 0} · 关系 ${proj.relationship_count ?? 0}`,
+          });
+        }
+
+        if ((proj.agent_count ?? 0) > 0) {
+          updateStep("agents", {
+            status: "done",
+            message: `${proj.agent_count} 个角色`,
+          });
+        }
+
+        // 检查是否有推演记录
+        if ((proj.simulation_run_count ?? 0) > 0) {
+          try {
+            const dashboard = await api.getDashboard(id);
+            if (dashboard.latest_run) {
+              const latestRunId = String(dashboard.latest_run.id ?? "");
+              if (latestRunId) {
+                setRunId(latestRunId);
+                updateStep("simulate", {
+                  status: "done",
+                  message: `${dashboard.latest_run.current_round ?? 0}/${dashboard.latest_run.max_rounds ?? 0} 轮完成`,
+                });
+                updateStep("branch", { status: "done", message: "查看模拟详情和分支" });
+                updateStep("report", { status: "done", message: "查看或生成推演报告" });
+              }
+            }
+          } catch { /* dashboard 加载失败不影响基本恢复 */ }
+        }
+
+        // 如果有已完成的步骤，自动切到合适的视图
+        if ((proj.simulation_run_count ?? 0) > 0) {
+          setActiveView("dashboard");
+        } else if ((proj.agent_count ?? 0) > 0) {
+          setActiveView("agents");
+        } else if ((proj.entity_count ?? 0) > 0) {
+          setActiveView("graph");
+        } else if (docs.length > 0) {
+          setActiveView("documents");
+        }
+      } catch (err) {
+        console.error("加载项目失败:", err);
+      }
+    };
+
+    restore();
+  }, [id, updateStep]);
 
   /** 步骤1：导入 Demo 材料 */
   const handleImport = async () => {
@@ -144,8 +208,10 @@ export default function ProjectPage() {
     report: handleReport,
   };
 
-  /** 视图切换按钮 */
-  const viewTabs: { key: ViewType; label: string; icon: typeof Network; requires: StepKey }[] = [
+  /** 视图切换按钮 — dashboard 和 documents 始终可见 */
+  const viewTabs: { key: ViewType; label: string; icon: typeof Network; always?: boolean; requires?: StepKey }[] = [
+    { key: "dashboard", label: "仪表盘", icon: BarChart3, always: true },
+    { key: "documents", label: "文档", icon: FolderOpen, always: true },
     { key: "graph", label: "图谱", icon: Network, requires: "extract" },
     { key: "timeline", label: "时间线", icon: Clock, requires: "extract" },
     { key: "agents", label: "角色", icon: Users, requires: "agents" },
@@ -244,11 +310,10 @@ export default function ProjectPage() {
 
         {/* 右侧：内容区 */}
         <main className="flex-1 flex flex-col">
-          {/* 视图切换标签 */}
-          {activeView && (
-            <div className="border-b border-[var(--border)] px-6 py-2 flex items-center gap-1">
+          {/* 视图切换标签 — 始终显示 */}
+          <div className="border-b border-[var(--border)] px-6 py-2 flex items-center gap-1">
               {viewTabs
-                .filter((tab) => steps[tab.requires].status === "done")
+                .filter((tab) => tab.always || (tab.requires && steps[tab.requires].status === "done"))
                 .map((tab) => {
                   const Icon = tab.icon;
                   return (
@@ -266,8 +331,7 @@ export default function ProjectPage() {
                     </button>
                   );
                 })}
-            </div>
-          )}
+          </div>
 
           {/* 视图内容 */}
           <div className="flex-1 p-6">
@@ -279,6 +343,8 @@ export default function ProjectPage() {
                 </div>
               </div>
             )}
+            {activeView === "dashboard" && <DashboardView projectId={id} />}
+            {activeView === "documents" && <DocumentManager projectId={id} />}
             {activeView === "graph" && (
               <GraphView projectId={id} onSelectEntity={setSelectedEntity} />
             )}

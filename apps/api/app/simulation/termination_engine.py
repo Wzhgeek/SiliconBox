@@ -20,9 +20,11 @@ class TerminationEngine:
         if accepted_action_count == 0:
             return True, "no_valid_actions"
 
+        # 信息增益检查：仅在已跑过半数轮次后才因信息增益不足而终止
         min_information_gain = int((scenario_template.get("termination_rules") or {}).get("min_information_gain", 0))
-        if int(information_gain.get("new_information_count", 0)) <= min_information_gain:
-            return True, "no_new_information"
+        if min_information_gain >= 0 and current_round >= max(2, max_rounds // 2):
+            if int(information_gain.get("new_information_count", 0)) <= min_information_gain:
+                return True, "no_new_information"
 
         if scenario_type:
             adapter_result = get_scenario_adapter(scenario_type).should_stop(
