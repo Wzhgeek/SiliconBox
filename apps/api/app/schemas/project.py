@@ -55,6 +55,7 @@ class ProjectDashboard(BaseModel):
     latest_round_summary: dict | None = None
     latest_report_summary: dict | None = None
     scenario_template: dict | None = None
+    scenario_meta: dict | None = None
 
 
 class DocumentItem(BaseModel):

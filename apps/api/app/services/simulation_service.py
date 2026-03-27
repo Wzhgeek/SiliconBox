@@ -1,10 +1,13 @@
 import uuid
 from collections import defaultdict
+from collections import OrderedDict
 from collections.abc import Callable
+from time import perf_counter
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.models.scenario import SimulationRunMetric
 from app.repositories.agent import list_agents
 from app.repositories.extraction import list_entities
 from app.repositories.extraction import list_relationships
@@ -19,6 +22,13 @@ from app.repositories.simulation import list_world_states
 from app.simulation.orchestrator import SimulationOrchestrator
 from app.simulation.schemas import SimulationRunConfig
 from app.simulation.scenario_templates import get_scenario_template
+from app.services.scenario_registry_service import ScenarioRegistryService
+
+
+_RUN_DETAIL_CACHE: OrderedDict[tuple[str, str, str], dict] = OrderedDict()
+_ROUNDS_CACHE: OrderedDict[tuple[str, str, str], dict] = OrderedDict()
+_ROUND_DETAIL_CACHE: OrderedDict[tuple[str, str, int, str], dict] = OrderedDict()
+_CACHE_LIMIT = 64
 
 
 class SimulationService:
@@ -32,18 +42,24 @@ class SimulationService:
         run_name: str | None,
         max_rounds: int,
         provider: str | None,
+        mode: str | None = None,
         parent_run_id: uuid.UUID | None = None,
         based_on_branch_id: uuid.UUID | None = None,
         intervention_context: dict | None = None,
         autocommit: bool = True,
         event_callback: Callable[[dict], None] | None = None,
     ) -> dict:
-        if provider and provider != "rule":
+        provider_mode = provider or "llm"
+        llm_mode = (mode or "balanced").strip() or "balanced"
+        if provider_mode not in {"rule", "llm"}:
             raise NotImplementedError("simulation provider is not implemented yet")
 
         project = get_project(self.db, project_id)
         if not project:
             raise ValueError("project not found")
+        scenario = ScenarioRegistryService(self.db).get_by_type(project.scenario_type)
+        if not scenario:
+            raise ValueError("scenario definition not found")
 
         agents = list_agents(self.db, project_id)
         if not agents:
@@ -62,9 +78,21 @@ class SimulationService:
             project_id=project.id,
             run_name=run_name or "主世界线_v1",
             scenario_type=project.scenario_type,
+            scenario_id=scenario.id,
+            scenario_version_no=scenario.version_no,
             max_rounds=max_rounds,
             config_json={
-                "provider": "rule",
+                "provider": provider_mode,
+                "resolved_provider": provider_mode,
+                "llm_mode": llm_mode,
+                "scenario_id": str(scenario.id),
+                "scenario_type": scenario.scenario_type,
+                "scenario_version_no": scenario.version_no,
+                "scenario_snapshot_summary": {
+                    "display_name": scenario.display_name,
+                    "description": scenario.description,
+                    "published_at": scenario.published_at.isoformat() if scenario.published_at else None,
+                },
                 "intervention_context": intervention_context or {},
                 "parent_run_id": str(parent_run_id) if parent_run_id else None,
                 "based_on_branch_id": str(based_on_branch_id) if based_on_branch_id else None,
@@ -74,8 +102,8 @@ class SimulationService:
                 },
             },
             summary_json={},
-            current_round=max_rounds,
-            stop_reason="completed",
+            current_round=0,
+            stop_reason=None,
             parent_run_id=parent_run_id,
             based_on_branch_id=based_on_branch_id,
             commit=False,
@@ -84,6 +112,10 @@ class SimulationService:
             scenario_type=project.scenario_type,
             max_rounds=max_rounds,
             run_name=run.run_name,
+            llm_mode=llm_mode,
+            use_llm_plan=(provider_mode == "llm"),
+            use_llm_reflection=(provider_mode == "llm"),
+            use_llm_graph_judge=(provider_mode == "llm"),
             branching_enabled=True,
             branch_threshold=0.7,
             save_every_round=True,
@@ -91,6 +123,7 @@ class SimulationService:
             intervention_context=intervention_context or {},
         )
         orchestrator = SimulationOrchestrator()
+        started = perf_counter()
         states, events, branches, summary = orchestrator.run(
             project_id=project.id,
             run_id=run.id,
@@ -98,8 +131,10 @@ class SimulationService:
             agents=agents,
             entities=entities,
             relationships=relationships,
+            llm_mode=llm_mode,
             event_callback=event_callback,
         )
+        total_elapsed_ms = int((perf_counter() - started) * 1000)
 
         if branch_source:
             for state in states:
@@ -108,17 +143,40 @@ class SimulationService:
         create_simulation_timeline_events(self.db, events, commit=False)
         create_world_states(self.db, states, commit=False)
         self.db.add_all(branches)
+        run.current_round = int((summary or {}).get("total_rounds", len(states)))
+        run.stop_reason = str((summary or {}).get("stop_reason") or "completed")
         run.summary_json = summary
         if autocommit:
             self.db.commit()
             self.db.refresh(run)
         else:
             self.db.flush()
+        phase_timings = (summary or {}).get("phase_timings_ms", {})
+        self.db.add(
+            SimulationRunMetric(
+                id=uuid.uuid4(),
+                run_id=run.id,
+                decision_phase_ms=int(phase_timings.get("decision", 0)),
+                rule_phase_ms=int(phase_timings.get("rule", 0)),
+                interaction_phase_ms=int(phase_timings.get("interaction", 0)),
+                event_phase_ms=int(phase_timings.get("event", 0)),
+                graph_judge_phase_ms=int(phase_timings.get("graph_judge", 0)),
+                state_update_phase_ms=int(phase_timings.get("state_update", 0)),
+                report_build_ms=0,
+                graph_update_source_counts=(summary or {}).get("graph_update_source_counts", {}),
+                fallback_counts=(summary or {}).get("fallback_counts", {}),
+            )
+        )
+        self.db.commit()
+        self.db.refresh(run)
         return {
             "run_id": run.id,
             "status": run.status,
             "current_round": run.current_round,
             "total_events": len(events),
+            "provider": provider_mode,
+            "mode": llm_mode,
+            "elapsed_ms": total_elapsed_ms,
         }
 
     def get_run_detail(self, project_id: uuid.UUID, run_id: uuid.UUID) -> dict:
@@ -127,14 +185,33 @@ class SimulationService:
             raise ValueError("simulation run not found")
         if run.project_id != project_id:
             raise ValueError("simulation run not found")
-        return {
+        cache_key = (str(project_id), str(run_id), str(getattr(run, "updated_at", getattr(run, "finished_at", run.current_round))))
+        cached = _RUN_DETAIL_CACHE.get(cache_key)
+        if cached is not None:
+            _RUN_DETAIL_CACHE.move_to_end(cache_key)
+            return cached
+        detail = {
             "run": run,
             "states": list_world_states(self.db, run_id),
             "events": list_run_timeline_events(self.db, run_id),
+            "scenario": {
+                "scenario_id": str(run.scenario_id) if run.scenario_id else None,
+                "scenario_type": run.scenario_type,
+                "scenario_version_no": run.scenario_version_no,
+                "scenario_snapshot_summary": (run.config_json or {}).get("scenario_snapshot_summary", {}),
+            },
         }
+        self._remember(_RUN_DETAIL_CACHE, cache_key, detail)
+        return detail
 
     def get_rounds(self, project_id: uuid.UUID, run_id: uuid.UUID) -> dict:
         detail = self.get_run_detail(project_id, run_id)
+        run = detail["run"]
+        cache_key = (str(project_id), str(run_id), str(getattr(run, "updated_at", getattr(run, "finished_at", run.current_round))))
+        cached = _ROUNDS_CACHE.get(cache_key)
+        if cached is not None:
+            _ROUNDS_CACHE.move_to_end(cache_key)
+            return cached
         states_by_round = {item.round_no: item for item in detail["states"]}
         events_by_round: dict[int, list] = defaultdict(list)
         for event in detail["events"]:
@@ -149,14 +226,29 @@ class SimulationService:
             }
             for round_no in round_numbers
         ]
-        return {"run": detail["run"], "rounds": rounds}
+        result = {"run": detail["run"], "rounds": rounds}
+        self._remember(_ROUNDS_CACHE, cache_key, result)
+        return result
 
     def get_round_detail(self, project_id: uuid.UUID, run_id: uuid.UUID, round_no: int) -> dict:
         rounds = self.get_rounds(project_id, run_id)
+        run = rounds["run"]
+        cache_key = (
+            str(project_id),
+            str(run_id),
+            round_no,
+            str(getattr(run, "updated_at", getattr(run, "finished_at", run.current_round))),
+        )
+        cached = _ROUND_DETAIL_CACHE.get(cache_key)
+        if cached is not None:
+            _ROUND_DETAIL_CACHE.move_to_end(cache_key)
+            return cached
         round_item = next((item for item in rounds["rounds"] if item["round_no"] == round_no), None)
         if round_item is None:
             raise ValueError("simulation round not found")
-        return {"run": rounds["run"], "round": round_item}
+        result = {"run": rounds["run"], "round": round_item}
+        self._remember(_ROUND_DETAIL_CACHE, cache_key, result)
+        return result
 
     def get_project_dashboard(self, project_id: uuid.UUID) -> dict:
         project = get_project(self.db, project_id)
@@ -223,6 +315,11 @@ class SimulationService:
                 else None
             ),
             "scenario_template": get_scenario_template(project.scenario_type),
+            "scenario_meta": {
+                "scenario_id": str(scenario.id) if scenario else None,
+                "scenario_version_no": scenario.version_no if scenario else None,
+                "published_at": scenario.published_at.isoformat() if scenario and scenario.published_at else None,
+            },
         }
 
     def get_agent_detail(self, project_id: uuid.UUID, agent_id: uuid.UUID) -> dict:
@@ -331,6 +428,7 @@ class SimulationService:
                             "belief_updates": dict(log.get("belief_updates") or {}),
                             "candidate_actions": list(log.get("candidate_actions") or []),
                             "final_decision": dict(log.get("final_decision") or {}),
+                            "dialogue_transcript": list(log.get("dialogue_transcript") or []),
                             "reflection_notes": list(log.get("reflection_notes") or []),
                             "llm_raw_plan": dict(log.get("llm_raw_plan") or {}),
                             "llm_raw_reflection": dict(log.get("llm_raw_reflection") or {}),
@@ -415,3 +513,9 @@ class SimulationService:
             "influence_edges": influence_edges,
             "agent_compare": list(agent_compare.values()),
         }
+
+    def _remember(self, cache: OrderedDict, key: tuple, value: dict) -> None:
+        cache[key] = value
+        cache.move_to_end(key)
+        while len(cache) > _CACHE_LIMIT:
+            cache.popitem(last=False)

@@ -15,6 +15,8 @@ def create_simulation_run(
     project_id: uuid.UUID,
     run_name: str,
     scenario_type: str,
+    scenario_id: uuid.UUID | None,
+    scenario_version_no: int | None,
     max_rounds: int,
     config_json: dict,
     summary_json: dict,
@@ -32,6 +34,8 @@ def create_simulation_run(
         based_on_branch_id=based_on_branch_id,
         run_name=run_name,
         scenario_type=scenario_type,
+        scenario_id=scenario_id,
+        scenario_version_no=scenario_version_no,
         status=status,
         max_rounds=max_rounds,
         current_round=current_round,
@@ -80,7 +84,8 @@ def find_rerun_by_branch_id(db: Session, branch_id: uuid.UUID) -> SimulationRun 
     stmt = text(
         """
         SELECT
-          id, project_id, parent_run_id, based_on_branch_id, run_name, scenario_type, status,
+          id, project_id, parent_run_id, based_on_branch_id, run_name, scenario_type, scenario_id,
+          scenario_version_no, status,
           max_rounds, current_round, stop_reason, config_json, summary_json, created_at, started_at, finished_at
         FROM simulation_runs
         WHERE based_on_branch_id = :branch_id
@@ -98,6 +103,8 @@ def find_rerun_by_branch_id(db: Session, branch_id: uuid.UUID) -> SimulationRun 
         based_on_branch_id=row["based_on_branch_id"],
         run_name=row["run_name"],
         scenario_type=row["scenario_type"],
+        scenario_id=row["scenario_id"],
+        scenario_version_no=row["scenario_version_no"],
         status=row["status"],
         max_rounds=row["max_rounds"],
         current_round=row["current_round"],

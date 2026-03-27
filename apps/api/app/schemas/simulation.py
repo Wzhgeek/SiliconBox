@@ -11,7 +11,8 @@ from app.schemas.extraction import TimelineEventItem
 class SimulationCreateRequest(BaseModel):
     run_name: str | None = None
     max_rounds: int = Field(default=3, ge=1, le=10)
-    provider: str | None = None
+    provider: str | None = "llm"
+    mode: str | None = "balanced"
 
 
 class SimulationCreateResponse(BaseModel):
@@ -19,6 +20,8 @@ class SimulationCreateResponse(BaseModel):
     status: str
     current_round: int
     total_events: int
+    provider: str | None = None
+    elapsed_ms: int | None = None
 
 
 class WorldStateItem(BaseModel):
@@ -59,6 +62,7 @@ class SimulationDetailResponse(BaseModel):
     run: SimulationRunItem
     states: list[WorldStateItem]
     events: list[TimelineEventItem]
+    scenario: dict | None = None
     round_summaries: list[dict] = Field(default_factory=list)
 
 

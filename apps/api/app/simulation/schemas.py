@@ -9,6 +9,10 @@ class SimulationRunConfig:
     scenario_type: str
     max_rounds: int
     run_name: str
+    llm_mode: str = "balanced"
+    use_llm_plan: bool = False
+    use_llm_reflection: bool = False
+    use_llm_graph_judge: bool = False
     branching_enabled: bool = True
     branch_threshold: float = 0.7
     save_every_round: bool = True
@@ -23,6 +27,7 @@ class WorldStateSnapshot:
     entity_states: list[dict[str, Any]] = field(default_factory=list)
     relationship_deltas: list[dict[str, Any]] = field(default_factory=list)
     graph_snapshot: dict[str, Any] = field(default_factory=dict)
+    interaction_sessions: list[dict[str, Any]] = field(default_factory=list)
     agent_cognition_logs: list[dict[str, Any]] = field(default_factory=list)
     active_variables: list[dict[str, Any]] = field(default_factory=list)
     recent_event_ids: list[str] = field(default_factory=list)
@@ -36,6 +41,7 @@ class WorldStateSnapshot:
             "entity_states": self.entity_states,
             "relationship_deltas": self.relationship_deltas,
             "graph_snapshot": self.graph_snapshot,
+            "interaction_sessions": self.interaction_sessions,
             "agent_cognition_logs": self.agent_cognition_logs,
             "active_variables": self.active_variables,
             "recent_event_ids": self.recent_event_ids,
@@ -144,6 +150,12 @@ class DecisionResult:
     decision_rationale: str | None = None
     priority_score: float | None = None
     risk_score: float | None = None
+    plan_source_method: str = "template_fallback"
+    reflection_source_method: str = "template_fallback"
+    utterance: str | None = None
+    information_share: list[str] = field(default_factory=list)
+    dialogue_transcript: list[dict[str, Any]] = field(default_factory=list)
+    interaction_session_refs: list[str] = field(default_factory=list)
     reflection_notes: list[str] = field(default_factory=list)
     llm_raw_plan: dict[str, Any] = field(default_factory=dict)
     llm_raw_reflection: dict[str, Any] = field(default_factory=dict)
@@ -162,12 +174,18 @@ class TimelineEventPayload:
     actor_role: str
     action_type: str
     decision_source: str
+    plan_source_method: str = "template_fallback"
+    reflection_source_method: str = "template_fallback"
     llm_error: str | None = None
     decision_summary: str | None = None
     decision_rationale: str | None = None
     selected_action_type: str | None = None
     priority_score: float | None = None
     risk_score: float | None = None
+    utterance: str | None = None
+    information_share: list[str] = field(default_factory=list)
+    dialogue_transcript: list[dict[str, Any]] = field(default_factory=list)
+    interaction_session_refs: list[str] = field(default_factory=list)
     reflection_notes: list[str] = field(default_factory=list)
     llm_raw_plan: dict[str, Any] = field(default_factory=dict)
     llm_raw_reflection: dict[str, Any] = field(default_factory=dict)
@@ -180,12 +198,18 @@ class TimelineEventPayload:
             "actor_role": self.actor_role,
             "action_type": self.action_type,
             "decision_source": self.decision_source,
+            "plan_source_method": self.plan_source_method,
+            "reflection_source_method": self.reflection_source_method,
             "llm_error": self.llm_error,
             "decision_summary": self.decision_summary,
             "decision_rationale": self.decision_rationale,
             "selected_action_type": self.selected_action_type,
             "priority_score": self.priority_score,
             "risk_score": self.risk_score,
+            "utterance": self.utterance,
+            "information_share": self.information_share,
+            "dialogue_transcript": self.dialogue_transcript,
+            "interaction_session_refs": self.interaction_session_refs,
             "reflection_notes": self.reflection_notes,
             "llm_raw_plan": self.llm_raw_plan,
             "llm_raw_reflection": self.llm_raw_reflection,
@@ -230,6 +254,7 @@ class GraphEdgeProposal:
 
 @dataclass(slots=True)
 class GraphJudgeResult:
+    source_method: str = "rule_graph_judge"
     new_nodes: list[GraphNodeProposal] = field(default_factory=list)
     new_edges: list[GraphEdgeProposal] = field(default_factory=list)
     updated_edges: list[GraphEdgeProposal] = field(default_factory=list)
@@ -238,10 +263,65 @@ class GraphJudgeResult:
 
 
 @dataclass(slots=True)
+class InteractionTurn:
+    turn_index: int
+    speaker_agent_id: str
+    speaker_role: str
+    audience_agent_ids: list[str] = field(default_factory=list)
+    text: str = ""
+    intent: str = "inform"
+    shared_information: list[str] = field(default_factory=list)
+    hidden_intent: str | None = None
+    visibility: str = "session"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "turn_index": self.turn_index,
+            "speaker_agent_id": self.speaker_agent_id,
+            "speaker_role": self.speaker_role,
+            "audience_agent_ids": self.audience_agent_ids,
+            "text": self.text,
+            "intent": self.intent,
+            "shared_information": self.shared_information,
+            "hidden_intent": self.hidden_intent,
+            "visibility": self.visibility,
+        }
+
+
+@dataclass(slots=True)
+class InteractionSession:
+    session_id: str
+    round_no: int
+    session_type: str
+    topic: str
+    visibility: str
+    starter_agent_id: str | None
+    participant_agent_ids: list[str] = field(default_factory=list)
+    participant_roles: list[str] = field(default_factory=list)
+    turns: list[InteractionTurn] = field(default_factory=list)
+    outcome: dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "session_id": self.session_id,
+            "round_no": self.round_no,
+            "session_type": self.session_type,
+            "topic": self.topic,
+            "visibility": self.visibility,
+            "starter_agent_id": self.starter_agent_id,
+            "participant_agent_ids": self.participant_agent_ids,
+            "participant_roles": self.participant_roles,
+            "turns": [item.to_dict() for item in self.turns],
+            "outcome": self.outcome,
+        }
+
+
+@dataclass(slots=True)
 class SimulationStepResult:
     round_no: int
     decision_results: list[DecisionResult]
     accepted_actions: list[CandidateAction]
+    interaction_sessions: list[InteractionSession]
     events: list[dict[str, Any]]
     next_state: WorldStateSnapshot
     graph_updates: GraphJudgeResult | None = None

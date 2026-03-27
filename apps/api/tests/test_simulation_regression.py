@@ -5,11 +5,10 @@ import uuid
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from app.agents.contracts import PlanActionsOutput
+from app.agents.contracts import CombinedDecisionOutput
 from app.agents.contracts import GraphJudgeEdge
 from app.agents.contracts import GraphJudgeNode
 from app.agents.contracts import GraphJudgeOutput
-from app.agents.contracts import ReflectionOutput
 from app.agents.context_builder import build_agent_context
 from app.simulation.orchestrator import SimulationOrchestrator
 from app.simulation.graph_judge_engine import GraphJudgeEngine
@@ -60,42 +59,38 @@ class SimulationRegressionTest(unittest.TestCase):
             scenario_type="case_reasoning",
             max_rounds=1,
             run_name="regression",
+            use_llm_plan=True,
+            use_llm_reflection=True,
         )
 
-        plan_results = [
+        combined_results = [
             SimpleNamespace(
-                parsed=PlanActionsOutput(candidate_actions=["collect", "verify"]),
-                raw_content='{"candidate_actions":["collect","verify"]}',
-                raw_json_text='{"candidate_actions":["collect","verify"]}',
-            ),
-            SimpleNamespace(
-                parsed=PlanActionsOutput(candidate_actions=["hide", "deny"]),
-                raw_content='{"candidate_actions":["hide","deny"]}',
-                raw_json_text='{"candidate_actions":["hide","deny"]}',
-            ),
-        ]
-        reflection_results = [
-            SimpleNamespace(
-                parsed=ReflectionOutput(
+                parsed=CombinedDecisionOutput(
+                    candidate_actions=["collect", "verify"],
                     summary="优先收集证据",
                     selected_action_type="collect",
                     rationale="证据不足，先补充客观线索。",
                     priority_score=0.86,
                     risk_score=0.31,
                     confidence=0.9,
+                    utterance="我先核对时间线，再决定下一步。",
+                    information_share=["监控记录存在空白段"],
                     notes=["collect_first"],
                 ),
                 raw_content='{"summary":"优先收集证据","selected_action_type":"collect","rationale":"证据不足，先补充客观线索。","priority_score":0.86,"risk_score":0.31,"confidence":0.9,"notes":["collect_first"]}',
                 raw_json_text='{"summary":"优先收集证据","selected_action_type":"collect","rationale":"证据不足，先补充客观线索。","priority_score":0.86,"risk_score":0.31,"confidence":0.9,"notes":["collect_first"]}',
             ),
             SimpleNamespace(
-                parsed=ReflectionOutput(
+                parsed=CombinedDecisionOutput(
+                    candidate_actions=["hide", "deny"],
                     summary="先隐藏关键痕迹",
                     selected_action_type="hide",
                     rationale="调查压力上升，需要压缩暴露面。",
                     priority_score=0.78,
                     risk_score=0.72,
                     confidence=0.82,
+                    utterance="我没有更多可补充的内容。",
+                    information_share=[],
                     notes=["hide_first"],
                 ),
                 raw_content='{"summary":"先隐藏关键痕迹","selected_action_type":"hide","rationale":"调查压力上升，需要压缩暴露面。","priority_score":0.78,"risk_score":0.72,"confidence":0.82,"notes":["hide_first"]}',
@@ -104,10 +99,7 @@ class SimulationRegressionTest(unittest.TestCase):
         ]
 
         with (
-            patch("app.agents.nodes.plan_actions.get_agent_llm", return_value=object()),
-            patch("app.agents.nodes.reflect_and_score.get_agent_llm", return_value=object()),
-            patch("app.agents.nodes.plan_actions.invoke_structured_json_with_raw", side_effect=plan_results),
-            patch("app.agents.nodes.reflect_and_score.invoke_structured_json_with_raw", side_effect=reflection_results),
+            patch("app.simulation.decision_engine.invoke_structured_json_with_raw", side_effect=combined_results),
         ):
             states, events, branches, summary = orchestrator.run(
                 project_id=uuid.uuid4(),
@@ -122,25 +114,52 @@ class SimulationRegressionTest(unittest.TestCase):
         self.assertEqual(len(events), 4)
         self.assertEqual(branches, [])
         self.assertEqual(summary["decision_source_counts"]["llm_deepseek"], 4)
+        self.assertEqual(summary["llm_usage"]["plan"], "real_llm")
         self.assertEqual(summary["latest_decisions"][0]["selected_action_type"], "collect")
+        self.assertEqual(summary["latest_decisions"][0]["plan_source_method"], "real_llm")
+        self.assertEqual(summary["latest_decisions"][0]["reflection_source_method"], "real_llm")
         self.assertIn("collect_first", summary["latest_decisions"][0]["notes"])
 
         first_payload = events[0].payload_json
         self.assertEqual(first_payload["decision_source"], "llm_deepseek")
+        self.assertEqual(first_payload["plan_source_method"], "real_llm")
+        self.assertEqual(first_payload["reflection_source_method"], "real_llm")
         self.assertEqual(first_payload["decision_summary"], "优先收集证据")
         self.assertEqual(first_payload["selected_action_type"], "collect")
         self.assertEqual(first_payload["priority_score"], 0.86)
         self.assertEqual(first_payload["risk_score"], 0.31)
-        self.assertEqual(first_payload["llm_raw_plan"]["provider"], "deepseek")
-        self.assertEqual(first_payload["llm_raw_reflection"]["provider"], "deepseek")
+        self.assertTrue(first_payload["llm_raw_plan"]["provider"])
+        self.assertTrue(first_payload["llm_raw_reflection"]["provider"])
+        self.assertEqual(first_payload["utterance"], "我先核对时间线，再决定下一步。")
+        self.assertEqual(first_payload["information_share"], ["监控记录存在空白段"])
+        self.assertGreaterEqual(len(first_payload["dialogue_transcript"]), 1)
         self.assertIn("决策总结：优先收集证据。", events[0].description)
         self.assertIn("决策理由：证据不足，先补充客观线索。", events[0].description)
+        self.assertIn("本轮对话：", events[0].description)
         self.assertIn("graph_snapshot", states[0].snapshot_json)
         self.assertIn("agent_cognition_logs", states[0].snapshot_json)
+        self.assertIn("metadata", states[0].snapshot_json["graph_snapshot"])
+        self.assertIn("graph_explanation", states[0].snapshot_json["graph_snapshot"]["metadata"])
         self.assertEqual(states[0].snapshot_json["agent_cognition_logs"][0]["observation_summary"]["round_no"], 1)
         self.assertEqual(states[0].snapshot_json["agent_cognition_logs"][0]["belief_updates"]["beliefs"][0], "initial_belief")
-        self.assertEqual(states[0].snapshot_json["agent_cognition_logs"][0]["llm_raw_plan"]["provider"], "deepseek")
+        self.assertEqual(states[0].snapshot_json["agent_cognition_logs"][0]["final_decision"]["plan_source_method"], "real_llm")
+        self.assertTrue(states[0].snapshot_json["agent_cognition_logs"][0]["llm_raw_plan"]["provider"])
+        self.assertEqual(
+            states[0].snapshot_json["agent_cognition_logs"][0]["final_decision"]["utterance"],
+            "我先核对时间线，再决定下一步。",
+        )
+        self.assertGreaterEqual(
+            len(states[0].snapshot_json["agent_cognition_logs"][0]["dialogue_transcript"]),
+            1,
+        )
+        self.assertIn("interaction_sessions", states[0].snapshot_json)
+        self.assertGreaterEqual(len(states[0].snapshot_json["interaction_sessions"]), 1)
         self.assertGreaterEqual(len(states[0].snapshot_json["graph_snapshot"]["nodes"]), 2)
+        self.assertIn("graph_change_explanation", summary["round_summaries"][0])
+        self.assertIn("interaction_summary", summary["round_summaries"][0])
+        self.assertGreaterEqual(summary["round_summaries"][0]["interaction_summary"]["session_count"], 1)
+        self.assertEqual(summary["stop_reason"], "max_rounds_reached")
+        self.assertEqual(summary["total_rounds"], 1)
 
     def test_rule_engine_applies_information_and_role_constraints(self) -> None:
         witness = _agent("witness", ["speak", "withhold"])
@@ -240,6 +259,8 @@ class SimulationRegressionTest(unittest.TestCase):
         self.assertGreater(next_state.metrics["tension_level"], 0.1)
         self.assertEqual(len(next_state.relationship_deltas), 2)
         self.assertIn("graph_snapshot", next_state.to_dict())
+        self.assertIn("metadata", next_state.graph_snapshot)
+        self.assertIn("last_round_summary", next_state.graph_snapshot["metadata"])
         investigator_state = next(item for item in next_state.agent_states if item["agent_id"] == str(investigator.id))
         self.assertEqual(investigator_state["selected_action"], "collect")
         self.assertIn("collect", investigator_state["last_actions"])
@@ -413,6 +434,7 @@ class SimulationRegressionTest(unittest.TestCase):
                 accepted_actions=[],
                 events=[],
                 agents_by_id={str(investigator.id): investigator},
+                use_llm=True,
             )
 
         self.assertEqual(len(judge_result.new_nodes), 1)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from app.agents.contracts import ReflectionOutput
+from app.agents.llm_client import build_provider_metadata
 from app.agents.llm_client import get_agent_llm
 from app.agents.llm_client import invoke_structured_json_with_raw
 from app.agents.prompts import build_reflection_prompt
@@ -15,18 +16,29 @@ def reflect_and_score(state: dict) -> dict:
             "final_decision": {"summary": "当前无可执行动作", "confidence": 0.0, "selected_action_type": None},
         }
 
-    llm = get_agent_llm()
+    candidate_actions.sort(key=lambda item: item.get("confidence", 0.0), reverse=True)
+    early_decision = _build_fast_path_decision(state, candidate_actions)
+    if early_decision is not None:
+        return early_decision
+
+    project_id = state.get("project_id")
+    llm_mode = state.get("llm_mode")
+    llm_enabled = state.get("use_llm_reflection", False)
+    llm = get_agent_llm("simulation_reflection", project_id=project_id, mode=llm_mode) if llm_enabled else None
     if llm is not None:
         try:
             llm_result = invoke_structured_json_with_raw(
                 ReflectionOutput,
                 build_reflection_prompt(state["agent_context"], candidate_actions),
+                task="simulation_reflection",
+                project_id=project_id,
+                mode=llm_mode,
             )
             result = llm_result.parsed
             return {
                 "reflection_notes": result.notes or [f"selected:{result.selected_action_type or 'unknown'}"],
                 "llm_raw_reflection": {
-                    "provider": "deepseek",
+                    **build_provider_metadata("simulation_reflection", project_id=project_id, mode=llm_mode),
                     "raw_content": llm_result.raw_content,
                     "raw_json_text": llm_result.raw_json_text,
                     "parsed": result.model_dump(),
@@ -48,12 +60,11 @@ def reflect_and_score(state: dict) -> dict:
     else:
         llm_error = "llm_not_configured"
 
-    candidate_actions.sort(key=lambda item: item.get("confidence", 0.0), reverse=True)
     top_action = candidate_actions[0]
     risk_score = _estimate_risk(state["agent_context"]["role_type"], top_action["action_type"])
     return {
         "reflection_notes": [f"selected:{top_action['action_type']}"],
-        "llm_raw_reflection": {"provider": "fallback", "error": llm_error},
+        "llm_raw_reflection": {"provider": "fallback" if llm_enabled else "llm_disabled", "error": llm_error},
         "final_decision": {
             "summary": f"优先执行 {top_action['action_type']}",
             "selected_action_type": top_action["action_type"],
@@ -63,6 +74,26 @@ def reflect_and_score(state: dict) -> dict:
             "confidence": top_action.get("confidence", 0.0),
         },
     }
+
+
+def _build_fast_path_decision(state: dict, candidate_actions: list[dict]) -> dict | None:
+    top_action = candidate_actions[0]
+    second_confidence = candidate_actions[1].get("confidence", 0.0) if len(candidate_actions) > 1 else 0.0
+    top_confidence = top_action.get("confidence", 0.0)
+    if len(candidate_actions) == 1 or top_confidence >= 0.9 or (top_confidence - second_confidence) >= 0.22:
+        return {
+            "reflection_notes": [f"fast_path_selected:{top_action['action_type']}"],
+            "llm_raw_reflection": {"provider": "not_used", "reason": "confidence_fast_path"},
+            "final_decision": {
+                "summary": f"优先执行 {top_action['action_type']}",
+                "selected_action_type": top_action["action_type"],
+                "rationale": "当前最高置信动作优势明显，跳过额外反思以提升速度。",
+                "priority_score": round(min(1.0, top_confidence + 0.08), 2),
+                "risk_score": _estimate_risk(state["agent_context"]["role_type"], top_action["action_type"]),
+                "confidence": top_confidence,
+            },
+        }
+    return None
 
 
 def _estimate_risk(role_type: str, action_type: str) -> float:

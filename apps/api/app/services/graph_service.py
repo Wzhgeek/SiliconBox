@@ -44,15 +44,18 @@ class GraphService:
         project = get_project(self.db, project_id)
         if not project:
             raise ValueError("project not found")
-        graph = neo4j_list_graph(str(project_id))
-        if not graph["nodes"] and not graph["edges"] and list_entities(self.db, project_id):
-            return self.sync_project_graph(project_id)
-        return GraphResponse(
-            nodes=[GraphNode(**item) for item in graph["nodes"]],
-            edges=[GraphEdge(**item) for item in graph["edges"]],
-            stats={"node_count": len(graph["nodes"]), "edge_count": len(graph["edges"])},
-            metadata={"storage": "neo4j", "project_id": str(project_id)},
-        )
+        try:
+            graph = neo4j_list_graph(str(project_id))
+            if not graph["nodes"] and not graph["edges"] and list_entities(self.db, project_id):
+                return self.sync_project_graph(project_id)
+            return GraphResponse(
+                nodes=[GraphNode(**item) for item in graph["nodes"]],
+                edges=[GraphEdge(**item) for item in graph["edges"]],
+                stats={"node_count": len(graph["nodes"]), "edge_count": len(graph["edges"])},
+                metadata={"storage": "neo4j", "project_id": str(project_id)},
+            )
+        except Exception as exc:
+            return self._build_postgres_graph(project_id, storage="postgres_fallback", sync_error=type(exc).__name__)
 
     def sync_project_graph(self, project_id: uuid.UUID) -> GraphResponse:
         project = get_project(self.db, project_id)
@@ -61,40 +64,42 @@ class GraphService:
 
         entity_rows = list_entities(self.db, project_id)
         relationship_rows = list_relationships(self.db, project_id)
-        neo4j_clear_project_graph(str(project_id))
+        try:
+            neo4j_clear_project_graph(str(project_id))
 
-        for entity in entity_rows:
-            neo4j_upsert_node(
-                project_id=str(project_id),
-                node_id=str(entity.id),
-                label=entity.name or "",
-                node_type=entity.entity_type or "",
-                attrs={
-                    **(entity.attrs_json or {}),
-                    "entity_code": entity.entity_code or "",
-                    "summary": entity.summary or "",
-                    "description": entity.description or "",
-                    "source_type": "extraction",
-                },
-            )
+            for entity in entity_rows:
+                neo4j_upsert_node(
+                    project_id=str(project_id),
+                    node_id=str(entity.id),
+                    label=entity.name,
+                    node_type=entity.entity_type,
+                    attrs={
+                        **(entity.attrs_json or {}),
+                        "entity_code": entity.entity_code,
+                        "summary": entity.summary,
+                        "description": entity.description,
+                        "source_type": "extraction",
+                    },
+                )
 
-        for relationship in relationship_rows:
-            neo4j_upsert_edge(
-                project_id=str(project_id),
-                edge_id=str(relationship.id),
-                source=str(relationship.from_entity_id),
-                target=str(relationship.to_entity_id),
-                edge_type=relationship.relation_type,
-                weight=relationship.weight,
-                attrs={
-                    **(relationship.attrs_json or {}),
-                    "relation_code": relationship.relation_code,
-                    "confidence_score": relationship.confidence_score,
-                    "source_type": "extraction",
-                },
-            )
-
-        return self.get_graph(project_id)
+            for relationship in relationship_rows:
+                neo4j_upsert_edge(
+                    project_id=str(project_id),
+                    edge_id=str(relationship.id),
+                    source=str(relationship.from_entity_id),
+                    target=str(relationship.to_entity_id),
+                    edge_type=relationship.relation_type,
+                    weight=relationship.weight,
+                    attrs={
+                        **(relationship.attrs_json or {}),
+                        "relation_code": relationship.relation_code,
+                        "confidence_score": relationship.confidence_score,
+                        "source_type": "extraction",
+                    },
+                )
+            return self.get_graph(project_id)
+        except Exception as exc:
+            return self._build_postgres_graph(project_id, storage="postgres_fallback", sync_error=type(exc).__name__)
 
     def create_node(self, project_id: uuid.UUID, payload: GraphNodeCreateRequest) -> GraphNode:
         self._ensure_project(project_id)
@@ -290,3 +295,45 @@ class GraphService:
             if agent.entity_id == entity_id:
                 return agent
         return None
+
+    def _build_postgres_graph(self, project_id: uuid.UUID, *, storage: str, sync_error: str | None = None) -> GraphResponse:
+        entities = list_entities(self.db, project_id)
+        relationships = list_relationships(self.db, project_id)
+        nodes = [
+            GraphNode(
+                id=str(entity.id),
+                label=entity.name,
+                type=entity.entity_type,
+                attrs={
+                    **(entity.attrs_json or {}),
+                    "entity_code": entity.entity_code,
+                    "summary": entity.summary,
+                    "description": entity.description,
+                },
+            )
+            for entity in entities
+        ]
+        edges = [
+            GraphEdge(
+                id=str(relationship.id),
+                source=str(relationship.from_entity_id),
+                target=str(relationship.to_entity_id),
+                type=relationship.relation_type,
+                weight=relationship.weight,
+                attrs={
+                    **(relationship.attrs_json or {}),
+                    "relation_code": relationship.relation_code,
+                    "confidence_score": relationship.confidence_score,
+                },
+            )
+            for relationship in relationships
+        ]
+        metadata = {"storage": storage, "project_id": str(project_id)}
+        if sync_error:
+            metadata["sync_error"] = sync_error
+        return GraphResponse(
+            nodes=nodes,
+            edges=edges,
+            stats={"node_count": len(nodes), "edge_count": len(edges)},
+            metadata=metadata,
+        )

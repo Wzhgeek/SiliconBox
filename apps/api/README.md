@@ -29,6 +29,164 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 
 建议在 `apps/api` 目录执行第 4 步。
 
+## 产品级多供应商 LLM 架构
+
+后端现在支持四层 LLM 架构：
+
+1. `.env`
+   - 作为默认配置来源和启动时 bootstrap 输入
+2. `llm_providers`
+   - 统一供应商注册
+3. `llm_models`
+   - 统一模型目录
+4. `llm_routing_policies`
+   - 统一任务路由策略，支持 `task_type + mode + project override`
+
+运行时原则：
+
+- 业务代码只传：
+  - `task_type`
+  - `mode`
+  - `project_id`
+- 实际使用哪个 provider/model，由路由层统一解析
+- 如果数据库里没有匹配策略，才回退到 `.env`
+
+当前已提供的控制面 API：
+
+```bash
+GET    /api/v1/llm/providers
+POST   /api/v1/llm/providers
+PATCH  /api/v1/llm/providers/{provider_id}
+DELETE /api/v1/llm/providers/{provider_id}
+
+GET    /api/v1/llm/models
+POST   /api/v1/llm/models
+PATCH  /api/v1/llm/models/{model_id}
+DELETE /api/v1/llm/models/{model_id}
+
+GET    /api/v1/llm/routing-policies
+POST   /api/v1/llm/routing-policies
+PATCH  /api/v1/llm/routing-policies/{policy_id}
+DELETE /api/v1/llm/routing-policies/{policy_id}
+
+GET    /api/v1/llm/resolve?task_type=simulation_decision&mode=fast&project_id=<project_id>
+```
+
+推荐的 mode：
+
+- `fast`
+- `balanced`
+- `deep`
+
+典型任务类型包括：
+
+- `extract`
+- `simulation_plan`
+- `simulation_decision`
+- `simulation_reflection`
+- `graph_judge`
+- `report_builder`
+- `report_chat`
+- `dialogue`
+
+## 场景控制面
+
+后端现在支持产品级场景控制面，场景配置不再只能依赖内置 Python adapter。
+
+控制面资源包括：
+
+1. `scenario_definitions`
+2. `scenario_role_templates`
+3. `scenario_rule_configs`
+4. `scenario_interaction_templates`
+5. `scenario_graph_policies`
+6. `scenario_report_templates`
+
+默认会 bootstrap 两个完整示例场景：
+
+- `case_reasoning`
+- `social_opinion`
+
+启动时会自动补齐默认场景的子资源模板，并刷新运行时缓存。
+
+场景 API：
+
+```bash
+GET    /api/v1/scenarios
+POST   /api/v1/scenarios
+GET    /api/v1/scenarios/{scenario_id}
+PATCH  /api/v1/scenarios/{scenario_id}
+DELETE /api/v1/scenarios/{scenario_id}
+GET    /api/v1/scenarios/{scenario_id}/validate
+POST   /api/v1/scenarios/{scenario_id}/publish
+
+GET    /api/v1/scenarios/{scenario_id}/roles
+POST   /api/v1/scenarios/{scenario_id}/roles
+PATCH  /api/v1/scenarios/{scenario_id}/roles/{role_template_id}
+DELETE /api/v1/scenarios/{scenario_id}/roles/{role_template_id}
+
+GET    /api/v1/scenarios/{scenario_id}/rules
+POST   /api/v1/scenarios/{scenario_id}/rules
+PATCH  /api/v1/scenarios/{scenario_id}/rules/{rule_config_id}
+DELETE /api/v1/scenarios/{scenario_id}/rules/{rule_config_id}
+
+GET    /api/v1/scenarios/{scenario_id}/interactions
+POST   /api/v1/scenarios/{scenario_id}/interactions
+PATCH  /api/v1/scenarios/{scenario_id}/interactions/{template_id}
+DELETE /api/v1/scenarios/{scenario_id}/interactions/{template_id}
+
+GET    /api/v1/scenarios/{scenario_id}/graph-policies
+POST   /api/v1/scenarios/{scenario_id}/graph-policies
+PATCH  /api/v1/scenarios/{scenario_id}/graph-policies/{policy_id}
+DELETE /api/v1/scenarios/{scenario_id}/graph-policies/{policy_id}
+
+GET    /api/v1/scenarios/{scenario_id}/report-templates
+POST   /api/v1/scenarios/{scenario_id}/report-templates
+PATCH  /api/v1/scenarios/{scenario_id}/report-templates/{template_id}
+DELETE /api/v1/scenarios/{scenario_id}/report-templates/{template_id}
+```
+
+最小 curl 示例：
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/api/v1/scenarios \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "scenario_type":"organization_conflict",
+    "display_name":"组织冲突",
+    "description":"组织内部多方博弈",
+    "enabled":true,
+    "config_json":{"default_person_role":"participant"}
+  }'
+```
+
+```bash
+curl -s http://127.0.0.1:8000/api/v1/scenarios/<SCENARIO_ID>/validate
+curl -s -X POST http://127.0.0.1:8000/api/v1/scenarios/<SCENARIO_ID>/publish
+```
+
+配置校验失败时会返回结构化错误：
+
+```json
+{
+  "detail": {
+    "code": "invalid_scenario_config",
+    "message": "scenario config validation failed",
+    "scenario_id": "...",
+    "scenario_type": "organization_conflict",
+    "field_errors": [
+      {"field": "interactions", "message": "default interaction template is required"}
+    ]
+  }
+}
+```
+
+运行时规则：
+
+- 新 run 会绑定创建时的场景版本
+- 已运行的 run 不受后续场景编辑影响
+- 运行时缓存只加载通过校验且启用的场景
+
 ## 文件存储约定
 
 上传或导入的项目材料会保存在项目级目录：
@@ -196,8 +354,141 @@ curl http://127.0.0.1:8000/api/v1/projects/<project_id>/simulations/<run_id>/gra
   - `run_id`
   - `round_no`
   - `requested_round_no`
-  - `event_node_count`
-  - `dynamic_edge_count`
+- `event_node_count`
+- `dynamic_edge_count`
+
+## Run 场景版本绑定
+
+每次 simulation run 会记录：
+
+- `scenario_id`
+- `scenario_type`
+- `scenario_version_no`
+- `scenario_snapshot_summary`
+- `base_graph_summary`
+
+这些字段会出现在：
+
+- `GET /api/v1/projects/{project_id}/simulations/{run_id}`
+- `GET /api/v1/projects/{project_id}/simulations/{run_id}/rounds`
+- `GET /api/v1/projects/{project_id}/dashboard`
+- 报告 JSON 的 `scenario` 区块
+
+这样可以保证：
+
+- 新 run 永远绑定创建当时的场景版本
+- 报告和回放都能解释“本次 simulation 是基于哪版场景定义”
+
+## 报告交付与导出
+
+报告现在是完整交付视图，而不只是 run 明细的附属品。固定顶层 schema 包括：
+
+- `project`
+- `run`
+- `scenario`
+- `executive_summary`
+- `round_overview`
+- `key_turning_points`
+- `agent_analysis`
+- `graph_evolution_analysis`
+- `interaction_analysis`
+- `intervention_branch_analysis`
+- `risks_uncertainties`
+- `evidence_index`
+- `citation_index`
+- `report_source_method`
+- `generation_metrics`
+
+报告接口：
+
+```bash
+POST /api/v1/projects/{project_id}/reports
+GET  /api/v1/projects/{project_id}/reports
+GET  /api/v1/projects/{project_id}/reports/{report_id}
+GET  /api/v1/projects/{project_id}/reports/{report_id}/download
+POST /api/v1/projects/{project_id}/reports/{report_id}/chat
+```
+
+报告创建的 `mode` 建议：
+
+- `fast`
+  - 默认模式
+  - 使用更轻的 LLM 路由和更小的 prompt
+  - 由 LLM 生成执行摘要，其他结构化部分由系统稳定拼装
+- `balanced`
+  - 兼顾速度和表达质量
+- `deep`
+  - 预留给更重的模型和更长上下文
+
+下载格式：
+
+- `format=md`
+- `format=json`
+- `format=pdf`
+
+示例：
+
+```bash
+curl -s http://127.0.0.1:8000/api/v1/projects/<PROJECT_ID>/reports/<REPORT_ID>/download
+curl -s http://127.0.0.1:8000/api/v1/projects/<PROJECT_ID>/reports/<REPORT_ID>/download?format=json
+curl -o report.pdf http://127.0.0.1:8000/api/v1/projects/<PROJECT_ID>/reports/<REPORT_ID>/download?format=pdf
+```
+
+设计目标是：
+
+- 用户可以只阅读 report，不必查看底层 run detail
+- `interaction_analysis` 会直接纳入 transcript / interaction outcome 摘要
+- `citation_index` 会给出 round / event / graph explanation 线索
+
+## 观测与 Tracing
+
+后端现在把 LLM 调用和 simulation 阶段指标持久化到数据库。
+
+观测 API：
+
+```bash
+GET /api/v1/observability/llm-calls
+GET /api/v1/observability/llm-calls/{trace_id}
+GET /api/v1/observability/simulations/{run_id}/metrics
+GET /api/v1/observability/scenario-errors
+```
+
+`llm_call_traces` 记录：
+
+- `task_type`
+- `mode`
+- `provider_code`
+- `model_code`
+- `source_method`
+- `latency_ms`
+- `prompt_tokens`
+- `completion_tokens`
+- `total_tokens`
+- `cache_hit`
+- `fallback_used`
+- `status`
+- `error_code/error_message`
+
+说明：
+
+- 真实命中模型时，`source_method` 通常是 `real_llm`
+- 命中缓存时，`source_method` 会是 `cache_hit`
+- 超时或结构化失败回退时，会记录 `template_fallback`
+- `report_builder` 当前采用“极简 LLM 执行摘要 + 固定 schema 拼装”的策略，以降低真实调用超时风险
+
+`simulation_run_metrics` 记录：
+
+- `decision_phase_ms`
+- `rule_phase_ms`
+- `interaction_phase_ms`
+- `event_phase_ms`
+- `graph_judge_phase_ms`
+- `state_update_phase_ms`
+- `report_build_ms`
+- `graph_update_source_counts`
+- `fallback_counts`
+
+场景配置校验失败也会写入 `scenario_config_errors`，可通过观测接口查询。
 
 节点中的 `attrs.dynamic_state` / `attrs.agent_state` 会带当前轮次下的状态信息，例如：
 

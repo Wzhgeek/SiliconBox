@@ -70,6 +70,7 @@ class AgentSessionRound(BaseModel):
     belief_updates: dict = Field(default_factory=dict)
     candidate_actions: list[dict] = Field(default_factory=list)
     final_decision: dict = Field(default_factory=dict)
+    dialogue_transcript: list[dict] = Field(default_factory=list)
     reflection_notes: list[str] = Field(default_factory=list)
     llm_raw_plan: dict = Field(default_factory=dict)
     llm_raw_reflection: dict = Field(default_factory=dict)

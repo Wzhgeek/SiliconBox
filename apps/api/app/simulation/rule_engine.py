@@ -3,6 +3,7 @@ from __future__ import annotations
 from app.simulation.schemas import CandidateAction
 from app.simulation.schemas import RuleCheckResult
 from app.simulation.schemas import WorldStateSnapshot
+from app.simulation.scenario_adapters import get_scenario_adapter
 from app.simulation.scenario_templates import get_scenario_template
 
 
@@ -20,8 +21,7 @@ class RuleEngine:
         role_actions_in_round: dict[str, int] = {}
         round_no = world_state.round_no
         scenario_type = world_state.metrics.get("scenario_type", "case_reasoning")
-        investigation_progress = float(world_state.metrics.get("investigation_progress", 0))
-        public_sentiment = float(world_state.metrics.get("public_sentiment", 0))
+        adapter = get_scenario_adapter(scenario_type)
         template = get_scenario_template(scenario_type)
         role_quota = template.get("role_round_quota", {})
         rule_flags = template.get("rule_flags", {})
@@ -44,30 +44,14 @@ class RuleEngine:
                 rejected_actions.append({"action": action.to_dict(), "reason": "no_recent_events_to_verify"})
                 continue
 
-            if (
-                rule_flags.get("witness_requires_progress_to_speak")
-                and agent.role_type == "witness"
-                and action.action_type == "speak"
-                and investigation_progress < 1
-            ):
-                rejected_actions.append({"action": action.to_dict(), "reason": "witness_not_ready_to_speak"})
-                continue
-
-            if (
-                agent.role_type == "suspect"
-                and action.action_type == "hide"
-                and investigation_progress >= float(rule_flags.get("suspect_hide_window_closes_at_progress", 4))
-            ):
-                rejected_actions.append({"action": action.to_dict(), "reason": "suspect_hide_window_closed"})
-                continue
-
-            if (
-                scenario_type == "social_opinion"
-                and agent.role_type == "official"
-                and action.action_type == "respond"
-                and public_sentiment < float(rule_flags.get("official_response_min_sentiment", 0.15))
-            ):
-                rejected_actions.append({"action": action.to_dict(), "reason": "response_too_early"})
+            adapter_rejection = adapter.should_reject_action(
+                action=action,
+                agent=agent,
+                world_state=world_state,
+                rule_flags=rule_flags,
+            )
+            if adapter_rejection:
+                rejected_actions.append({"action": action.to_dict(), "reason": adapter_rejection})
                 continue
 
             if role_actions_in_round.get(agent.role_type, 0) >= int(role_quota.get(agent.role_type, 2)):

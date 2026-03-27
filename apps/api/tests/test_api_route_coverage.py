@@ -401,6 +401,7 @@ class ApiRouteCoverageTest(unittest.TestCase):
             report_service_cls.return_value.create.return_value = {"report_id": self.report_id, "status": "ready"}
             report_service_cls.return_value.list.return_value = [report]
             report_service_cls.return_value.get.return_value = report
+            report_service_cls.return_value.render_pdf.return_value = b"%PDF-1.4\n"
             report_service_cls.return_value.chat.return_value = {
                 "answer": "report answer",
                 "citations": [{"round_no": 1, "event_code": "sim_test_01"}],
@@ -436,6 +437,7 @@ class ApiRouteCoverageTest(unittest.TestCase):
             report_detail_resp = self.client.get(f"/api/v1/projects/{self.project_id}/reports/{self.report_id}")
             report_download_md_resp = self.client.get(f"/api/v1/projects/{self.project_id}/reports/{self.report_id}/download")
             report_download_json_resp = self.client.get(f"/api/v1/projects/{self.project_id}/reports/{self.report_id}/download?format=json")
+            report_download_pdf_resp = self.client.get(f"/api/v1/projects/{self.project_id}/reports/{self.report_id}/download?format=pdf")
             report_chat_resp = self.client.post(
                 f"/api/v1/projects/{self.project_id}/reports/{self.report_id}/chat",
                 json={"message": "请总结"},
@@ -445,7 +447,7 @@ class ApiRouteCoverageTest(unittest.TestCase):
             sim_create_resp, sim_detail_resp, sim_rounds_resp, sim_round_resp, sim_interactions_resp, sim_stream_resp,
             sim_graph_resp, sim_round_graph_resp, intervention_create_resp, interventions_resp,
             intervention_apply_resp, branches_resp, report_create_resp, reports_resp, report_detail_resp,
-            report_download_md_resp, report_download_json_resp, report_chat_resp
+            report_download_md_resp, report_download_json_resp, report_download_pdf_resp, report_chat_resp
         ):
             self.assertEqual(resp.status_code, 200)
 
