@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Silicon Sandbox API",
-    "version": "0.1.0"
+    "version": "0.0.2"
   },
   "paths": {
     "/api/v1/health": {
@@ -180,6 +180,49 @@
         }
       }
     },
+    "/api/v1/llm/providers/{provider_id}/sync-models": {
+      "post": {
+        "tags": [
+          "llm"
+        ],
+        "summary": "Sync Provider Models Endpoint",
+        "operationId": "sync_provider_models_endpoint_api_v1_llm_providers__provider_id__sync_models_post",
+        "parameters": [
+          {
+            "name": "provider_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Provider Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_dict_str__int__"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/llm/models": {
       "get": {
         "tags": [
@@ -317,6 +360,49 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_dict_str__str__"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/llm/models/{model_id}/connectivity-test": {
+      "post": {
+        "tags": [
+          "llm"
+        ],
+        "summary": "Test Model Connectivity Endpoint",
+        "operationId": "test_model_connectivity_endpoint_api_v1_llm_models__model_id__connectivity_test_post",
+        "parameters": [
+          {
+            "name": "model_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Model Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_LLMModelConnectivityResponse_"
                 }
               }
             }
@@ -2496,6 +2582,110 @@
         }
       }
     },
+    "/api/v1/projects/{project_id}/documents/{document_id}": {
+      "delete": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Delete Document Endpoint",
+        "operationId": "delete_document_endpoint_api_v1_projects__project_id__documents__document_id__delete",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Document Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_dict_str__str__"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Get Document Endpoint",
+        "operationId": "get_document_endpoint_api_v1_projects__project_id__documents__document_id__get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Document Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_DocumentItem_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{project_id}/extract": {
       "post": {
         "tags": [
@@ -2533,6 +2723,58 @@
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponse_ExtractResponse_"
                 }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_id}/extract/stream": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Extract Project Stream Endpoint",
+        "description": "SSE：按 LLM 批次推送当前合并图谱，结束后写库并发送 done。",
+        "operationId": "extract_project_stream_endpoint_api_v1_projects__project_id__extract_stream_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExtractRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
               }
             }
           },
@@ -3713,9 +3955,174 @@
             }
           }
         }
+      },
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "List Simulations Endpoint",
+        "operationId": "list_simulations_endpoint_api_v1_projects__project_id__simulations_get",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_list_SimulationRunItem__"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/projects/{project_id}/simulations/{run_id}": {
+      "patch": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Update Simulation Endpoint",
+        "operationId": "update_simulation_endpoint_api_v1_projects__project_id__simulations__run_id__patch",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimulationRunUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_SimulationRunItem_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Delete Simulation Endpoint",
+        "operationId": "delete_simulation_endpoint_api_v1_projects__project_id__simulations__run_id__delete",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponse_dict_str__str__"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
       "get": {
         "tags": [
           "projects"
@@ -4204,59 +4611,6 @@
         }
       }
     },
-    "/api/v1/projects/{project_id}/documents/{document_id}": {
-      "get": {
-        "tags": [
-          "projects"
-        ],
-        "summary": "Get Document Endpoint",
-        "operationId": "get_document_endpoint_api_v1_projects__project_id__documents__document_id__get",
-        "parameters": [
-          {
-            "name": "project_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Project Id"
-            }
-          },
-          {
-            "name": "document_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Document Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponse_DocumentItem_"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/projects/{project_id}/documents/import-demo": {
       "post": {
         "tags": [
@@ -4276,16 +4630,6 @@
             }
           }
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DemoImportRequest"
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -4581,6 +4925,68 @@
         }
       }
     },
+    "/api/v1/projects/{project_id}/reports/{report_id}/chat/stream": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Chat Report Stream Endpoint",
+        "description": "SSE：`token` 增量输出回答文本，`done` 携带 citations（与同步 chat 对齐）。",
+        "operationId": "chat_report_stream_endpoint_api_v1_projects__project_id__reports__report_id__chat_stream_post",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Project Id"
+            }
+          },
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportChatRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/jobs/{job_id}": {
       "get": {
         "tags": [
@@ -4750,6 +5156,31 @@
               }
             ],
             "title": "Provider"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode",
+            "default": "balanced"
+          },
+          "max_agents": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 64.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Agents"
           }
         },
         "type": "object",
@@ -5591,6 +6022,28 @@
         ],
         "title": "ApiResponse[LLMCallTraceItem]"
       },
+      "ApiResponse_LLMModelConnectivityResponse_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "ok"
+          },
+          "data": {
+            "$ref": "#/components/schemas/LLMModelConnectivityResponse"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponse[LLMModelConnectivityResponse]"
+      },
       "ApiResponse_LLMModelItem_": {
         "properties": {
           "code": {
@@ -6075,6 +6528,28 @@
         ],
         "title": "ApiResponse[SimulationRoundsResponse]"
       },
+      "ApiResponse_SimulationRunItem_": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "ok"
+          },
+          "data": {
+            "$ref": "#/components/schemas/SimulationRunItem"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponse[SimulationRunItem]"
+      },
       "ApiResponse_SimulationRunMetricItem_": {
         "properties": {
           "code": {
@@ -6096,6 +6571,32 @@
           "data"
         ],
         "title": "ApiResponse[SimulationRunMetricItem]"
+      },
+      "ApiResponse_dict_str__int__": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "ok"
+          },
+          "data": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponse[dict[str, int]]"
       },
       "ApiResponse_dict_str__str__": {
         "properties": {
@@ -6591,6 +7092,32 @@
         ],
         "title": "ApiResponse[list[ScenarioRuleConfigItem]]"
       },
+      "ApiResponse_list_SimulationRunItem__": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "default": 0
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "default": "ok"
+          },
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/SimulationRunItem"
+            },
+            "type": "array",
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponse[list[SimulationRunItem]]"
+      },
       "ApiResponse_list_TimelineEventItem__": {
         "properties": {
           "code": {
@@ -6761,19 +7288,6 @@
           "created_at"
         ],
         "title": "BranchItem"
-      },
-      "DemoImportRequest": {
-        "properties": {
-          "demo_dataset_code": {
-            "type": "string",
-            "title": "Demo Dataset Code"
-          }
-        },
-        "type": "object",
-        "required": [
-          "demo_dataset_code"
-        ],
-        "title": "DemoImportRequest"
       },
       "DocumentCreateResponse": {
         "properties": {
@@ -7010,6 +7524,30 @@
             ],
             "title": "Mode",
             "default": "balanced"
+          },
+          "max_entities": {
+            "type": "integer",
+            "maximum": 500.0,
+            "minimum": 1.0,
+            "title": "Max Entities",
+            "description": "写入库中的实体数量上限",
+            "default": 20
+          },
+          "max_relationships": {
+            "type": "integer",
+            "maximum": 2000.0,
+            "minimum": 1.0,
+            "title": "Max Relationships",
+            "description": "写入库中的关系数量上限",
+            "default": 20
+          },
+          "max_timeline_events": {
+            "type": "integer",
+            "maximum": 500.0,
+            "minimum": 0.0,
+            "title": "Max Timeline Events",
+            "description": "时间线事件数量上限，0 表示不写时间线",
+            "default": 20
           }
         },
         "type": "object",
@@ -7860,6 +8398,62 @@
         ],
         "title": "LLMCallTraceItem"
       },
+      "LLMModelConnectivityResponse": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "latency_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latency Ms"
+          },
+          "model_code": {
+            "type": "string",
+            "title": "Model Code"
+          },
+          "provider_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Code"
+          },
+          "provider_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Kind"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok",
+          "message",
+          "model_code"
+        ],
+        "title": "LLMModelConnectivityResponse"
+      },
       "LLMModelCreateRequest": {
         "properties": {
           "provider_id": {
@@ -7959,6 +8553,17 @@
           "display_name": {
             "type": "string",
             "title": "Display Name"
+          },
+          "upstream_display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upstream Display Name"
           },
           "model_family": {
             "anyOf": [
@@ -8708,17 +9313,6 @@
               }
             ],
             "title": "Description"
-          },
-          "demo_dataset_code": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Demo Dataset Code"
           }
         },
         "type": "object",
@@ -8846,17 +9440,6 @@
             ],
             "title": "Description"
           },
-          "demo_dataset_code": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Demo Dataset Code"
-          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -8978,17 +9561,6 @@
             ],
             "title": "Description"
           },
-          "demo_dataset_code": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Demo Dataset Code"
-          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -9048,17 +9620,6 @@
               }
             ],
             "title": "Status"
-          },
-          "demo_dataset_code": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Demo Dataset Code"
           }
         },
         "type": "object",
@@ -9137,8 +9698,13 @@
           },
           "report_type": {
             "type": "string",
+            "enum": [
+              "simple",
+              "detailed"
+            ],
             "title": "Report Type",
-            "default": "summary"
+            "description": "报告类型：simple 为单次 LLM 快速报告，detailed 为分 section 详细报告。",
+            "default": "simple"
           },
           "title": {
             "anyOf": [
@@ -9154,13 +9720,19 @@
           "mode": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "enum": [
+                  "fast",
+                  "balanced",
+                  "deep"
+                ]
               },
               {
                 "type": "null"
               }
             ],
             "title": "Mode",
+            "description": "LLM 生成模式，越深通常越慢。",
             "default": "fast"
           }
         },
@@ -9168,7 +9740,8 @@
         "required": [
           "run_id"
         ],
-        "title": "ReportCreateRequest"
+        "title": "ReportCreateRequest",
+        "description": "报告创建参数。\n\nsimple: 单次 LLM 汇总，适合快速交付。\ndetailed: 按 section 分段生成，适合正式分析。"
       },
       "ReportCreateResponse": {
         "properties": {
@@ -10542,6 +11115,25 @@
           "created_at"
         ],
         "title": "SimulationRunMetricItem"
+      },
+      "SimulationRunUpdateRequest": {
+        "properties": {
+          "run_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 255,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Name"
+          }
+        },
+        "type": "object",
+        "title": "SimulationRunUpdateRequest"
       },
       "TimelineEventItem": {
         "properties": {

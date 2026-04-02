@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -7,11 +8,23 @@ from pydantic import Field
 
 
 class ReportCreateRequest(BaseModel):
+    """报告创建参数。
+
+    simple: 单次 LLM 汇总，适合快速交付。
+    detailed: 按 section 分段生成，适合正式分析。
+    """
+
     run_id: UUID
     branch_id: UUID | None = None
-    report_type: str = "summary"
+    report_type: Literal["simple", "detailed"] = Field(
+        default="simple",
+        description="报告类型：simple 为单次 LLM 快速报告，detailed 为分 section 详细报告。",
+    )
     title: str | None = None
-    mode: str | None = "fast"
+    mode: Literal["fast", "balanced", "deep"] | None = Field(
+        default="fast",
+        description="LLM 生成模式，越深通常越慢。",
+    )
 
 
 class ReportCreateResponse(BaseModel):

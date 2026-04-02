@@ -51,7 +51,7 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title=settings.app_name,
         debug=settings.app_debug,
-        version="0.1.0",
+        version="0.0.2",
     )
     app.add_middleware(
         CORSMiddleware,
