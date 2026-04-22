@@ -46,9 +46,7 @@ class StateUpdater:
             metrics["public_sentiment"] = round(min(1.0, metrics.get("public_sentiment", 0.0) + disclosure_delta), 2)
             metrics["attention_level"] = metrics.get("attention_level", 0) + len(events)
         else:
-            metrics["investigation_progress"] = metrics.get("investigation_progress", 0) + len(
-                [action for action in accepted_actions if action.action_type in {"collect", "verify", "question"}]
-            )
+            # investigation_progress 已在上方按动作类型累计，避免重复叠加导致“虚假加速”。
             metrics["witness_cooperation"] = round(min(1.0, metrics.get("witness_cooperation", 0.15) + disclosure_delta), 2)
 
         metrics["tension_level"] = round(min(1.0, metrics.get("tension_level", 0.1) + tension_delta), 2)

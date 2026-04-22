@@ -17,9 +17,12 @@ def reflect_and_score(state: dict) -> dict:
         }
 
     candidate_actions.sort(key=lambda item: item.get("confidence", 0.0), reverse=True)
-    early_decision = _build_fast_path_decision(state, candidate_actions)
-    if early_decision is not None:
-        return early_decision
+    local_metrics = ((state.get("agent_context") or {}).get("observation") or {}).get("local_metrics", {})
+    exploration_mode = bool(local_metrics.get("exploration_mode", False))
+    if not exploration_mode:
+        early_decision = _build_fast_path_decision(state, candidate_actions)
+        if early_decision is not None:
+            return early_decision
 
     project_id = state.get("project_id")
     llm_mode = state.get("llm_mode")

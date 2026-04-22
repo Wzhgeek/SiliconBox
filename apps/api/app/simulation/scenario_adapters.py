@@ -13,7 +13,12 @@ class BaseScenarioAdapter:
     initial_metrics: dict[str, float | int] = {"tension_level": 0.1}
     role_round_quota: dict[str, int] = {}
     rule_flags: dict[str, float | int | bool] = {}
-    termination_rules: dict[str, float | int | str] = {"min_information_gain": 0}
+    termination_rules: dict[str, float | int | str] = {
+        "min_information_gain": 0,
+        "low_gain_threshold": 1,
+        "low_gain_rounds_to_stop": 2,
+        "exploration_trigger_rounds": 1,
+    }
 
     def to_template(self) -> dict:
         return {
@@ -221,6 +226,9 @@ class CaseReasoningAdapter(BaseScenarioAdapter):
     }
     termination_rules = {
         "min_information_gain": 0,
+        "low_gain_threshold": 1,
+        "low_gain_rounds_to_stop": 2,
+        "exploration_trigger_rounds": 1,
         "goal_metric": "investigation_progress",
         "goal_threshold": 8,
     }
@@ -495,6 +503,9 @@ class SocialOpinionAdapter(BaseScenarioAdapter):
     }
     termination_rules = {
         "min_information_gain": 0,
+        "low_gain_threshold": 1,
+        "low_gain_rounds_to_stop": 2,
+        "exploration_trigger_rounds": 1,
         "goal_metric": "attention_level",
         "goal_threshold": 12,
     }

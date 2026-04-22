@@ -5,6 +5,22 @@ from uuid import UUID
 from pydantic import BaseModel
 from pydantic import ConfigDict
 from pydantic import Field
+from pydantic import field_validator
+
+
+_REPORT_TYPE_ALIASES = {
+    "simple": "simple",
+    "summary": "simple",
+    "detailed": "detailed",
+    "causal": "detailed",
+    "branch_compare": "detailed",
+    "intervention": "detailed",
+}
+
+
+def _normalize_report_type(raw: str | None) -> str:
+    normalized = str(raw or "simple").strip().lower()
+    return _REPORT_TYPE_ALIASES.get(normalized, "simple")
 
 
 class ReportCreateRequest(BaseModel):
@@ -26,6 +42,11 @@ class ReportCreateRequest(BaseModel):
         description="LLM 生成模式，越深通常越慢。",
     )
 
+    @field_validator("report_type", mode="before")
+    @classmethod
+    def normalize_report_type_for_create(cls, value: str | None) -> str:
+        return _normalize_report_type(value)
+
 
 class ReportCreateResponse(BaseModel):
     report_id: UUID
@@ -39,13 +60,18 @@ class ReportItem(BaseModel):
     project_id: UUID
     run_id: UUID | None = None
     branch_id: UUID | None = None
-    report_type: str
+    report_type: Literal["simple", "detailed"]
     title: str
     status: str
     report_json: dict
     markdown_content: str | None = None
     created_at: datetime
     updated_at: datetime
+
+    @field_validator("report_type", mode="before")
+    @classmethod
+    def normalize_report_type_for_item(cls, value: str | None) -> str:
+        return _normalize_report_type(value)
 
 
 class ReportChatRequest(BaseModel):

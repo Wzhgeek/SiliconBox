@@ -37,6 +37,7 @@ def build_plan_actions_prompt(agent_context: dict) -> str:
         "你的输出必须包含足够多的自然语言细节（可包含不确定性与假设），以便后续抽取新的实体、关系、动机与证据线索。"
         "reason 建议 2-5 句，包含：你观察到的关键事实/线索、你对人物关系的推断（可用“可能/倾向于/不排除”），以及下一步你想验证什么。"
         "utterance/information_share 若可生成，请尽量输出包含真实人名/称谓/关系的自然语言。"
+        "若 local_metrics.exploration_mode=true 或 stagnation_rounds>0，请优先避免重复 memory_trace.selected_action，至少给出一个不同动作并说明新增验证假设。"
         "不要解释，不要输出 Markdown，不要输出代码块。"
         "只返回一个 JSON 对象，格式为："
         '{"candidate_actions":[{"action_type":"...","reason":"...","confidence":0.0,"expected_effects":["..."],"preconditions":["..."],"parameters":{},"target_entity_id":null,"target_event_id":null}]}。'
@@ -53,6 +54,7 @@ def build_reflection_prompt(agent_context: dict, candidate_actions: list[dict]) 
         "summary/rationale 可以更长（各 2-5 句），允许写出你对人物关系与动机的推断（含不确定性），并点出可能的新实体/关系线索。"
         "utterance 必须是自然语言台词，尽量包含具体人名/称谓/组织/地点/物品等可抽取信息；information_share 输出 3-8 条短句（允许假设与置信度）。"
         "如果 persona.private_truth 存在，你需要把它视为角色的私有真实动机来源，但不要在输出中直接泄露隐藏事实。"
+        "若 local_metrics.exploration_mode=true 或 stagnation_rounds>0，优先选择与上一轮不同的动作，并在 rationale 中显式说明这次尝试要验证的新增线索。"
         "不要解释，不要输出 Markdown，不要输出代码块。"
         "只返回一个 JSON 对象，格式为："
         '{"summary":"...","selected_action_type":"...","rationale":"...","priority_score":0.0,"risk_score":0.0,"confidence":0.0,"utterance":"...","information_share":["..."],"notes":["..."]}。'
@@ -83,6 +85,7 @@ def build_combined_decision_prompt(agent_context: dict) -> str:
         "persona.private_truth 只属于当前角色自己。你必须据此建模角色行为，但除非动作本身要求暴露，否则不要直接公开隐藏事实。"
         "同时请给出一句适合本轮交流场景的发言 utterance（尽量具体、包含人名/关系/事实点），以及本轮会主动分享的信息点 information_share（3-8 条，允许包含假设与置信度表述）。"
         "你的输出必须包含足够多的自然语言细节（可包含不确定性与假设），以便后续抽取新的实体、关系、动机与证据线索。"
+        "若 local_metrics.exploration_mode=true 或 stagnation_rounds>0，请避免重复 memory_trace.selected_action，至少输出一个探索型动作并写清要验证的新假设。"
         "不要输出 Markdown，不要输出代码块。"
         "只返回一个 JSON 对象，格式为："
         '{"candidate_actions":[{"action_type":"...","reason":"...","confidence":0.0,"expected_effects":["..."],"preconditions":["..."],"parameters":{},"target_entity_id":null,"target_event_id":null}],'

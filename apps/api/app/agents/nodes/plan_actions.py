@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import random
+
 from app.agents.contracts import PlanActionsOutput
 from app.agents.llm_client import build_provider_metadata
 from app.agents.llm_client import get_agent_llm
@@ -17,6 +19,11 @@ def plan_actions(state: dict) -> dict:
     llm_error: str | None = None
     project_id = state.get("project_id")
     llm_mode = state.get("llm_mode")
+    local_metrics = (agent_context.get("observation") or {}).get("local_metrics", {})
+    memory_trace = dict(agent_context.get("memory_trace") or {})
+    exploration_mode = bool(local_metrics.get("exploration_mode", False))
+    stagnation_rounds = int(local_metrics.get("stagnation_rounds", 0) or 0)
+    last_selected_action = str(memory_trace.get("selected_action") or "").strip() or None
 
     llm_enabled = state.get("use_llm", True)
     llm = get_agent_llm("simulation_plan", project_id=project_id, mode=llm_mode) if llm_enabled else None
@@ -72,6 +79,14 @@ def plan_actions(state: dict) -> dict:
                     }
                 )
             if valid_actions:
+                if exploration_mode:
+                    valid_actions = _apply_exploration_bias(
+                        valid_actions,
+                        agent_id=agent_context["agent_id"],
+                        round_no=round_no,
+                        stagnation_rounds=stagnation_rounds,
+                        last_selected_action=last_selected_action,
+                    )
                 return {
                     "candidate_actions": valid_actions,
                     "llm_raw_plan": {
@@ -85,20 +100,29 @@ def plan_actions(state: dict) -> dict:
             # Fall back to deterministic planning to keep the engine available.
             llm_error = f"{type(exc).__name__}: {exc}"
 
-    primary_action = action_space[0]
-    secondary_action = action_space[1] if len(action_space) > 1 else primary_action
+    primary_action, secondary_action = _pick_fallback_actions(
+        action_space=action_space,
+        agent_id=agent_context["agent_id"],
+        round_no=round_no,
+        exploration_mode=exploration_mode,
+        stagnation_rounds=stagnation_rounds,
+        last_selected_action=last_selected_action,
+    )
+    decision_source = "fallback_explore" if exploration_mode else "fallback_rule"
+    primary_confidence = 0.72 if exploration_mode else 0.82
+    secondary_confidence = 0.62 if exploration_mode else 0.68
 
     actions = [
         {
             "actor_agent_id": agent_context["agent_id"],
             "actor_entity_id": agent_context["entity_id"],
             "action_type": primary_action,
-            "decision_source": "fallback_rule",
+            "decision_source": decision_source,
             "target_entity_id": None,
             "target_event_id": None,
             "parameters": {"round_no": round_no, "priority": 1},
             "reason": _build_fallback_reason(agent_context, primary_action, round_no),
-            "confidence": 0.82,
+            "confidence": primary_confidence,
             "llm_error": llm_error,
             "preconditions": [],
             "expected_effects": [f"improve_{agent_context['role_type']}_position"],
@@ -111,12 +135,12 @@ def plan_actions(state: dict) -> dict:
                 "actor_agent_id": agent_context["agent_id"],
                 "actor_entity_id": agent_context["entity_id"],
                 "action_type": secondary_action,
-                "decision_source": "fallback_rule",
+                "decision_source": decision_source,
                 "target_entity_id": None,
                 "target_event_id": None,
                 "parameters": {"round_no": round_no, "priority": 2},
                 "reason": _build_fallback_reason(agent_context, secondary_action, round_no),
-                "confidence": 0.68,
+                "confidence": secondary_confidence,
                 "llm_error": llm_error,
                 "preconditions": [],
                 "expected_effects": [f"expand_{agent_context['role_type']}_options"],
@@ -133,3 +157,53 @@ def plan_actions(state: dict) -> dict:
 
 def _build_fallback_reason(agent_context: dict, action_type: str, round_no: int) -> str:
     return build_action_reason(agent_context["role_type"], action_type, round_no)
+
+
+def _pick_fallback_actions(
+    *,
+    action_space: list[str],
+    agent_id: str,
+    round_no: int,
+    exploration_mode: bool,
+    stagnation_rounds: int,
+    last_selected_action: str | None,
+) -> tuple[str, str]:
+    primary_action = action_space[0]
+    secondary_action = action_space[1] if len(action_space) > 1 else primary_action
+    if not exploration_mode or len(action_space) <= 1:
+        return primary_action, secondary_action
+
+    rng = random.Random(f"{agent_id}:{round_no}:{stagnation_rounds}:fallback")
+    candidate_pool = [item for item in action_space if item != last_selected_action] if last_selected_action else list(action_space)
+    if not candidate_pool:
+        candidate_pool = list(action_space)
+    primary_action = rng.choice(candidate_pool)
+    secondary_pool = [item for item in action_space if item != primary_action]
+    secondary_action = rng.choice(secondary_pool) if secondary_pool else primary_action
+    return primary_action, secondary_action
+
+
+def _apply_exploration_bias(
+    actions: list[dict],
+    *,
+    agent_id: str,
+    round_no: int,
+    stagnation_rounds: int,
+    last_selected_action: str | None,
+) -> list[dict]:
+    if len(actions) <= 1:
+        return actions
+    rng = random.Random(f"{agent_id}:{round_no}:{stagnation_rounds}:bias")
+    adjusted: list[dict] = []
+    for item in actions:
+        clone = dict(item)
+        score = float(clone.get("confidence", 0.0))
+        if last_selected_action and clone.get("action_type") == last_selected_action:
+            score -= 0.16
+        else:
+            score += 0.06 + min(0.08, 0.02 * max(stagnation_rounds, 1))
+        score += rng.uniform(-0.03, 0.03)
+        clone["confidence"] = round(min(0.99, max(0.05, score)), 2)
+        adjusted.append(clone)
+    adjusted.sort(key=lambda item: float(item.get("confidence", 0.0)), reverse=True)
+    return adjusted

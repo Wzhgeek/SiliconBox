@@ -203,6 +203,9 @@ class ExtractionService:
             documents = [item for item in documents if item.id in document_ids_set]
         if not documents:
             raise ValueError("no documents available for extraction")
+        extractable_documents = self._documents_with_content(documents)
+        if not extractable_documents:
+            raise ValueError(self._build_no_content_error(documents))
 
         extractor = LLMExtractor(project_id=project_id, mode=mode)
         result = extractor.extract(
@@ -214,7 +217,7 @@ class ExtractionService:
                     "content_text": doc.content_text,
                     "file_type": doc.file_type,
                 }
-                for doc in documents
+                for doc in extractable_documents
             ],
             max_entities=max_entities,
             max_relationships=max_relationships,
@@ -222,7 +225,7 @@ class ExtractionService:
         )
         return self._persist_extraction_output(
             project=project,
-            documents=documents,
+            documents=extractable_documents,
             result=result,
             extractor=extractor,
             mode=mode,
@@ -383,6 +386,9 @@ class ExtractionService:
             documents = [item for item in documents if item.id in document_ids_set]
         if not documents:
             raise ValueError("no documents available for extraction")
+        extractable_documents = self._documents_with_content(documents)
+        if not extractable_documents:
+            raise ValueError(self._build_no_content_error(documents))
 
         doc_payloads = [
             {
@@ -391,7 +397,7 @@ class ExtractionService:
                 "content_text": doc.content_text,
                 "file_type": doc.file_type,
             }
-            for doc in documents
+            for doc in extractable_documents
         ]
         extractor = LLMExtractor(project_id=project_id, mode=mode)
         prepared = extractor._prepare_documents(doc_payloads)
@@ -459,7 +465,7 @@ class ExtractionService:
             executor.shutdown(wait=False)
         done = self._persist_extraction_output(
             project=project,
-            documents=documents,
+            documents=extractable_documents,
             result=result,
             extractor=extractor,
             mode=mode,
@@ -476,3 +482,34 @@ class ExtractionService:
             "relationship_count": done["relationship_count"],
             "timeline_event_count": done["timeline_event_count"],
         }
+
+    @staticmethod
+    def _documents_with_content(documents: list) -> list:
+        return [doc for doc in documents if str(getattr(doc, "content_text", "") or "").strip()]
+
+    @staticmethod
+    def _build_no_content_error(documents: list) -> str:
+        failed = 0
+        pending = 0
+        success_empty = 0
+        samples: list[str] = []
+        for item in documents[:4]:
+            status = str(getattr(item, "parse_status", "") or "unknown")
+            error = str(getattr(item, "parse_error", "") or "").strip()
+            name = str(getattr(item, "name", "") or "document")
+            if status == "failed":
+                failed += 1
+            elif status in {"pending", "running"}:
+                pending += 1
+            else:
+                success_empty += 1
+            detail = f"{name}(status={status}"
+            if error:
+                detail += f",error={error[:80]}"
+            detail += ")"
+            samples.append(detail)
+        return (
+            "no parsed document content available for extraction; "
+            f"failed={failed}, pending_or_running={pending}, success_but_empty={success_empty}; "
+            f"samples=[{'; '.join(samples)}]"
+        )

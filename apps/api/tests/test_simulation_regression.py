@@ -10,6 +10,7 @@ from app.agents.contracts import GraphJudgeEdge
 from app.agents.contracts import GraphJudgeNode
 from app.agents.contracts import GraphJudgeOutput
 from app.agents.context_builder import build_agent_context
+from app.agents.nodes.plan_actions import plan_actions
 from app.simulation.orchestrator import SimulationOrchestrator
 from app.simulation.graph_judge_engine import GraphJudgeEngine
 from app.simulation.rule_engine import RuleEngine
@@ -344,6 +345,29 @@ class SimulationRegressionTest(unittest.TestCase):
         self.assertEqual(len(context.observation.graph_neighbors), 1)
         self.assertEqual(context.memory_trace["graph_neighbor_count"], 1)
 
+    def test_plan_actions_enables_exploration_bias_when_stagnating(self) -> None:
+        state = {
+            "use_llm": False,
+            "agent_context": {
+                "agent_id": "agent-1",
+                "entity_id": "entity-1",
+                "role_type": "investigator",
+                "action_space": ["collect", "verify", "question"],
+                "memory_trace": {"selected_action": "collect"},
+                "observation": {
+                    "round_no": 4,
+                    "local_metrics": {
+                        "exploration_mode": True,
+                        "stagnation_rounds": 2,
+                    },
+                },
+            },
+        }
+
+        result = plan_actions(state)
+        self.assertEqual(result["candidate_actions"][0]["decision_source"], "fallback_explore")
+        self.assertNotEqual(result["candidate_actions"][0]["action_type"], "collect")
+
     def test_graph_judge_creates_objective_edges_from_interactions(self) -> None:
         investigator = _agent("investigator", ["collect", "question"])
         witness = _agent("witness", ["speak", "withhold"])
@@ -441,6 +465,39 @@ class SimulationRegressionTest(unittest.TestCase):
         self.assertEqual(judge_result.new_nodes[0].label, "新增证据碎片")
         self.assertEqual(len(judge_result.new_edges), 1)
         self.assertEqual(judge_result.new_edges[0].edge_type, "discovers")
+
+    def test_orchestrator_can_stop_on_stagnation_low_gain(self) -> None:
+        investigator = _agent("investigator", ["collect", "verify"])
+        entities = [
+            SimpleNamespace(
+                id=investigator.entity_id,
+                name="调查员",
+                entity_type="person",
+                entity_code="person_001",
+                summary="调查员",
+                attrs_json={},
+            )
+        ]
+        config = SimulationRunConfig(
+            scenario_type="case_reasoning",
+            max_rounds=6,
+            run_name="stagnation_case",
+            use_llm_plan=False,
+            use_llm_reflection=False,
+            use_llm_graph_judge=False,
+        )
+
+        _, _, _, summary = SimulationOrchestrator().run(
+            project_id=uuid.uuid4(),
+            run_id=uuid.uuid4(),
+            config=config,
+            agents=[investigator],
+            entities=entities,
+            relationships=[],
+        )
+
+        self.assertEqual(summary["stop_reason"], "stagnation_low_gain")
+        self.assertLess(summary["total_rounds"], config.max_rounds)
 
 
 if __name__ == "__main__":

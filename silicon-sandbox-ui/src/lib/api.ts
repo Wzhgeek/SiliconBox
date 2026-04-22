@@ -185,11 +185,16 @@ export interface LLMCallTraceItem {
 }
 
 export interface ScenarioItem {
-  id: string; scenario_code: string; name: string;
-  scenario_type: string; description: string | null;
-  status: string; version: number;
+  id: string;
+  scenario_type: string;
+  display_name: string;
+  description: string | null;
+  enabled: boolean;
+  version_no: number;
   config_json: Record<string, unknown>;
-  created_at: string; updated_at: string;
+  published_at: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface JobItem {
@@ -563,14 +568,39 @@ export const api = {
 
   // Scenarios
   listScenarios: () => request<ScenarioItem[]>("/scenarios"),
-  createScenario: (d: { scenario_code: string; name: string; scenario_type: string; description?: string }) =>
-    request<ScenarioItem>("/scenarios", { method: "POST", body: JSON.stringify(d) }),
+  createScenario: (d: {
+    scenario_type: string;
+    display_name: string;
+    description?: string | null;
+    enabled?: boolean;
+    config_json?: Record<string, unknown>;
+  }) => request<ScenarioItem>("/scenarios", { method: "POST", body: JSON.stringify(d) }),
   getScenario: (id: string) => request<ScenarioItem>(`/scenarios/${id}`),
-  updateScenario: (id: string, d: Partial<ScenarioItem>) =>
-    request<ScenarioItem>(`/scenarios/${id}`, { method: "PATCH", body: JSON.stringify(d) }),
+  updateScenario: (
+    id: string,
+    d: {
+      display_name?: string;
+      description?: string | null;
+      enabled?: boolean | null;
+      config_json?: Record<string, unknown> | null;
+    },
+  ) => request<ScenarioItem>(`/scenarios/${id}`, { method: "PATCH", body: JSON.stringify(d) }),
   deleteScenario: (id: string) => request<Record<string, string>>(`/scenarios/${id}`, { method: "DELETE" }),
-  validateScenario: (id: string) => request<{ valid: boolean; errors: string[] }>(`/scenarios/${id}/validate`),
-  publishScenario: (id: string) => request<{ scenario_id: string; version: number }>(`/scenarios/${id}/publish`, { method: "POST" }),
+  validateScenario: (id: string) =>
+    request<{
+      valid: boolean;
+      scenario_id: string | null;
+      scenario_type: string;
+      version_no: number | null;
+      field_errors: { field?: string; message?: string }[];
+    }>(`/scenarios/${id}/validate`),
+  publishScenario: (id: string) =>
+    request<{
+      scenario_id: string;
+      scenario_type: string;
+      version_no: number;
+      published_at: string | null;
+    }>(`/scenarios/${id}/publish`, { method: "POST" }),
 
   // Jobs
   getJob: (id: string) => request<JobItem>(`/jobs/${id}`),

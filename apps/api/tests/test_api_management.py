@@ -13,6 +13,7 @@ from app.api.routes import projects as projects_route
 from app.db.session import get_db
 from app.main import create_app
 from app.services.report_service import ReportService
+from app.services.document_parse_service import DocumentParseResult
 
 
 class ManagementApiTest(unittest.TestCase):
@@ -243,6 +244,53 @@ class ManagementApiTest(unittest.TestCase):
         self.assertIn("attachment;", download_resp.headers.get("content-disposition", ""))
         self.assertEqual(preview_resp.status_code, 200)
         self.assertIn("preview body", preview_resp.text)
+
+    def test_upload_document_parses_pdf_to_markdown(self) -> None:
+        project_id = uuid.uuid4()
+        project = SimpleNamespace(id=project_id, code="demo-project")
+        document_id = uuid.uuid4()
+        document = SimpleNamespace(id=document_id, parse_status="success", parse_error=None)
+        parse_result = DocumentParseResult(
+            content_text="# parsed markdown",
+            parse_status="success",
+            parser="docling",
+            parse_error=None,
+        )
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            with (
+                patch.object(projects_route, "get_project", return_value=project),
+                patch.object(projects_route, "_project_storage_dir", return_value=Path(tmp_dir)),
+                patch.object(projects_route, "create_document", return_value=document) as create_document_mock,
+                patch.object(projects_route, "create_job"),
+                patch.object(projects_route, "DocumentParseService") as parser_cls,
+            ):
+                parser_cls.return_value.parse_file.return_value = parse_result
+                response = self.client.post(
+                    f"/api/v1/projects/{project_id}/documents",
+                    files={"file": ("demo.pdf", b"%PDF-1.4", "application/pdf")},
+                )
+
+        self.assertEqual(response.status_code, 200)
+        parser_cls.return_value.parse_file.assert_called_once()
+        self.assertEqual(create_document_mock.call_args.kwargs["parse_status"], "success")
+        self.assertEqual(create_document_mock.call_args.kwargs["content_text"], "# parsed markdown")
+        self.assertEqual(create_document_mock.call_args.kwargs["file_type"], "pdf")
+
+    def test_upload_document_rejects_unsupported_extension(self) -> None:
+        project_id = uuid.uuid4()
+        project = SimpleNamespace(id=project_id, code="demo-project")
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            with (
+                patch.object(projects_route, "get_project", return_value=project),
+                patch.object(projects_route, "_project_storage_dir", return_value=Path(tmp_dir)),
+            ):
+                response = self.client.post(
+                    f"/api/v1/projects/{project_id}/documents",
+                    files={"file": ("payload.exe", b"binary", "application/octet-stream")},
+                )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("unsupported file type", response.json().get("detail", ""))
 
     def test_agent_crud_endpoints(self) -> None:
         project_id = uuid.uuid4()

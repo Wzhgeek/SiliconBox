@@ -60,6 +60,18 @@ except Exception:  # pragma: no cover - runtime optional dependency
 
 _REPORT_CHAT_CACHE: OrderedDict[tuple[str, str, str], dict] = OrderedDict()
 _REPORT_CHAT_CACHE_LIMIT = 128
+_REPORT_TYPE_TO_STORAGE = {
+    "simple": "summary",
+    "detailed": "causal",
+}
+_REPORT_TYPE_ALIASES = {
+    "simple": "simple",
+    "summary": "simple",
+    "detailed": "detailed",
+    "causal": "detailed",
+    "branch_compare": "detailed",
+    "intervention": "detailed",
+}
 
 
 class ReportService:
@@ -79,7 +91,7 @@ class ReportService:
         round_summaries = list((run.summary_json or {}).get("round_summaries", []))
         mode = getattr(payload, "mode", None) or "fast"
         started = perf_counter()
-        report_type = getattr(payload, "report_type", None) or "simple"
+        report_type = self._normalize_report_type(getattr(payload, "report_type", None))
         if report_type == "detailed":
             report_json = self._build_report_json(
                 project=project,
@@ -106,6 +118,8 @@ class ReportService:
                 mode=mode,
                 report_type=report_type,
             )
+        report_json.setdefault("presentation", {})
+        report_json["presentation"]["report_type"] = report_type
         markdown = self._build_markdown(report_json)
         report_json["generation_metrics"] = {
             **(report_json.get("generation_metrics") or {}),
@@ -117,7 +131,7 @@ class ReportService:
             project_id=project_id,
             run_id=payload.run_id,
             branch_id=payload.branch_id,
-            report_type=report_type,
+            report_type=self._to_storage_report_type(report_type),
             title=payload.title or adapter.report_title(project.name, run.run_name),
             status="ready",
             report_json=report_json,
@@ -129,6 +143,15 @@ class ReportService:
             self.db.add(metric)
             self.db.commit()
         return {"report_id": item.id, "status": item.status}
+
+    @staticmethod
+    def _normalize_report_type(value: str | None) -> str:
+        normalized = str(value or "simple").strip().lower()
+        return _REPORT_TYPE_ALIASES.get(normalized, "simple")
+
+    @staticmethod
+    def _to_storage_report_type(report_type: str) -> str:
+        return _REPORT_TYPE_TO_STORAGE.get(report_type, "summary")
 
     def list(self, *, project_id: uuid.UUID) -> list:
         project = get_project(self.db, project_id)

@@ -82,7 +82,10 @@ def create_document(
     storage_path: str,
     content_text: str | None,
     meta_json: dict,
+    parse_status: str | None = None,
+    parse_error: str | None = None,
 ) -> Document:
+    resolved_parse_status = parse_status or ("success" if content_text else "pending")
     document = Document(
         id=uuid.uuid4(),
         project_id=project_id,
@@ -91,7 +94,8 @@ def create_document(
         file_type=file_type,
         storage_path=storage_path,
         content_text=content_text,
-        parse_status="success" if content_text else "pending",
+        parse_status=resolved_parse_status,
+        parse_error=parse_error,
         meta_json=meta_json,
     )
     db.add(document)

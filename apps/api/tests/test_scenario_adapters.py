@@ -75,6 +75,25 @@ class ScenarioAdapterTests(unittest.TestCase):
         self.assertTrue(should_stop)
         self.assertEqual(reason, "goal_reached")
 
+    def test_termination_engine_stops_after_consecutive_low_gain_rounds(self) -> None:
+        should_stop, reason = TerminationEngine().should_stop(
+            current_round=3,
+            max_rounds=6,
+            accepted_action_count=2,
+            information_gain={"new_information_count": 1, "current_metrics": {"investigation_progress": 2}},
+            scenario_template={
+                "termination_rules": {
+                    "min_information_gain": 0,
+                    "low_gain_threshold": 1,
+                    "low_gain_rounds_to_stop": 2,
+                }
+            },
+            scenario_type="case_reasoning",
+            consecutive_low_gain_rounds=2,
+        )
+        self.assertTrue(should_stop)
+        self.assertEqual(reason, "stagnation_low_gain")
+
     def test_social_opinion_adapter_exposes_interaction_and_report_presentation(self) -> None:
         adapter = get_scenario_adapter("social_opinion")
         self.assertEqual(adapter.public_session_type(4), "public_discussion")

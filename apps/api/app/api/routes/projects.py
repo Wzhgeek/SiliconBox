@@ -99,9 +99,12 @@ from app.schemas.report import ReportChatResponse
 from app.schemas.report import ReportCreateRequest
 from app.schemas.report import ReportCreateResponse
 from app.schemas.report import ReportItem
+from app.services.document_parse_service import DocumentParseService
 from app.services.report_service import ReportService
 
 router = APIRouter(prefix="/projects")
+_SUPPORTED_UPLOAD_FILE_TYPES = frozenset({"pdf", "docx", "txt", "md", "json", "csv"})
+_TEXT_PREVIEW_FILE_TYPES = frozenset({"txt", "md", "json", "csv"})
 
 
 def _build_project_code(name: str) -> str:
@@ -121,7 +124,9 @@ def _resolve_document_content_type(file_type: str) -> str:
         "txt": "text/plain; charset=utf-8",
         "md": "text/markdown; charset=utf-8",
         "json": "application/json",
+        "csv": "text/csv; charset=utf-8",
         "pdf": "application/pdf",
+        "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     }.get(normalized, "application/octet-stream")
 
 
@@ -245,6 +250,11 @@ def upload_document_endpoint(
         raise HTTPException(status_code=404, detail="project not found")
 
     suffix = Path(file.filename or "upload.txt").suffix.lower().lstrip(".") or "txt"
+    if suffix not in _SUPPORTED_UPLOAD_FILE_TYPES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"unsupported file type: {suffix}; supported={','.join(sorted(_SUPPORTED_UPLOAD_FILE_TYPES))}",
+        )
     storage_dir = _project_storage_dir(project.code)
     storage_dir.mkdir(parents=True, exist_ok=True)
     safe_name = Path(file.filename or f"{uuid.uuid4().hex}.{suffix}").name
@@ -252,9 +262,8 @@ def upload_document_endpoint(
     with storage_path.open("wb") as buffer:
         shutil.copyfileobj(file.file, buffer)
 
-    content_text = None
-    if suffix in {"txt", "md", "json"}:
-        content_text = storage_path.read_text(encoding="utf-8")
+    parse_result = DocumentParseService().parse_file(storage_path, suffix)
+    parse_parser = parse_result.parser or "unknown"
 
     document = create_document(
         db,
@@ -263,17 +272,37 @@ def upload_document_endpoint(
         source_type=source_type,
         file_type=suffix,
         storage_path=str(storage_path),
-        content_text=content_text,
-        meta_json={"original_filename": file.filename},
+        content_text=parse_result.content_text,
+        parse_status=parse_result.parse_status,
+        parse_error=parse_result.parse_error,
+        meta_json={
+            "original_filename": file.filename,
+            "parse_parser": parse_parser,
+            "parse_error": parse_result.parse_error,
+        },
     )
+    if document.parse_status == "success":
+        parse_job_status = "success"
+        parse_job_progress = 100
+    elif document.parse_status == "failed":
+        parse_job_status = "failed"
+        parse_job_progress = 100
+    else:
+        parse_job_status = "queued"
+        parse_job_progress = 0
     create_job(
         db,
         project_id=project.id,
         job_type="parse",
-        status="success" if content_text is not None else "queued",
-        progress=100 if content_text is not None else 0,
+        status=parse_job_status,
+        progress=parse_job_progress,
         request_json={"document_id": str(document.id)},
-        result_json={"parse_status": document.parse_status},
+        result_json={
+            "parse_status": document.parse_status,
+            "parse_parser": parse_parser,
+            "parse_error": document.parse_error,
+        },
+        error_message=document.parse_error if parse_job_status == "failed" else None,
     )
     return ApiResponse(data=DocumentCreateResponse(document_id=document.id, parse_status=document.parse_status))
 
@@ -318,7 +347,7 @@ def preview_document_endpoint(
     if not path.exists():
         raise HTTPException(status_code=404, detail="stored file not found")
     content_type = _resolve_document_content_type(document.file_type)
-    if document.file_type.lower() in {"txt", "md", "json"}:
+    if document.file_type.lower() in _TEXT_PREVIEW_FILE_TYPES:
         content = document.content_text if document.content_text is not None else path.read_text(encoding="utf-8")
         return PlainTextResponse(content=content, media_type=content_type)
     disposition = "inline" if mode != "download" else "attachment"

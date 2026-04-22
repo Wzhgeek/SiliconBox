@@ -1040,7 +1040,7 @@ export default function ProjectDetailPage() {
                             <Upload className="w-3.5 h-3.5" />
                             上传本地文件
                           </span>
-                          <input type="file" className="hidden" onChange={handleUpload} accept=".pdf,.txt,.json,.csv" />
+                          <input type="file" className="hidden" onChange={handleUpload} accept=".pdf,.docx,.txt,.md,.json,.csv" />
                         </label>
                       </div>
                     </CardContent>

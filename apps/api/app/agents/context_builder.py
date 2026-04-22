@@ -126,6 +126,8 @@ def _trim_metrics(metrics: dict) -> dict:
         "witness_cooperation",
         "attention_level",
         "public_sentiment",
+        "exploration_mode",
+        "stagnation_rounds",
         "active_agents",
         "scenario_type",
     ]
