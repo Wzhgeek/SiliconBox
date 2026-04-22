@@ -60,9 +60,15 @@ class SimulationService:
         project = get_project(self.db, project_id)
         if not project:
             raise ValueError("project not found")
-        scenario = ScenarioRegistryService(self.db).get_by_type(project.scenario_type)
+        scenario_service = ScenarioRegistryService(self.db)
+        scenario = scenario_service.get_by_type(project.scenario_type)
         if not scenario:
             raise ValueError("scenario definition not found")
+        if not scenario.enabled:
+            raise ValueError("scenario definition is disabled")
+        validation = scenario_service.validate(scenario.id, record_error=False)
+        if not validation["valid"]:
+            raise ValueError("scenario definition is invalid; fix scenario subresources before simulation")
 
         agents = list_agents(self.db, project_id)
         if not agents:

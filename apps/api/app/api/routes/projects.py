@@ -101,6 +101,7 @@ from app.schemas.report import ReportCreateResponse
 from app.schemas.report import ReportItem
 from app.services.document_parse_service import DocumentParseService
 from app.services.report_service import ReportService
+from app.services.scenario_registry_service import ScenarioRegistryService
 
 router = APIRouter(prefix="/projects")
 _SUPPORTED_UPLOAD_FILE_TYPES = frozenset({"pdf", "docx", "txt", "md", "json", "csv"})
@@ -141,11 +142,17 @@ def create_project_endpoint(
     payload: ProjectCreateRequest,
     db: Session = Depends(get_db),
 ) -> ApiResponse[ProjectItem]:
+    scenario_type = str(payload.scenario_type or "").strip().lower()
+    scenario = ScenarioRegistryService(db).get_by_type(scenario_type)
+    if scenario is None:
+        raise HTTPException(status_code=400, detail=f"scenario_type not found: {scenario_type}")
+    if not scenario.enabled:
+        raise HTTPException(status_code=400, detail=f"scenario_type disabled: {scenario_type}")
     project = create_project(
         db,
         code=_build_project_code(payload.name),
         name=payload.name,
-        scenario_type=payload.scenario_type,
+        scenario_type=scenario_type,
         description=payload.description,
         demo_dataset_code=None,
     )

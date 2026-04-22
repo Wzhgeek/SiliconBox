@@ -33,6 +33,10 @@ from app.services.scenario_registry_service import ScenarioValidationError
 router = APIRouter(prefix="/scenarios")
 
 
+def _status_for_value_error(exc: ValueError) -> int:
+    return 404 if "not found" in str(exc).lower() else 400
+
+
 @router.get("", response_model=ApiResponse[list[ScenarioDefinitionItem]])
 def list_scenarios_endpoint(db: Session = Depends(get_db)) -> ApiResponse[list[ScenarioDefinitionItem]]:
     service = ScenarioRegistryService(db)
@@ -45,7 +49,10 @@ def create_scenario_endpoint(
     db: Session = Depends(get_db),
 ) -> ApiResponse[ScenarioDefinitionItem]:
     service = ScenarioRegistryService(db)
-    item = service.create(payload)
+    try:
+        item = service.create(payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     return ApiResponse(data=ScenarioDefinitionItem.model_validate(item))
 
 
@@ -68,7 +75,7 @@ def update_scenario_endpoint(
     try:
         item = service.update(scenario_id, payload)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=_status_for_value_error(exc), detail=str(exc)) from exc
     return ApiResponse(data=ScenarioDefinitionItem.model_validate(item))
 
 
@@ -78,7 +85,7 @@ def validate_scenario_endpoint(scenario_id: uuid.UUID, db: Session = Depends(get
     try:
         result = service.validate(scenario_id)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=_status_for_value_error(exc), detail=str(exc)) from exc
     return ApiResponse(data=ScenarioValidationResult.model_validate(result))
 
 
@@ -90,7 +97,7 @@ def publish_scenario_endpoint(scenario_id: uuid.UUID, db: Session = Depends(get_
     except ScenarioValidationError as exc:
         raise HTTPException(status_code=422, detail=exc.detail()) from exc
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=_status_for_value_error(exc), detail=str(exc)) from exc
     return ApiResponse(
         data=ScenarioPublishResponse(
             scenario_id=item.id,
@@ -107,7 +114,7 @@ def delete_scenario_endpoint(scenario_id: uuid.UUID, db: Session = Depends(get_d
     try:
         service.delete(scenario_id)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=_status_for_value_error(exc), detail=str(exc)) from exc
     return ApiResponse(data={"scenario_id": str(scenario_id), "status": "deleted"})
 
 
@@ -117,7 +124,7 @@ def list_role_templates_endpoint(scenario_id: uuid.UUID, db: Session = Depends(g
     try:
         items = service.list_role_templates(scenario_id)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=_status_for_value_error(exc), detail=str(exc)) from exc
     return ApiResponse(data=[ScenarioRoleTemplateItem.model_validate(item) for item in items])
 
 
@@ -131,7 +138,7 @@ def create_role_template_endpoint(
     try:
         item = service.create_role_template(scenario_id, payload)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=_status_for_value_error(exc), detail=str(exc)) from exc
     return ApiResponse(data=ScenarioRoleTemplateItem.model_validate(item))
 
 
@@ -146,7 +153,7 @@ def update_role_template_endpoint(
     try:
         item = service.update_role_template(scenario_id, role_template_id, payload)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=_status_for_value_error(exc), detail=str(exc)) from exc
     return ApiResponse(data=ScenarioRoleTemplateItem.model_validate(item))
 
 
@@ -160,7 +167,7 @@ def delete_role_template_endpoint(
     try:
         service.delete_role_template(scenario_id, role_template_id)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=_status_for_value_error(exc), detail=str(exc)) from exc
     return ApiResponse(data={"role_template_id": str(role_template_id), "status": "deleted"})
 
 
@@ -170,7 +177,7 @@ def list_rule_configs_endpoint(scenario_id: uuid.UUID, db: Session = Depends(get
     try:
         items = service.list_rule_configs(scenario_id)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=_status_for_value_error(exc), detail=str(exc)) from exc
     return ApiResponse(data=[ScenarioRuleConfigItem.model_validate(item) for item in items])
 
 
@@ -184,7 +191,7 @@ def create_rule_config_endpoint(
     try:
         item = service.create_rule_config(scenario_id, payload)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=_status_for_value_error(exc), detail=str(exc)) from exc
     return ApiResponse(data=ScenarioRuleConfigItem.model_validate(item))
 
 
@@ -199,7 +206,7 @@ def update_rule_config_endpoint(
     try:
         item = service.update_rule_config(scenario_id, rule_config_id, payload)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=_status_for_value_error(exc), detail=str(exc)) from exc
     return ApiResponse(data=ScenarioRuleConfigItem.model_validate(item))
 
 
@@ -213,7 +220,7 @@ def delete_rule_config_endpoint(
     try:
         service.delete_rule_config(scenario_id, rule_config_id)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=_status_for_value_error(exc), detail=str(exc)) from exc
     return ApiResponse(data={"rule_config_id": str(rule_config_id), "status": "deleted"})
 
 
@@ -226,7 +233,7 @@ def list_interaction_templates_endpoint(
     try:
         items = service.list_interaction_templates(scenario_id)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=_status_for_value_error(exc), detail=str(exc)) from exc
     return ApiResponse(data=[ScenarioInteractionTemplateItem.model_validate(item) for item in items])
 
 
@@ -240,7 +247,7 @@ def create_interaction_template_endpoint(
     try:
         item = service.create_interaction_template(scenario_id, payload)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=_status_for_value_error(exc), detail=str(exc)) from exc
     return ApiResponse(data=ScenarioInteractionTemplateItem.model_validate(item))
 
 
@@ -255,7 +262,7 @@ def update_interaction_template_endpoint(
     try:
         item = service.update_interaction_template(scenario_id, template_id, payload)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=_status_for_value_error(exc), detail=str(exc)) from exc
     return ApiResponse(data=ScenarioInteractionTemplateItem.model_validate(item))
 
 
@@ -269,7 +276,7 @@ def delete_interaction_template_endpoint(
     try:
         service.delete_interaction_template(scenario_id, template_id)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=_status_for_value_error(exc), detail=str(exc)) from exc
     return ApiResponse(data={"interaction_template_id": str(template_id), "status": "deleted"})
 
 
@@ -282,7 +289,7 @@ def list_graph_policies_endpoint(
     try:
         items = service.list_graph_policies(scenario_id)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=_status_for_value_error(exc), detail=str(exc)) from exc
     return ApiResponse(data=[ScenarioGraphPolicyItem.model_validate(item) for item in items])
 
 
@@ -296,7 +303,7 @@ def create_graph_policy_endpoint(
     try:
         item = service.create_graph_policy(scenario_id, payload)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=_status_for_value_error(exc), detail=str(exc)) from exc
     return ApiResponse(data=ScenarioGraphPolicyItem.model_validate(item))
 
 
@@ -311,7 +318,7 @@ def update_graph_policy_endpoint(
     try:
         item = service.update_graph_policy(scenario_id, policy_id, payload)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=_status_for_value_error(exc), detail=str(exc)) from exc
     return ApiResponse(data=ScenarioGraphPolicyItem.model_validate(item))
 
 
@@ -325,7 +332,7 @@ def delete_graph_policy_endpoint(
     try:
         service.delete_graph_policy(scenario_id, policy_id)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=_status_for_value_error(exc), detail=str(exc)) from exc
     return ApiResponse(data={"graph_policy_id": str(policy_id), "status": "deleted"})
 
 
@@ -338,7 +345,7 @@ def list_report_templates_endpoint(
     try:
         items = service.list_report_templates(scenario_id)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=_status_for_value_error(exc), detail=str(exc)) from exc
     return ApiResponse(data=[ScenarioReportTemplateItem.model_validate(item) for item in items])
 
 
@@ -352,7 +359,7 @@ def create_report_template_endpoint(
     try:
         item = service.create_report_template(scenario_id, payload)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=_status_for_value_error(exc), detail=str(exc)) from exc
     return ApiResponse(data=ScenarioReportTemplateItem.model_validate(item))
 
 
@@ -367,7 +374,7 @@ def update_report_template_endpoint(
     try:
         item = service.update_report_template(scenario_id, template_id, payload)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=_status_for_value_error(exc), detail=str(exc)) from exc
     return ApiResponse(data=ScenarioReportTemplateItem.model_validate(item))
 
 
@@ -381,5 +388,5 @@ def delete_report_template_endpoint(
     try:
         service.delete_report_template(scenario_id, template_id)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=_status_for_value_error(exc), detail=str(exc)) from exc
     return ApiResponse(data={"report_template_id": str(template_id), "status": "deleted"})

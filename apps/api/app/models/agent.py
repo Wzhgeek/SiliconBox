@@ -19,7 +19,7 @@ class Agent(Base):
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("projects.id", ondelete="CASCADE"))
     entity_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("entities.id", ondelete="CASCADE"))
-    role_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    role_type: Mapped[str] = mapped_column(String(64), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="active")
     goals_json: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     beliefs_json: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
@@ -31,4 +31,3 @@ class Agent(Base):
     init_source: Mapped[str] = mapped_column(String(32), nullable=False, default="template")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
-

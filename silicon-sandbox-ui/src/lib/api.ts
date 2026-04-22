@@ -197,6 +197,55 @@ export interface ScenarioItem {
   updated_at: string;
 }
 
+export interface ScenarioRoleTemplateItem {
+  id: string;
+  scenario_id: string;
+  role_type: string;
+  display_name: string;
+  entity_match_rules: Record<string, unknown>;
+  config_json: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ScenarioRuleConfigItem {
+  id: string;
+  scenario_id: string;
+  config_json: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ScenarioInteractionTemplateItem {
+  id: string;
+  scenario_id: string;
+  template_code: string;
+  display_name: string;
+  config_json: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ScenarioGraphPolicyItem {
+  id: string;
+  scenario_id: string;
+  policy_code: string;
+  display_name: string;
+  config_json: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ScenarioReportTemplateItem {
+  id: string;
+  scenario_id: string;
+  template_code: string;
+  display_name: string;
+  config_json: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface JobItem {
   id: string; project_id: string; job_type: string;
   status: string; progress: number;
@@ -601,6 +650,95 @@ export const api = {
       version_no: number;
       published_at: string | null;
     }>(`/scenarios/${id}/publish`, { method: "POST" }),
+  listScenarioRoles: (id: string) => request<ScenarioRoleTemplateItem[]>(`/scenarios/${id}/roles`),
+  createScenarioRole: (
+    id: string,
+    d: {
+      role_type: string;
+      display_name: string;
+      entity_match_rules?: Record<string, unknown>;
+      config_json?: Record<string, unknown>;
+    },
+  ) => request<ScenarioRoleTemplateItem>(`/scenarios/${id}/roles`, { method: "POST", body: JSON.stringify(d) }),
+  updateScenarioRole: (
+    id: string,
+    roleId: string,
+    d: {
+      display_name?: string;
+      entity_match_rules?: Record<string, unknown>;
+      config_json?: Record<string, unknown>;
+    },
+  ) => request<ScenarioRoleTemplateItem>(`/scenarios/${id}/roles/${roleId}`, { method: "PATCH", body: JSON.stringify(d) }),
+  deleteScenarioRole: (id: string, roleId: string) =>
+    request<Record<string, string>>(`/scenarios/${id}/roles/${roleId}`, { method: "DELETE" }),
+
+  listScenarioRules: (id: string) => request<ScenarioRuleConfigItem[]>(`/scenarios/${id}/rules`),
+  createScenarioRule: (id: string, d: { config_json?: Record<string, unknown> }) =>
+    request<ScenarioRuleConfigItem>(`/scenarios/${id}/rules`, { method: "POST", body: JSON.stringify(d) }),
+  updateScenarioRule: (id: string, ruleId: string, d: { config_json?: Record<string, unknown> }) =>
+    request<ScenarioRuleConfigItem>(`/scenarios/${id}/rules/${ruleId}`, { method: "PATCH", body: JSON.stringify(d) }),
+  deleteScenarioRule: (id: string, ruleId: string) =>
+    request<Record<string, string>>(`/scenarios/${id}/rules/${ruleId}`, { method: "DELETE" }),
+
+  listScenarioInteractions: (id: string) => request<ScenarioInteractionTemplateItem[]>(`/scenarios/${id}/interactions`),
+  createScenarioInteraction: (
+    id: string,
+    d: {
+      template_code: string;
+      display_name: string;
+      config_json?: Record<string, unknown>;
+    },
+  ) => request<ScenarioInteractionTemplateItem>(`/scenarios/${id}/interactions`, { method: "POST", body: JSON.stringify(d) }),
+  updateScenarioInteraction: (
+    id: string,
+    templateId: string,
+    d: {
+      display_name?: string;
+      config_json?: Record<string, unknown>;
+    },
+  ) => request<ScenarioInteractionTemplateItem>(`/scenarios/${id}/interactions/${templateId}`, { method: "PATCH", body: JSON.stringify(d) }),
+  deleteScenarioInteraction: (id: string, templateId: string) =>
+    request<Record<string, string>>(`/scenarios/${id}/interactions/${templateId}`, { method: "DELETE" }),
+
+  listScenarioGraphPolicies: (id: string) => request<ScenarioGraphPolicyItem[]>(`/scenarios/${id}/graph-policies`),
+  createScenarioGraphPolicy: (
+    id: string,
+    d: {
+      policy_code: string;
+      display_name: string;
+      config_json?: Record<string, unknown>;
+    },
+  ) => request<ScenarioGraphPolicyItem>(`/scenarios/${id}/graph-policies`, { method: "POST", body: JSON.stringify(d) }),
+  updateScenarioGraphPolicy: (
+    id: string,
+    policyId: string,
+    d: {
+      display_name?: string;
+      config_json?: Record<string, unknown>;
+    },
+  ) => request<ScenarioGraphPolicyItem>(`/scenarios/${id}/graph-policies/${policyId}`, { method: "PATCH", body: JSON.stringify(d) }),
+  deleteScenarioGraphPolicy: (id: string, policyId: string) =>
+    request<Record<string, string>>(`/scenarios/${id}/graph-policies/${policyId}`, { method: "DELETE" }),
+
+  listScenarioReportTemplates: (id: string) => request<ScenarioReportTemplateItem[]>(`/scenarios/${id}/report-templates`),
+  createScenarioReportTemplate: (
+    id: string,
+    d: {
+      template_code: string;
+      display_name: string;
+      config_json?: Record<string, unknown>;
+    },
+  ) => request<ScenarioReportTemplateItem>(`/scenarios/${id}/report-templates`, { method: "POST", body: JSON.stringify(d) }),
+  updateScenarioReportTemplate: (
+    id: string,
+    templateId: string,
+    d: {
+      display_name?: string;
+      config_json?: Record<string, unknown>;
+    },
+  ) => request<ScenarioReportTemplateItem>(`/scenarios/${id}/report-templates/${templateId}`, { method: "PATCH", body: JSON.stringify(d) }),
+  deleteScenarioReportTemplate: (id: string, templateId: string) =>
+    request<Record<string, string>>(`/scenarios/${id}/report-templates/${templateId}`, { method: "DELETE" }),
 
   // Jobs
   getJob: (id: string) => request<JobItem>(`/jobs/${id}`),

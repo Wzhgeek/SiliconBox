@@ -242,7 +242,7 @@ def build_agent_initialization_prompt(
         "规则："
         "1) 仅对应当作为智能体（agent）的实体输出；通常包括 person；舆情场景可包含关键 org。"
         "2) 每个 agents[].entity_id 必须严格等于输入 entities 中的 id（UUID 字符串），不得编造 id。"
-        "3) role_type 简短英文蛇形或单词，长度不超过 32（如 investigator、witness、suspect、official、opinion_leader、spreader）。"
+        "3) role_type 简短英文蛇形或单词，长度不超过 64（如 investigator、witness、suspect、official、opinion_leader、spreader）。"
         "4) 若场景为案件推理，应指认一名 is_primary_perpetrator=true 的嫌疑人（在一名 suspect 上），并在其 hidden_facts 中写 1-3 条不得对外直说的核心事实（基于输入材料推理，勿天马行空）。"
         "5) goals、beliefs、traits、actions 为字符串数组，贴合该实体在材料中的立场与风险；role_directive 为一句中文行动原则。"
         "6) narrative_summary 用一句中文概括该角色当前叙事处境（可选）。"

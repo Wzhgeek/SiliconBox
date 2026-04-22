@@ -183,6 +183,7 @@ class ApiRouteCoverageTest(unittest.TestCase):
                 patch.object(projects_route, "create_project", return_value=project),
                 patch.object(projects_route, "list_projects", return_value=[project]),
                 patch.object(projects_route, "get_project", return_value=project),
+                patch.object(projects_route, "ScenarioRegistryService") as scenario_service_cls,
                 patch.object(projects_route, "project_summary_counts", return_value={"document_count": 1, "job_count": 1}),
                 patch.object(projects_route, "SimulationService") as simulation_service_cls,
                 patch.object(projects_route, "update_project", return_value=updated_project),
@@ -196,6 +197,11 @@ class ApiRouteCoverageTest(unittest.TestCase):
                 patch.object(projects_route, "get_demo_document_payload", return_value={"name": "demo.md", "file_type": "md", "storage_filename": "demo.md", "content_text": "# demo", "meta_json": {}}),
                 patch.object(projects_route, "ensure_demo_storage", return_value=str(temp_file)),
             ):
+                scenario_service_cls.return_value.get_by_type.return_value = SimpleNamespace(
+                    id=uuid.uuid4(),
+                    scenario_type="case_reasoning",
+                    enabled=True,
+                )
                 simulation_service_cls.return_value.get_project_dashboard.return_value = {
                     "counts": {"document_count": 1, "job_count": 1},
                     "graph_stats": {"node_count": 0, "edge_count": 0},
@@ -226,6 +232,23 @@ class ApiRouteCoverageTest(unittest.TestCase):
 
         for resp in (create_resp, list_resp, detail_resp, dashboard_resp, patch_resp, upload_resp, docs_resp, doc_resp, import_resp, download_resp, preview_resp, delete_resp):
             self.assertEqual(resp.status_code, 200)
+
+    def test_create_project_validates_scenario_type(self) -> None:
+        with (
+            patch.object(projects_route, "ScenarioRegistryService") as scenario_service_cls,
+            patch.object(projects_route, "create_project") as create_project_mock,
+        ):
+            scenario_service_cls.return_value.get_by_type.return_value = None
+            not_found_resp = self.client.post("/api/v1/projects", json={"name": "P1", "scenario_type": "unknown"})
+            self.assertEqual(not_found_resp.status_code, 400)
+            self.assertIn("scenario_type not found", not_found_resp.json()["detail"])
+            create_project_mock.assert_not_called()
+
+            scenario_service_cls.return_value.get_by_type.return_value = SimpleNamespace(enabled=False)
+            disabled_resp = self.client.post("/api/v1/projects", json={"name": "P1", "scenario_type": "case_reasoning"})
+            self.assertEqual(disabled_resp.status_code, 400)
+            self.assertIn("scenario_type disabled", disabled_resp.json()["detail"])
+            create_project_mock.assert_not_called()
 
     def test_extraction_entity_timeline_graph_and_agent_routes(self) -> None:
         project = self._project()

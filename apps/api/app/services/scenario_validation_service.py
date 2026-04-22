@@ -27,6 +27,8 @@ class ScenarioValidationService:
         field_errors: list[dict] = []
         if not role_templates:
             field_errors.append({"field": "roles", "message": "at least one role template is required"})
+        if not rule_configs:
+            field_errors.append({"field": "rules", "message": "at least one rule config is required"})
         for role in role_templates:
             if not role.role_type or not role.display_name:
                 field_errors.append({"field": "roles", "message": f"role template {role.id} is missing role_type/display_name"})

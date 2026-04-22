@@ -22,7 +22,7 @@ class SimulationRun(Base):
     parent_run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     based_on_branch_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     run_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    scenario_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    scenario_type: Mapped[str] = mapped_column(String(64), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="queued")
     max_rounds: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
     current_round: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

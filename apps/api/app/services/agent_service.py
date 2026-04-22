@@ -131,7 +131,7 @@ class AgentInitializationService:
             if not entity:
                 continue
             block = item.persona
-            role_type = (block.role_type or "agent").strip()[:32]
+            role_type = (block.role_type or "agent").strip()[:64]
             if not role_type:
                 continue
             roles.append(role_type)

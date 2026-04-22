@@ -61,8 +61,8 @@ except Exception:  # pragma: no cover - runtime optional dependency
 _REPORT_CHAT_CACHE: OrderedDict[tuple[str, str, str], dict] = OrderedDict()
 _REPORT_CHAT_CACHE_LIMIT = 128
 _REPORT_TYPE_TO_STORAGE = {
-    "simple": "summary",
-    "detailed": "causal",
+    "simple": "simple",
+    "detailed": "detailed",
 }
 _REPORT_TYPE_ALIASES = {
     "simple": "simple",
@@ -151,7 +151,7 @@ class ReportService:
 
     @staticmethod
     def _to_storage_report_type(report_type: str) -> str:
-        return _REPORT_TYPE_TO_STORAGE.get(report_type, "summary")
+        return _REPORT_TYPE_TO_STORAGE.get(report_type, "simple")
 
     def list(self, *, project_id: uuid.UUID) -> list:
         project = get_project(self.db, project_id)

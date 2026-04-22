@@ -54,8 +54,8 @@ class ReportTypeCompatTest(unittest.TestCase):
         self.assertEqual(item2.report_type, "detailed")
 
     def test_service_maps_public_type_to_storage_type(self) -> None:
-        self.assertEqual(ReportService._to_storage_report_type("simple"), "summary")
-        self.assertEqual(ReportService._to_storage_report_type("detailed"), "causal")
+        self.assertEqual(ReportService._to_storage_report_type("simple"), "simple")
+        self.assertEqual(ReportService._to_storage_report_type("detailed"), "detailed")
 
 
 if __name__ == "__main__":

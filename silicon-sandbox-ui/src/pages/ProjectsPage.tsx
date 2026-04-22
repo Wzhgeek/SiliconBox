@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Plus, Briefcase, Loader2, Trash2 } from "lucide-react";
-import { api, type Project } from "@/lib/api";
+import { api, type Project, type ScenarioItem } from "@/lib/api";
 import { formatDate } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -10,31 +10,43 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 
-const SCENARIO_TYPES = [
-  { value: "case_reasoning", label: "案件推理" },
-  { value: "social_opinion", label: "舆情推演" },
-  { value: "custom", label: "自定义" },
-];
-
 export default function ProjectsPage() {
   const nav = useNavigate();
   const [projects, setProjects] = useState<Project[]>([]);
+  const [scenarios, setScenarios] = useState<ScenarioItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({ name: "", scenario_type: "case_reasoning", description: "" });
+  const [form, setForm] = useState({ name: "", scenario_type: "", description: "" });
 
   const load = () => {
     setLoading(true);
-    api.listProjects().then(setProjects).catch(console.error).finally(() => setLoading(false));
+    Promise.all([api.listProjects(), api.listScenarios()])
+      .then(([projectItems, scenarioItems]) => {
+        setProjects(projectItems);
+        setScenarios(scenarioItems);
+      })
+      .catch(console.error)
+      .finally(() => setLoading(false));
   };
 
   useEffect(load, []);
 
+  const scenarioOptions = scenarios
+    .filter((item) => item.enabled)
+    .map((item) => ({ value: item.scenario_type, label: item.display_name || item.scenario_type }));
+
+  useEffect(() => {
+    if (!scenarioOptions.length) return;
+    if (!scenarioOptions.some((item) => item.value === form.scenario_type)) {
+      setForm((prev) => ({ ...prev, scenario_type: scenarioOptions[0].value }));
+    }
+  }, [scenarioOptions, form.scenario_type]);
+
   const handleCreate = async () => {
-    if (!form.name) return;
+    if (!form.name || !form.scenario_type) return;
     await api.createProject(form);
     setOpen(false);
-    setForm({ name: "", scenario_type: "case_reasoning", description: "" });
+    setForm((prev) => ({ name: "", scenario_type: prev.scenario_type, description: "" }));
     load();
   };
 
@@ -45,7 +57,7 @@ export default function ProjectsPage() {
     load();
   };
 
-  const typeLabel = (t: string) => SCENARIO_TYPES.find((s) => s.value === t)?.label ?? t;
+  const typeLabel = (t: string) => scenarios.find((s) => s.scenario_type === t)?.display_name ?? t;
 
   return (
     <div className="p-6 max-w-5xl mx-auto">
@@ -71,17 +83,24 @@ export default function ProjectsPage() {
               <Select value={form.scenario_type} onValueChange={(v) => setForm({ ...form, scenario_type: v })}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  {SCENARIO_TYPES.map((t) => (
+                  {scenarioOptions.map((t) => (
                     <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
+              {!scenarioOptions.length ? (
+                <p className="text-xs text-destructive">暂无可用场景，请先在“场景管理”中启用至少一个场景。</p>
+              ) : null}
               <Input
                 placeholder="项目描述（可选）"
                 value={form.description}
                 onChange={(e) => setForm({ ...form, description: e.target.value })}
               />
-              <Button onClick={handleCreate} className="w-full bg-emerald-600 hover:bg-emerald-700 text-white">
+              <Button
+                onClick={handleCreate}
+                disabled={!form.name || !form.scenario_type}
+                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white"
+              >
                 创建
               </Button>
             </div>

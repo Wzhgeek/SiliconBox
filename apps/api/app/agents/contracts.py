@@ -114,7 +114,7 @@ class TimelineOnlyExtractionOutput(BaseModel):
 
 
 class AgentInitPersonaBlock(BaseModel):
-    role_type: str = Field(min_length=1, max_length=32)
+    role_type: str = Field(min_length=1, max_length=64)
     role_directive: str = ""
     goals: list[str] = Field(default_factory=list, max_length=24)
     beliefs: list[str] = Field(default_factory=list, max_length=24)

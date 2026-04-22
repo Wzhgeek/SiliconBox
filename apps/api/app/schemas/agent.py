@@ -93,7 +93,7 @@ class AgentInteractionsResponse(BaseModel):
 
 class AgentCreateRequest(BaseModel):
     entity_id: UUID
-    role_type: str = Field(min_length=1, max_length=32)
+    role_type: str = Field(min_length=1, max_length=64)
     status: str = "active"
     goals_json: list = Field(default_factory=list)
     beliefs_json: list = Field(default_factory=list)
@@ -106,7 +106,7 @@ class AgentCreateRequest(BaseModel):
 
 
 class AgentUpdateRequest(BaseModel):
-    role_type: str | None = Field(default=None, min_length=1, max_length=32)
+    role_type: str | None = Field(default=None, min_length=1, max_length=64)
     status: str | None = None
     goals_json: list | None = None
     beliefs_json: list | None = None
