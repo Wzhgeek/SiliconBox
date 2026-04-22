@@ -248,7 +248,7 @@ class ApiRouteCoverageTest(unittest.TestCase):
             extraction_service_cls.return_value.run.return_value = {
                 "job_id": self.job_id,
                 "status": "success",
-                "provider": "rule",
+                "provider": "llm",
                 "entity_count": 1,
                 "relationship_count": 1,
                 "timeline_event_count": 1,
@@ -260,10 +260,10 @@ class ApiRouteCoverageTest(unittest.TestCase):
             graph_service.update_node.return_value = graph["nodes"][0]
             graph_service.create_edge.return_value = graph["edges"][0]
             graph_service.update_edge.return_value = graph["edges"][0]
-            agent_init_cls.return_value.run.return_value = {"agent_count": 1, "provider": "rule", "roles": ["investigator"]}
+            agent_init_cls.return_value.run.return_value = {"agent_count": 1, "provider": "llm", "roles": ["investigator"]}
             simulation_service_cls = None
 
-            extract_resp = self.client.post(f"/api/v1/projects/{self.project_id}/extract", json={"provider": "rule"})
+            extract_resp = self.client.post(f"/api/v1/projects/{self.project_id}/extract", json={"provider": "llm"})
             entities_resp = self.client.get(f"/api/v1/projects/{self.project_id}/entities")
             timeline_resp = self.client.get(f"/api/v1/projects/{self.project_id}/timeline")
             graph_resp = self.client.get(f"/api/v1/projects/{self.project_id}/graph")

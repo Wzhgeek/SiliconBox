@@ -6,6 +6,9 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from app.agents.context_builder import build_agent_context
+from app.agents.contracts import AgentInitItem
+from app.agents.contracts import AgentInitPersonaBlock
+from app.agents.contracts import AgentInitializationLLMOutput
 from app.services.agent_service import AgentInitializationService
 from app.simulation.schemas import WorldStateSnapshot
 
@@ -49,6 +52,53 @@ class AgentInitializationServiceTest(unittest.TestCase):
             SimpleNamespace(event_code="evt_002", related_entity_ids=[str(suspect_entity.id)]),
         ]
         created_agents: list = []
+        llm_out = AgentInitializationLLMOutput(
+            agents=[
+                AgentInitItem(
+                    entity_id=str(investigator_entity.id),
+                    persona=AgentInitPersonaBlock(
+                        role_type="investigator",
+                        role_directive="缩小嫌疑并核对时间线。",
+                        goals=["identify_perpetrator", "cross_check_timeline", "narrow_suspects", "collect_evidence"],
+                        beliefs=["current_clues_are_incomplete", "timeline_conflicts_hide_truth", "suspect_ranking_is_unstable"],
+                        traits=["methodical", "persistent", "skeptical"],
+                        actions=["collect", "verify", "question"],
+                        is_primary_perpetrator=False,
+                        hidden_facts=[],
+                        narrative_summary="主办侦查方向。",
+                    ),
+                ),
+                AgentInitItem(
+                    entity_id=str(witness_entity.id),
+                    persona=AgentInitPersonaBlock(
+                        role_type="witness",
+                        role_directive="在风险下选择透露范围。",
+                        goals=["provide_partial_testimony", "protect_self", "decide_whom_to_trust"],
+                        beliefs=["revealing_all_information_has_risk", "some_people_cannot_be_fully_trusted"],
+                        traits=["cautious", "impressionistic"],
+                        actions=["speak", "withhold", "clarify"],
+                        is_primary_perpetrator=False,
+                        hidden_facts=["部分记忆并不完整，且对公开全部信息保持顾虑。"],
+                        narrative_summary="关键目击证人。",
+                    ),
+                ),
+                AgentInitItem(
+                    entity_id=str(suspect_entity.id),
+                    persona=AgentInitPersonaBlock(
+                        role_type="suspect",
+                        role_directive="降低被锁定概率。",
+                        goals=["avoid_detection", "protect_secret", "shape_narrative", "reduce_exposure"],
+                        beliefs=["investigation_is_progressing", "small_contradictions_can_trigger_exposure", "i_know_the_core_truth"],
+                        traits=["defensive", "self_protective"],
+                        actions=["hide", "deny", "contact"],
+                        is_primary_perpetrator=True,
+                        hidden_facts=["王某掌握案件核心真相，并知道自己与关键事件存在直接关联。"],
+                        narrative_summary="重点嫌疑人。",
+                    ),
+                ),
+            ]
+        )
+        raw_llm = SimpleNamespace(parsed=llm_out, raw_content="", raw_json_text="{}")
 
         with (
             patch("app.services.agent_service.get_project", return_value=SimpleNamespace(id=project_id, scenario_type="case_reasoning")),
@@ -60,8 +110,9 @@ class AgentInitializationServiceTest(unittest.TestCase):
                 "app.services.agent_service.create_agents",
                 side_effect=lambda _db, agents: created_agents.extend(agents) or agents,
             ),
+            patch("app.services.agent_service.invoke_structured_json_with_raw", return_value=raw_llm),
         ):
-            result = AgentInitializationService(db=object()).run(project_id=project_id, provider="rule")
+            result = AgentInitializationService(db=object()).run(project_id=project_id, provider="llm")
 
         self.assertEqual(result["agent_count"], 3)
         self.assertIn("investigator", result["roles"])
@@ -79,7 +130,7 @@ class AgentInitializationServiceTest(unittest.TestCase):
         self.assertFalse(investigator.persona_json["private_truth"]["is_perpetrator"])
         self.assertTrue(suspect.persona_json["private_truth"]["is_perpetrator"])
         self.assertTrue(suspect.persona_json["private_truth"]["must_keep_hidden"])
-        self.assertIn("掌握案件核心真相", suspect.persona_json["private_truth"]["hidden_facts"][0])
+        self.assertIn("核心真相", suspect.persona_json["private_truth"]["hidden_facts"][0])
         self.assertEqual(suspect.persona_json["investigation_objective"]["primary"], "avoid_detection")
 
     def test_context_builder_preserves_private_truth_for_agent(self) -> None:

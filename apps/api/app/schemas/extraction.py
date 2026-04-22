@@ -11,6 +11,9 @@ class ExtractRequest(BaseModel):
     document_ids: list[UUID] | None = None
     provider: str | None = None
     mode: str | None = "balanced"
+    max_entities: int = Field(default=20, ge=1, le=500, description="写入库中的实体数量上限")
+    max_relationships: int = Field(default=20, ge=1, le=2000, description="写入库中的关系数量上限")
+    max_timeline_events: int = Field(default=20, ge=0, le=500, description="时间线事件数量上限，0 表示不写时间线")
 
 
 class ExtractResponse(BaseModel):

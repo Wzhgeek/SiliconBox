@@ -7,8 +7,10 @@ from fastapi import Query
 from sqlalchemy.orm import Session
 
 from app.agents.llm_client import clear_llm_runtime_caches
+from app.agents.llm_client import ping_openai_compatible_chat
 from app.db.session import get_db
 from app.schemas.common import ApiResponse
+from app.schemas.llm import LLMModelConnectivityResponse
 from app.schemas.llm import LLMModelCreateRequest
 from app.schemas.llm import LLMModelItem
 from app.schemas.llm import LLMModelUpdateRequest
@@ -19,6 +21,7 @@ from app.schemas.llm import LLMResolveResponse
 from app.schemas.llm import LLMRoutingPolicyCreateRequest
 from app.schemas.llm import LLMRoutingPolicyItem
 from app.schemas.llm import LLMRoutingPolicyUpdateRequest
+from app.repositories.llm import get_llm_provider
 from app.services.llm_registry_service import LLMRegistryService
 from app.services.llm_registry_service import mask_secret
 
@@ -63,6 +66,17 @@ def update_provider_endpoint(provider_id: uuid.UUID, payload: LLMProviderUpdateR
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     clear_llm_runtime_caches()
     return ApiResponse(data=_provider_item(item))
+
+
+@router.post("/providers/{provider_id}/sync-models", response_model=ApiResponse[dict[str, int]])
+def sync_provider_models_endpoint(provider_id: uuid.UUID, db: Session = Depends(get_db)) -> ApiResponse[dict[str, int]]:
+    service = LLMRegistryService(db)
+    try:
+        updated = service.sync_upstream_model_names(provider_id=provider_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    clear_llm_runtime_caches()
+    return ApiResponse(data={"updated": int(updated)})
 
 
 @router.delete("/providers/{provider_id}", response_model=ApiResponse[dict[str, str]])
@@ -110,6 +124,46 @@ def delete_model_endpoint(model_id: uuid.UUID, db: Session = Depends(get_db)) ->
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     clear_llm_runtime_caches()
     return ApiResponse(data={"model_id": str(model_id), "status": "deleted"})
+
+
+@router.post("/models/{model_id}/connectivity-test", response_model=ApiResponse[LLMModelConnectivityResponse])
+def test_model_connectivity_endpoint(model_id: uuid.UUID, db: Session = Depends(get_db)) -> ApiResponse[LLMModelConnectivityResponse]:
+    service = LLMRegistryService(db)
+    model = service.get_model(model_id)
+    if model is None:
+        raise HTTPException(status_code=404, detail="model not found")
+    if not model.provider_id:
+        raise HTTPException(status_code=400, detail="model has no provider_id")
+    provider = get_llm_provider(db, model.provider_id)
+    if provider is None:
+        raise HTTPException(status_code=404, detail="provider not found")
+    if not provider.enabled:
+        raise HTTPException(status_code=400, detail="provider is disabled")
+    if (provider.provider_kind or "") != "openai_compatible":
+        raise HTTPException(
+            status_code=400,
+            detail=f"连通测试目前仅支持 provider_kind=openai_compatible，当前为 {provider.provider_kind!r}",
+        )
+    key = (provider.api_key or "").strip()
+    if not key:
+        raise HTTPException(status_code=400, detail="供应商未配置 API Key，请在「LLM 配置 → 供应商 → 编辑」中填写后再测")
+    timeout = int((provider.config_json or {}).get("timeout_seconds") or 15)
+    ok, message, latency_ms = ping_openai_compatible_chat(
+        base_url=provider.base_url,
+        api_key=key,
+        model_code=model.model_code,
+        timeout_seconds=timeout,
+    )
+    return ApiResponse(
+        data=LLMModelConnectivityResponse(
+            ok=ok,
+            message=message,
+            latency_ms=latency_ms,
+            model_code=model.model_code,
+            provider_code=provider.provider_code,
+            provider_kind=provider.provider_kind,
+        )
+    )
 
 
 @router.get("/routing-policies", response_model=ApiResponse[list[LLMRoutingPolicyItem]])

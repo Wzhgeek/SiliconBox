@@ -9,6 +9,44 @@ from app.models.simulation import WorldState
 from app.models.timeline import TimelineEvent
 
 
+def list_simulation_runs(db: Session, *, project_id: uuid.UUID, limit: int = 50) -> list[SimulationRun]:
+    stmt = text(
+        """
+        SELECT
+          id, project_id, parent_run_id, based_on_branch_id, run_name, scenario_type, scenario_id,
+          scenario_version_no, status,
+          max_rounds, current_round, stop_reason, config_json, summary_json, created_at, started_at, finished_at
+        FROM simulation_runs
+        WHERE project_id = :project_id
+        ORDER BY created_at DESC
+        LIMIT :limit
+        """
+    )
+    rows = db.execute(stmt, {"project_id": str(project_id), "limit": int(limit)}).mappings().all()
+    return [
+        SimulationRun(
+            id=row["id"],
+            project_id=row["project_id"],
+            parent_run_id=row["parent_run_id"],
+            based_on_branch_id=row["based_on_branch_id"],
+            run_name=row["run_name"],
+            scenario_type=row["scenario_type"],
+            scenario_id=row["scenario_id"],
+            scenario_version_no=row["scenario_version_no"],
+            status=row["status"],
+            max_rounds=row["max_rounds"],
+            current_round=row["current_round"],
+            stop_reason=row["stop_reason"],
+            config_json=row["config_json"],
+            summary_json=row["summary_json"],
+            created_at=row["created_at"],
+            started_at=row["started_at"],
+            finished_at=row["finished_at"],
+        )
+        for row in rows
+    ]
+
+
 def create_simulation_run(
     db: Session,
     *,
@@ -78,6 +116,18 @@ def create_simulation_timeline_events(db: Session, events: list[TimelineEvent], 
 
 def get_simulation_run(db: Session, run_id: uuid.UUID) -> SimulationRun | None:
     return db.get(SimulationRun, run_id)
+
+
+def update_simulation_run(db: Session, item: SimulationRun) -> SimulationRun:
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+def delete_simulation_run(db: Session, item: SimulationRun) -> None:
+    db.delete(item)
+    db.commit()
 
 
 def find_rerun_by_branch_id(db: Session, branch_id: uuid.UUID) -> SimulationRun | None:

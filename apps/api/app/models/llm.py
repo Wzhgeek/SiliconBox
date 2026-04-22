@@ -50,6 +50,11 @@ class LLMModel(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
+    @property
+    def upstream_display_name(self) -> str | None:
+        v = (self.config_json or {}).get("upstream_display_name")
+        return str(v) if v else None
+
 
 class LLMRoutingPolicy(Base):
     __tablename__ = "llm_routing_policies"

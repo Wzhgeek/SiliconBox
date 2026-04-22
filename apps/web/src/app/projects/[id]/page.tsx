@@ -78,7 +78,7 @@ export default function ProjectPage() {
   const handleExtract = async () => {
     updateStep("extract", { status: "loading", message: "正在抽取实体和关系..." });
     try {
-      const result = await api.extract(id, "rule");
+      const result = await api.extract(id);
       updateStep("extract", {
         status: "done",
         message: `实体 ${result.entity_count} · 关系 ${result.relationship_count} · 事件 ${result.timeline_event_count}`,

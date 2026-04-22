@@ -68,6 +68,7 @@ class LLMModelItem(BaseModel):
     provider_id: UUID | None = None
     model_code: str
     display_name: str
+    upstream_display_name: str | None = None
     model_family: str | None = None
     context_window: int | None = None
     enabled: bool
@@ -129,3 +130,12 @@ class LLMResolveResponse(BaseModel):
     model: dict
     policy: dict | None = None
     resolution_meta: dict = Field(default_factory=dict)
+
+
+class LLMModelConnectivityResponse(BaseModel):
+    ok: bool
+    message: str
+    latency_ms: int | None = None
+    model_code: str
+    provider_code: str | None = None
+    provider_kind: str | None = None

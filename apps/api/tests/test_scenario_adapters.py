@@ -81,7 +81,7 @@ class ScenarioAdapterTests(unittest.TestCase):
         self.assertIn("公开传播", adapter.public_session_topic())
         self.assertIn("舆情演化报告", adapter.report_title("测试项目", "第1轮"))
         self.assertEqual(adapter.report_markdown_heading("测试项目"), "# 测试项目 报告")
-        self.assertEqual(adapter.event_title(role_type="official", action_type="announce", round_no=1), "official 发起 announce 第1轮")
+        self.assertEqual(adapter.event_title(role_type="official", action_type="announce", round_no=1), "official：舆情动作「announce」")
         self.assertEqual(adapter.graph_relation_type(role_type="spreader", action_type="repost"), "amplifies")
         self.assertIn(
             "舆情场景中",

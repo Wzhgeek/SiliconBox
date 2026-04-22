@@ -74,9 +74,9 @@ def main() -> int:
     status, extract_resp, _ = request(
         "POST",
         f"/projects/{project_id}/extract",
-        {"provider": "rule"},
+        {"provider": "llm"},
     )
-    dump("extract_rule", {"status": status, "body": extract_resp})
+    dump("extract_llm", {"status": status, "body": extract_resp})
     if status != 200:
         return 1
 

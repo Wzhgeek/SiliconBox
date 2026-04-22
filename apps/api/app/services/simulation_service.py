@@ -17,6 +17,9 @@ from app.repositories.simulation import create_simulation_run
 from app.repositories.simulation import create_world_states
 from app.repositories.simulation import create_simulation_timeline_events
 from app.repositories.simulation import get_simulation_run
+from app.repositories.simulation import list_simulation_runs
+from app.repositories.simulation import update_simulation_run
+from app.repositories.simulation import delete_simulation_run
 from app.repositories.simulation import list_run_timeline_events
 from app.repositories.simulation import list_world_states
 from app.simulation.orchestrator import SimulationOrchestrator
@@ -204,6 +207,26 @@ class SimulationService:
         self._remember(_RUN_DETAIL_CACHE, cache_key, detail)
         return detail
 
+    def list_runs(self, project_id: uuid.UUID, *, limit: int = 50) -> list:
+        project = get_project(self.db, project_id)
+        if not project:
+            raise ValueError("project not found")
+        return list_simulation_runs(self.db, project_id=project_id, limit=limit)
+
+    def update_run(self, project_id: uuid.UUID, run_id: uuid.UUID, *, run_name: str | None = None):
+        run = get_simulation_run(self.db, run_id)
+        if not run or run.project_id != project_id:
+            raise ValueError("simulation run not found")
+        if run_name is not None:
+            run.run_name = run_name
+        return update_simulation_run(self.db, run)
+
+    def delete_run(self, project_id: uuid.UUID, run_id: uuid.UUID) -> None:
+        run = get_simulation_run(self.db, run_id)
+        if not run or run.project_id != project_id:
+            raise ValueError("simulation run not found")
+        delete_simulation_run(self.db, run)
+
     def get_rounds(self, project_id: uuid.UUID, run_id: uuid.UUID) -> dict:
         detail = self.get_run_detail(project_id, run_id)
         run = detail["run"]
@@ -254,6 +277,9 @@ class SimulationService:
         project = get_project(self.db, project_id)
         if not project:
             raise ValueError("project not found")
+        # The dashboard includes the current scenario definition snapshot.
+        # Reuse the same scenario registry lookup as `run()` to avoid NameError.
+        scenario = ScenarioRegistryService(self.db).get_by_type(project.scenario_type)
         counts_row = self.db.execute(
             text(
                 """

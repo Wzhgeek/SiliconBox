@@ -9,6 +9,7 @@ from functools import lru_cache
 from hashlib import sha256
 from time import perf_counter
 from urllib.parse import urlparse
+from collections.abc import Iterator
 from typing import Literal
 from typing import TypeVar
 from uuid import UUID
@@ -28,12 +29,23 @@ T = TypeVar("T", bound=BaseModel)
 LLMTask = Literal[
     "default",
     "extract",
+    "extract_graph",
+    "extract_timeline",
+    "agent_init",
     "simulation_plan",
     "simulation_reflection",
     "simulation_decision",
     "dialogue",
     "graph_judge",
     "report_builder",
+    "report_builder_executive",
+    "report_builder_rounds",
+    "report_builder_turning_points",
+    "report_builder_agents",
+    "report_builder_graph",
+    "report_builder_interactions",
+    "report_builder_branches",
+    "report_builder_risks",
     "report_chat",
 ]
 
@@ -66,11 +78,22 @@ def _resolve_model_for_task(task: LLMTask) -> str | None:
     mapping = {
         "default": settings.llm_model,
         "extract": settings.llm_extract_model or settings.llm_reasoning_model or settings.llm_model,
+        "extract_graph": settings.llm_extract_model or settings.llm_reasoning_model or settings.llm_model,
+        "extract_timeline": settings.llm_timeline_model or settings.llm_reasoning_model or settings.llm_extract_model or settings.llm_model,
+        "agent_init": settings.llm_agent_init_model or settings.llm_reasoning_model or settings.llm_model,
         "simulation_plan": settings.llm_simulation_model or settings.llm_fast_model or settings.llm_model,
         "simulation_reflection": settings.llm_reflection_model or settings.llm_fast_model or settings.llm_model,
         "simulation_decision": settings.llm_simulation_model or settings.llm_fast_model or settings.llm_model,
         "graph_judge": settings.llm_graph_judge_model or settings.llm_fast_model or settings.llm_model,
         "report_builder": settings.llm_report_model or settings.llm_reasoning_model or settings.llm_model,
+        "report_builder_executive": settings.llm_fast_model or settings.llm_report_model or settings.llm_model,
+        "report_builder_rounds": settings.llm_report_model or settings.llm_reasoning_model or settings.llm_model,
+        "report_builder_turning_points": settings.llm_reasoning_model or settings.llm_report_model or settings.llm_model,
+        "report_builder_agents": settings.llm_fast_model or settings.llm_report_model or settings.llm_model,
+        "report_builder_graph": settings.llm_report_model or settings.llm_reasoning_model or settings.llm_model,
+        "report_builder_interactions": settings.llm_fast_model or settings.llm_report_model or settings.llm_model,
+        "report_builder_branches": settings.llm_fast_model or settings.llm_report_model or settings.llm_model,
+        "report_builder_risks": settings.llm_reasoning_model or settings.llm_report_model or settings.llm_model,
         "report_chat": settings.llm_chat_model or settings.llm_reasoning_model or settings.llm_model,
         "dialogue": settings.llm_dialogue_model or settings.llm_fast_model or settings.llm_model,
     }
@@ -149,11 +172,17 @@ def _get_llm(task: LLMTask, project_key: str, mode_key: str) -> ChatOpenAI | Non
     if not resolved.api_key or not resolved.model:
         return None
 
+    timeout_sec = resolved.timeout_seconds
+    if task in {"extract", "extract_graph", "extract_timeline"}:
+        timeout_sec = max(timeout_sec, settings.llm_extract_timeout_seconds)
+    if task == "agent_init":
+        timeout_sec = max(timeout_sec, settings.llm_extract_timeout_seconds)
+
     kwargs: dict = {
         "model": resolved.model,
         "api_key": resolved.api_key,
         "temperature": 0,
-        "timeout": resolved.timeout_seconds,
+        "timeout": timeout_sec,
         "max_retries": resolved.max_retries,
     }
     if resolved.base_url:
@@ -320,6 +349,82 @@ def invoke_text_with_trace(
         raise
 
 
+def _stream_chunk_text(chunk: object) -> str:
+    """从 LangChain stream chunk 提取纯文本增量（兼容 str / 多模态 list）。"""
+    content = getattr(chunk, "content", None)
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for block in content:
+            if isinstance(block, str):
+                parts.append(block)
+            elif isinstance(block, dict):
+                t = block.get("text")
+                if isinstance(t, str):
+                    parts.append(t)
+                else:
+                    parts.append(str(block))
+            else:
+                parts.append(str(block))
+        return "".join(parts)
+    if content is None:
+        return ""
+    return str(content)
+
+
+def iter_text_stream_with_trace(
+    prompt: str,
+    *,
+    task: LLMTask = "default",
+    project_id: UUID | str | None = None,
+    mode: str | None = None,
+) -> Iterator[str]:
+    """逐块 yield LLM 文本；结束时写一条 trace（聚合全文）。"""
+    llm = get_agent_llm(task, project_id=project_id, mode=mode)
+    if llm is None:
+        raise RuntimeError("llm_not_configured")
+    resolved = _resolve_llm_config(task, project_id=project_id, mode=mode)
+    started = perf_counter()
+    aggregated: list[str] = []
+    try:
+        for chunk in llm.stream(prompt):
+            piece = _stream_chunk_text(chunk)
+            if piece:
+                aggregated.append(piece)
+                yield piece
+        content = "".join(aggregated)
+        _record_llm_trace(
+            task=task,
+            project_id=project_id,
+            mode=mode,
+            resolved=resolved,
+            latency_ms=int((perf_counter() - started) * 1000),
+            status="ok",
+            cache_hit=False,
+            fallback_used=False,
+            source_method="real_llm_stream",
+            raw_content=content,
+            response=None,
+        )
+    except Exception as exc:
+        _record_llm_trace(
+            task=task,
+            project_id=project_id,
+            mode=mode,
+            resolved=resolved,
+            latency_ms=int((perf_counter() - started) * 1000),
+            status="error",
+            cache_hit=False,
+            fallback_used=True,
+            source_method="template_fallback",
+            raw_content=("".join(aggregated) if aggregated else None),
+            response=None,
+            error=exc,
+        )
+        raise
+
+
 def clear_llm_runtime_caches() -> None:
     _get_llm.cache_clear()
     _ROUTE_CACHE.clear()
@@ -410,3 +515,37 @@ def _record_llm_trace(
         pass
     finally:
         db.close()
+
+
+def ping_openai_compatible_chat(
+    *,
+    base_url: str | None,
+    api_key: str,
+    model_code: str,
+    timeout_seconds: int = 15,
+) -> tuple[bool, str, int]:
+    """返回 (ok, message, latency_ms)。"""
+    from langchain_core.messages import HumanMessage
+    from langchain_openai import ChatOpenAI
+
+    if not api_key.strip() or not model_code.strip():
+        return False, "api_key 或 model_code 为空", 0
+    t0 = perf_counter()
+    try:
+        llm = ChatOpenAI(
+            model=model_code,
+            api_key=api_key,
+            base_url=base_url or None,
+            timeout=float(timeout_seconds),
+            max_retries=0,
+        )
+        resp = llm.invoke([HumanMessage(content='请只回复一个字："通"')])
+        text = str(getattr(resp, "content", "") or "").strip() or str(resp).strip()
+        ms = max(0, int((perf_counter() - t0) * 1000))
+        preview = text.replace("\n", " ")
+        if len(preview) > 120:
+            preview = preview[:120] + "…"
+        return True, preview or "连接成功", ms
+    except Exception as exc:  # noqa: BLE001
+        ms = max(0, int((perf_counter() - t0) * 1000))
+        return False, f"{type(exc).__name__}: {exc}", ms

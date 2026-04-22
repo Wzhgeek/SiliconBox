@@ -82,3 +82,7 @@ class SimulationRoundsResponse(BaseModel):
     run: SimulationRunItem
     rounds: list[SimulationRoundItem]
     round_summaries: list[dict] = Field(default_factory=list)
+
+
+class SimulationRunUpdateRequest(BaseModel):
+    run_name: str | None = Field(default=None, min_length=1, max_length=255)

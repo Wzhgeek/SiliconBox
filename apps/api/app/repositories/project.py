@@ -117,6 +117,11 @@ def get_document(db: Session, project_id: uuid.UUID, document_id: uuid.UUID) -> 
     return db.scalar(stmt)
 
 
+def delete_document(db: Session, document: Document) -> None:
+    db.delete(document)
+    db.commit()
+
+
 def create_job(
     db: Session,
     *,

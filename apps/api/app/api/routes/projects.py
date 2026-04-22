@@ -26,6 +26,7 @@ from app.db.neo4j import neo4j_clear_project_graph
 from app.repositories.project import create_document
 from app.repositories.project import create_job
 from app.repositories.project import create_project
+from app.repositories.project import delete_document
 from app.repositories.project import delete_project
 from app.repositories.project import get_document
 from app.repositories.project import get_project
@@ -45,7 +46,6 @@ from app.schemas.extraction import GraphNodeCreateRequest
 from app.schemas.extraction import GraphNodeUpdateRequest
 from app.schemas.extraction import GraphResponse
 from app.schemas.extraction import TimelineEventItem
-from app.schemas.project import DemoImportRequest
 from app.schemas.project import DocumentCreateResponse
 from app.schemas.project import DocumentItem
 from app.schemas.project import ProjectDashboard
@@ -79,6 +79,7 @@ from app.schemas.simulation import SimulationCreateResponse
 from app.schemas.simulation import SimulationDetailResponse
 from app.schemas.simulation import SimulationRoundDetailResponse
 from app.schemas.simulation import SimulationRunItem
+from app.schemas.simulation import SimulationRunUpdateRequest
 from app.schemas.simulation import SimulationRoundItem
 from app.schemas.simulation import SimulationRoundsResponse
 from app.schemas.simulation import WorldStateItem
@@ -141,7 +142,7 @@ def create_project_endpoint(
         name=payload.name,
         scenario_type=payload.scenario_type,
         description=payload.description,
-        demo_dataset_code=payload.demo_dataset_code,
+        demo_dataset_code=None,
     )
     return ApiResponse(data=ProjectItem.model_validate(project))
 
@@ -207,7 +208,7 @@ def update_project_endpoint(
         name=payload.name,
         description=payload.description,
         status=payload.status,
-        demo_dataset_code=payload.demo_dataset_code,
+        demo_dataset_code=None,
     )
     return ApiResponse(data=ProjectItem.model_validate(updated))
 
@@ -329,6 +330,25 @@ def preview_document_endpoint(
     )
 
 
+@router.delete("/{project_id}/documents/{document_id}", response_model=ApiResponse[dict[str, str]])
+def delete_document_endpoint(
+    project_id: uuid.UUID,
+    document_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> ApiResponse[dict[str, str]]:
+    document = get_document(db, project_id, document_id)
+    if not document:
+        raise HTTPException(status_code=404, detail="document not found")
+    path = Path(document.storage_path)
+    delete_document(db, document)
+    try:
+        if path.exists():
+            path.unlink(missing_ok=True)
+    except Exception:
+        pass
+    return ApiResponse(data={"document_id": str(document_id), "status": "deleted"})
+
+
 @router.post("/{project_id}/extract", response_model=ApiResponse[ExtractResponse])
 def extract_project_endpoint(
     project_id: uuid.UUID,
@@ -346,12 +366,54 @@ def extract_project_endpoint(
             document_ids=payload.document_ids,
             provider=payload.provider,
             mode=payload.mode,
+            max_entities=payload.max_entities,
+            max_relationships=payload.max_relationships,
+            max_timeline_events=payload.max_timeline_events,
         )
     except NotImplementedError as exc:
         raise HTTPException(status_code=501, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return ApiResponse(data=ExtractResponse(**result))
+
+
+@router.post("/{project_id}/extract/stream")
+def extract_project_stream_endpoint(
+    project_id: uuid.UUID,
+    payload: ExtractRequest,
+    db: Session = Depends(get_db),
+) -> StreamingResponse:
+    """SSE：按 LLM 批次推送当前合并图谱，结束后写库并发送 done。"""
+
+    def event_source():
+        service = ExtractionService(db)
+        try:
+            for chunk in service.iter_extract_stream(
+                project_id=project_id,
+                document_ids=payload.document_ids,
+                provider=payload.provider,
+                mode=payload.mode,
+                max_entities=payload.max_entities,
+                max_relationships=payload.max_relationships,
+                max_timeline_events=payload.max_timeline_events,
+            ):
+                yield f"data: {json.dumps(chunk, ensure_ascii=False, default=str)}\n\n"
+        except NotImplementedError as exc:
+            yield f"data: {json.dumps({'type': 'error', 'message': str(exc)}, ensure_ascii=False)}\n\n"
+        except ValueError as exc:
+            yield f"data: {json.dumps({'type': 'error', 'message': str(exc)}, ensure_ascii=False)}\n\n"
+        except Exception as exc:
+            yield f"data: {json.dumps({'type': 'error', 'message': f'{type(exc).__name__}: {exc}'}, ensure_ascii=False)}\n\n"
+
+    return StreamingResponse(
+        event_source(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @router.get("/{project_id}/entities", response_model=ApiResponse[list[EntityItem]])
@@ -537,9 +599,14 @@ def init_agents_endpoint(
         raise HTTPException(status_code=404, detail="project not found")
     service = AgentInitializationService(db)
     try:
-        result = service.run(project_id=project_id, provider=payload.provider)
-    except NotImplementedError as exc:
-        raise HTTPException(status_code=501, detail=str(exc)) from exc
+        result = service.run(
+            project_id=project_id,
+            provider=payload.provider,
+            mode=payload.mode,
+            max_agents=payload.max_agents,
+        )
+    except TimeoutError as exc:
+        raise HTTPException(status_code=504, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return ApiResponse(data=AgentInitResponse(**result))
@@ -726,6 +793,49 @@ def create_simulation_endpoint(
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"{type(exc).__name__}: {exc}") from exc
     return ApiResponse(data=SimulationCreateResponse(**result))
+
+
+@router.get("/{project_id}/simulations", response_model=ApiResponse[list[SimulationRunItem]])
+def list_simulations_endpoint(
+    project_id: uuid.UUID,
+    limit: int = Query(default=50, ge=1, le=200),
+    db: Session = Depends(get_db),
+) -> ApiResponse[list[SimulationRunItem]]:
+    project = get_project(db, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="project not found")
+    service = SimulationService(db)
+    runs = service.list_runs(project_id, limit=limit)
+    return ApiResponse(data=[SimulationRunItem.model_validate(r) for r in runs])
+
+
+@router.patch("/{project_id}/simulations/{run_id}", response_model=ApiResponse[SimulationRunItem])
+def update_simulation_endpoint(
+    project_id: uuid.UUID,
+    run_id: uuid.UUID,
+    payload: SimulationRunUpdateRequest,
+    db: Session = Depends(get_db),
+) -> ApiResponse[SimulationRunItem]:
+    service = SimulationService(db)
+    try:
+        run = service.update_run(project_id, run_id, run_name=payload.run_name)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return ApiResponse(data=SimulationRunItem.model_validate(run))
+
+
+@router.delete("/{project_id}/simulations/{run_id}", response_model=ApiResponse[dict[str, str]])
+def delete_simulation_endpoint(
+    project_id: uuid.UUID,
+    run_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> ApiResponse[dict[str, str]]:
+    service = SimulationService(db)
+    try:
+        service.delete_run(project_id, run_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return ApiResponse(data={"run_id": str(run_id), "status": "deleted"})
 
 
 @router.get("/{project_id}/simulations/{run_id}", response_model=ApiResponse[SimulationDetailResponse])
@@ -979,15 +1089,17 @@ def get_document_endpoint(
 @router.post("/{project_id}/documents/import-demo", response_model=ApiResponse[DocumentCreateResponse])
 def import_demo_document_endpoint(
     project_id: uuid.UUID,
-    payload: DemoImportRequest,
     db: Session = Depends(get_db),
 ) -> ApiResponse[DocumentCreateResponse]:
     project = get_project(db, project_id)
     if not project:
         raise HTTPException(status_code=404, detail="project not found")
 
+    if project.scenario_type != "case_reasoning":
+        raise HTTPException(status_code=400, detail="demo documents are only available for case_reasoning")
+
     try:
-        demo_payload = get_demo_document_payload(payload.demo_dataset_code)
+        demo_payload = get_demo_document_payload("case_demo_001")
     except KeyError as exc:
         raise HTTPException(status_code=400, detail="unsupported demo_dataset_code") from exc
 
@@ -1012,7 +1124,7 @@ def import_demo_document_endpoint(
         job_type="parse",
         status="success",
         progress=100,
-        request_json={"document_id": str(document.id), "demo_dataset_code": payload.demo_dataset_code},
+        request_json={"document_id": str(document.id), "demo_dataset_code": "case_demo_001"},
         result_json={"parse_status": document.parse_status},
     )
     return ApiResponse(data=DocumentCreateResponse(document_id=document.id, parse_status=document.parse_status))
@@ -1029,6 +1141,8 @@ def create_report_endpoint(
         result = service.create(project_id=project_id, payload=payload)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     return ApiResponse(data=ReportCreateResponse(**result))
 
 
@@ -1107,3 +1221,38 @@ def chat_report_endpoint(
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return ApiResponse(data=ReportChatResponse(**result))
+
+
+@router.post("/{project_id}/reports/{report_id}/chat/stream")
+def chat_report_stream_endpoint(
+    project_id: uuid.UUID,
+    report_id: uuid.UUID,
+    payload: ReportChatRequest,
+    db: Session = Depends(get_db),
+) -> StreamingResponse:
+    """SSE：`token` 增量输出回答文本，`done` 携带 citations（与同步 chat 对齐）。"""
+
+    def event_source():
+        service = ReportService(db)
+        try:
+            for chunk in service.iter_chat_stream(
+                project_id=project_id,
+                report_id=report_id,
+                message=payload.message,
+                mode=payload.mode,
+            ):
+                yield f"data: {json.dumps(chunk, ensure_ascii=False, default=str)}\n\n"
+        except ValueError as exc:
+            yield f"data: {json.dumps({'type': 'error', 'message': str(exc)}, ensure_ascii=False)}\n\n"
+        except Exception as exc:
+            yield f"data: {json.dumps({'type': 'error', 'message': f'{type(exc).__name__}: {exc}'}, ensure_ascii=False)}\n\n"
+
+    return StreamingResponse(
+        event_source(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )

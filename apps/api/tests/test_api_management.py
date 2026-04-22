@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from app.api.routes import projects as projects_route
 from app.db.session import get_db
 from app.main import create_app
+from app.services.report_service import ReportService
 
 
 class ManagementApiTest(unittest.TestCase):
@@ -189,6 +190,27 @@ class ManagementApiTest(unittest.TestCase):
         self.assertEqual(chat_resp.status_code, 200)
         self.assertIn("attachment;", download_md_resp.headers.get("content-disposition", ""))
         self.assertEqual(chat_resp.json()["data"]["source_method"], "rule_report_chat")
+
+    def test_report_create_returns_503_when_llm_required_builder_fails(self) -> None:
+        project_id = uuid.uuid4()
+        run_id = uuid.uuid4()
+        with patch.object(projects_route, "ReportService") as report_service_cls:
+            service = report_service_cls.return_value
+            service.create.side_effect = RuntimeError("report_section_llm_failed[executive]: APITimeoutError: timeout")
+            response = self.client.post(f"/api/v1/projects/{project_id}/reports", json={"run_id": str(run_id)})
+
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("report_section_llm_failed", response.json()["detail"])
+
+    def test_report_pdf_renderer_outputs_valid_pdf_bytes(self) -> None:
+        service = ReportService(SimpleNamespace())
+        pdf_bytes = service.render_pdf(
+            {"presentation": {"report_heading": "# 测试报告"}},
+            "## 执行摘要\n这是中文 PDF 导出测试。\n",
+        )
+
+        self.assertTrue(pdf_bytes.startswith(b"%PDF-"))
+        self.assertGreater(len(pdf_bytes), 500)
 
     def test_document_download_and_preview_endpoints(self) -> None:
         project_id = uuid.uuid4()

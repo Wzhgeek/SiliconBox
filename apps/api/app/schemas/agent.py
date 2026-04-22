@@ -8,6 +8,8 @@ from pydantic import Field
 
 class AgentInitRequest(BaseModel):
     provider: str | None = None
+    mode: str | None = "balanced"
+    max_agents: int | None = Field(default=None, ge=1, le=64)
 
 
 class AgentInitResponse(BaseModel):
