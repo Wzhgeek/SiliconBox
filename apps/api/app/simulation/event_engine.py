@@ -5,6 +5,34 @@ from app.simulation.schemas import CandidateAction
 from app.simulation.schemas import TimelineEventPayload
 
 
+def _simulation_event_title(
+    *,
+    agent,
+    action: CandidateAction,
+    decision_result,
+) -> str:
+    """优先用自然语言 utterance/summary/reason 作为事件标题，避免“角色 执行 action 第N轮”的机械标题。"""
+    if decision_result is not None:
+        utterance = (getattr(decision_result, "utterance", None) or "").strip()
+        if utterance:
+            line = utterance.replace("\n", " ").strip()
+            return line[:80] + ("…" if len(line) > 80 else "")
+        summary = (getattr(decision_result, "decision_summary", None) or "").strip()
+        if summary:
+            line = summary.replace("\n", " ").strip()
+            return line[:80] + ("…" if len(line) > 80 else "")
+    reason = (action.reason or "").strip()
+    if reason and len(reason) > 8:
+        line = reason.replace("\n", " ").strip()
+        return line[:80] + ("…" if len(line) > 80 else "")
+    persona = getattr(agent, "persona_json", None) or {}
+    display = ""
+    if isinstance(persona, dict):
+        display = str(persona.get("display_name") or persona.get("name") or "").strip()
+    actor_label = display or getattr(agent, "role_type", "agent")
+    return f"{actor_label}：为应对局势采取「{action.action_type}」"
+
+
 class EventEngine:
     def generate_events(
         self,
@@ -64,7 +92,11 @@ class EventEngine:
                 {
                     "event_code_suffix": f"{round_no:02d}_{index:02d}",
                     "event_type": "simulated",
-                    "title": adapter.event_title(role_type=agent.role_type, action_type=action.action_type, round_no=round_no),
+                    "title": _simulation_event_title(
+                        agent=agent,
+                        action=action,
+                        decision_result=decision_result,
+                    ),
                     "description": adapter.event_description(
                         role_type=agent.role_type,
                         action_type=action.action_type,

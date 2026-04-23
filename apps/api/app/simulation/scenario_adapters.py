@@ -13,7 +13,12 @@ class BaseScenarioAdapter:
     initial_metrics: dict[str, float | int] = {"tension_level": 0.1}
     role_round_quota: dict[str, int] = {}
     rule_flags: dict[str, float | int | bool] = {}
-    termination_rules: dict[str, float | int | str] = {"min_information_gain": 0}
+    termination_rules: dict[str, float | int | str] = {
+        "min_information_gain": 0,
+        "low_gain_threshold": 1,
+        "low_gain_rounds_to_stop": 2,
+        "exploration_trigger_rounds": 1,
+    }
 
     def to_template(self) -> dict:
         return {
@@ -97,7 +102,8 @@ class BaseScenarioAdapter:
         return f"# {project_name} 报告"
 
     def event_title(self, *, role_type: str, action_type: str, round_no: int) -> str:
-        return f"{role_type} 执行 {action_type} 第{round_no}轮"
+        _ = round_no
+        return f"{role_type}：采取「{action_type}」"
 
     def event_description(
         self,
@@ -220,6 +226,9 @@ class CaseReasoningAdapter(BaseScenarioAdapter):
     }
     termination_rules = {
         "min_information_gain": 0,
+        "low_gain_threshold": 1,
+        "low_gain_rounds_to_stop": 2,
+        "exploration_trigger_rounds": 1,
         "goal_metric": "investigation_progress",
         "goal_threshold": 8,
     }
@@ -372,9 +381,6 @@ class CaseReasoningAdapter(BaseScenarioAdapter):
             return "control_exposure"
         return None
 
-    def event_title(self, *, role_type: str, action_type: str, round_no: int) -> str:
-        return f"{role_type} 执行 {action_type} 第{round_no}轮"
-
     def graph_relation_type(self, *, role_type: str, action_type: str) -> str | None:
         if action_type in {"speak", "clarify", "respond"}:
             return "informs"
@@ -399,8 +405,14 @@ class CaseReasoningAdapter(BaseScenarioAdapter):
         if action.action_type not in {"collect", "verify"}:
             return None
         node_type = "clue" if action.action_type == "collect" else "inference"
+        reason = str(getattr(action, "reason", "") or "").strip()
+        if reason:
+            # 避免在节点标签里出现“round_xxx / actor_id”等机械信息
+            label = f"线索：{reason[:60]}".strip()
+        else:
+            label = "线索"
         return (
-            f"{action.action_type}_round_{action.parameters.get('round_no', 'x')}_{action.actor_entity_id[:6]}",
+            label,
             node_type,
             {
                 "source_type": "graph_judge_rule",
@@ -491,6 +503,9 @@ class SocialOpinionAdapter(BaseScenarioAdapter):
     }
     termination_rules = {
         "min_information_gain": 0,
+        "low_gain_threshold": 1,
+        "low_gain_rounds_to_stop": 2,
+        "exploration_trigger_rounds": 1,
         "goal_metric": "attention_level",
         "goal_threshold": 12,
     }
@@ -579,7 +594,8 @@ class SocialOpinionAdapter(BaseScenarioAdapter):
         return f"{project_name} - {run_name} 舆情演化报告"
 
     def event_title(self, *, role_type: str, action_type: str, round_no: int) -> str:
-        return f"{role_type} 发起 {action_type} 第{round_no}轮"
+        _ = round_no
+        return f"{role_type}：舆情动作「{action_type}」"
 
     def event_description(
         self,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import uuid
 from collections.abc import Callable
 from dataclasses import asdict
@@ -66,6 +67,15 @@ class SimulationOrchestrator:
         }
         graph_update_source_counts: dict[str, int] = {}
         fallback_counts = {"plan": 0, "reflection": 0, "graph_judge": 0}
+        scenario_template = get_scenario_template(config.scenario_type)
+        termination_rules = dict((scenario_template.get("termination_rules") or {}))
+        min_information_gain = int(termination_rules.get("min_information_gain", 0))
+        low_gain_threshold = int(termination_rules.get("low_gain_threshold", max(min_information_gain, 1)))
+        low_gain_rounds_to_stop = int(termination_rules.get("low_gain_rounds_to_stop", 2))
+        exploration_trigger_rounds = int(termination_rules.get("exploration_trigger_rounds", 1))
+        consecutive_low_gain_rounds = 0
+        max_consecutive_low_gain_rounds = 0
+        evolution_memory = self._initialize_evolution_memory(current_state.graph_snapshot)
 
         stop_reason = "completed"
         for _ in range(config.max_rounds):
@@ -205,7 +215,28 @@ class SimulationOrchestrator:
                 next_state=next_state,
                 events=events,
                 agents_by_id=agents_by_id,
+                evolution_memory=evolution_memory,
             )
+            information_gain = dict(round_summary.get("information_gain", {}))
+            new_information_count = int(information_gain.get("new_information_count", 0))
+            if new_information_count <= low_gain_threshold:
+                consecutive_low_gain_rounds += 1
+            else:
+                consecutive_low_gain_rounds = 0
+            max_consecutive_low_gain_rounds = max(max_consecutive_low_gain_rounds, consecutive_low_gain_rounds)
+            exploration_mode = consecutive_low_gain_rounds >= exploration_trigger_rounds
+            information_gain["consecutive_low_gain_rounds"] = consecutive_low_gain_rounds
+            information_gain["low_gain_threshold"] = low_gain_threshold
+            information_gain["exploration_mode"] = exploration_mode
+            round_summary["information_gain"] = information_gain
+            round_summary["stagnation_state"] = {
+                "consecutive_low_gain_rounds": consecutive_low_gain_rounds,
+                "low_gain_threshold": low_gain_threshold,
+                "low_gain_rounds_to_stop": low_gain_rounds_to_stop,
+                "exploration_mode": exploration_mode,
+            }
+            next_state.metrics["stagnation_rounds"] = consecutive_low_gain_rounds
+            next_state.metrics["exploration_mode"] = exploration_mode
             round_summaries.append(round_summary)
 
             state_row = WorldState(
@@ -313,8 +344,9 @@ class SimulationOrchestrator:
                 max_rounds=config.max_rounds,
                 accepted_action_count=len(step_result.accepted_actions),
                 information_gain=round_summary.get("information_gain", {}),
-                scenario_template=get_scenario_template(config.scenario_type),
+                scenario_template=scenario_template,
                 scenario_type=config.scenario_type,
+                consecutive_low_gain_rounds=consecutive_low_gain_rounds,
             )
             if should_stop:
                 break
@@ -353,6 +385,12 @@ class SimulationOrchestrator:
             "phase_timings_ms": phase_timings,
             "graph_update_source_counts": graph_update_source_counts,
             "fallback_counts": fallback_counts,
+            "stagnation": {
+                "low_gain_threshold": low_gain_threshold,
+                "low_gain_rounds_to_stop": low_gain_rounds_to_stop,
+                "exploration_trigger_rounds": exploration_trigger_rounds,
+                "max_consecutive_low_gain_rounds": max_consecutive_low_gain_rounds,
+            },
             "latest_decisions": latest_decisions,
             "round_summaries": round_summaries,
         }
@@ -429,7 +467,8 @@ class SimulationOrchestrator:
         next_state: WorldStateSnapshot,
         events: list[dict],
         agents_by_id: dict[str, object],
-        ) -> dict:
+        evolution_memory: dict[str, set[str]],
+    ) -> dict:
         agent_summaries = [
             {
                 "agent_id": result.agent_id,
@@ -465,6 +504,7 @@ class SimulationOrchestrator:
             accepted_actions=accepted_actions,
             events=events,
             next_state=next_state,
+            evolution_memory=evolution_memory,
         )
         narrative_summary = self.round_narrative_builder.build(
             scenario_type=self._scenario_type_from_metrics(next_state.metrics),
@@ -591,19 +631,73 @@ class SimulationOrchestrator:
             "related_event_titles": [item.get("title") for item in events[:5]],
         }
 
-    def _build_information_gain(self, *, graph_updates, accepted_actions: list, events: list[dict], next_state: WorldStateSnapshot) -> dict:
-        new_nodes = len(getattr(graph_updates, "new_nodes", [])) if graph_updates is not None else 0
-        new_edges = len(getattr(graph_updates, "new_edges", [])) if graph_updates is not None else 0
-        updated_edges = len(getattr(graph_updates, "updated_edges", [])) if graph_updates is not None else 0
-        clue_nodes = [
-            item for item in getattr(graph_updates, "new_nodes", [])
-            if getattr(item, "node_type", "") in {"clue", "evidence", "inference"}
-        ] if graph_updates is not None else []
+    def _build_information_gain(
+        self,
+        *,
+        graph_updates,
+        accepted_actions: list,
+        events: list[dict],
+        next_state: WorldStateSnapshot,
+        evolution_memory: dict[str, set[str]],
+    ) -> dict:
+        seen_node_fingerprints = evolution_memory.setdefault("node_fingerprints", set())
+        seen_edge_fingerprints = evolution_memory.setdefault("edge_fingerprints", set())
+        seen_action_fingerprints = evolution_memory.setdefault("action_fingerprints", set())
+        seen_information_signals = evolution_memory.setdefault("information_signals", set())
+
+        new_nodes = list(getattr(graph_updates, "new_nodes", [])) if graph_updates is not None else []
+        new_edges = list(getattr(graph_updates, "new_edges", [])) if graph_updates is not None else []
+        updated_edges = list(getattr(graph_updates, "updated_edges", [])) if graph_updates is not None else []
+        clue_nodes = [item for item in new_nodes if getattr(item, "node_type", "") in {"clue", "evidence", "inference"}]
+
+        node_fingerprints_by_id: dict[str, str] = {}
+        novel_node_fingerprints: list[str] = []
+        for node in new_nodes:
+            node_fingerprint = self._node_fingerprint(node)
+            if not node_fingerprint:
+                continue
+            node_fingerprints_by_id[getattr(node, "node_id", "")] = node_fingerprint
+            if node_fingerprint not in seen_node_fingerprints:
+                seen_node_fingerprints.add(node_fingerprint)
+                novel_node_fingerprints.append(node_fingerprint)
+
+        novel_edge_fingerprints: list[str] = []
+        for edge in [*new_edges, *updated_edges]:
+            edge_fingerprint = self._edge_fingerprint(edge, node_fingerprints_by_id=node_fingerprints_by_id)
+            if not edge_fingerprint:
+                continue
+            if edge_fingerprint not in seen_edge_fingerprints:
+                seen_edge_fingerprints.add(edge_fingerprint)
+                novel_edge_fingerprints.append(edge_fingerprint)
+
+        novel_action_fingerprints: list[str] = []
+        for action in accepted_actions:
+            action_fingerprint = self._action_fingerprint(action)
+            if not action_fingerprint:
+                continue
+            if action_fingerprint not in seen_action_fingerprints:
+                seen_action_fingerprints.add(action_fingerprint)
+                novel_action_fingerprints.append(action_fingerprint)
+
+        novel_information_signals: list[str] = []
+        for signal in self._information_signal_fingerprints(events):
+            if signal not in seen_information_signals:
+                seen_information_signals.add(signal)
+                novel_information_signals.append(signal)
+
         return {
-            "new_information_count": new_nodes + new_edges + len(events),
-            "new_entities_detected": new_nodes,
-            "new_relations_detected": new_edges + updated_edges,
+            "new_information_count": len(novel_node_fingerprints) + len(novel_edge_fingerprints) + len(novel_action_fingerprints) + len(novel_information_signals),
+            "new_entities_detected": len(novel_node_fingerprints),
+            "new_relations_detected": len(novel_edge_fingerprints),
             "new_clues_detected": len(clue_nodes),
+            "novel_action_patterns": len(novel_action_fingerprints),
+            "novel_information_signals": len(novel_information_signals),
+            "raw_counts": {
+                "new_nodes": len(new_nodes),
+                "new_edges": len(new_edges),
+                "updated_edges": len(updated_edges),
+                "events": len(events),
+            },
             "state_changes": {
                 "active_variables": next_state.active_variables[-4:],
                 "metrics": dict(next_state.metrics),
@@ -618,6 +712,92 @@ class SimulationOrchestrator:
             "current_metrics": dict(next_state.metrics),
             "accepted_action_count": len(accepted_actions),
         }
+
+    def _initialize_evolution_memory(self, graph_snapshot: dict) -> dict[str, set[str]]:
+        node_fingerprints: set[str] = set()
+        node_fingerprints_by_id: dict[str, str] = {}
+        for node in (graph_snapshot or {}).get("nodes", []):
+            node_id = str(self._item_get(node, "id") or "")
+            fingerprint = self._node_fingerprint(node)
+            if not fingerprint:
+                continue
+            node_fingerprints.add(fingerprint)
+            if node_id:
+                node_fingerprints_by_id[node_id] = fingerprint
+
+        edge_fingerprints: set[str] = set()
+        for edge in (graph_snapshot or {}).get("edges", []):
+            fingerprint = self._edge_fingerprint(
+                edge,
+                node_fingerprints_by_id=node_fingerprints_by_id,
+            )
+            if fingerprint:
+                edge_fingerprints.add(fingerprint)
+
+        return {
+            "node_fingerprints": node_fingerprints,
+            "edge_fingerprints": edge_fingerprints,
+            "action_fingerprints": set(),
+            "information_signals": set(),
+        }
+
+    def _normalize_text(self, value: str | None) -> str:
+        text = str(value or "").strip().lower()
+        if not text:
+            return ""
+        return re.sub(r"\s+", " ", text)
+
+    def _item_get(self, item, key: str, default=None):
+        if isinstance(item, dict):
+            return item.get(key, default)
+        return getattr(item, key, default)
+
+    def _node_fingerprint(self, node) -> str:
+        node_type = self._normalize_text(
+            self._item_get(node, "node_type") or self._item_get(node, "type") or ""
+        )
+        label = self._normalize_text(self._item_get(node, "label", ""))
+        attrs = dict(self._item_get(node, "attrs", {}) or {})
+        reason = self._normalize_text(attrs.get("reason"))
+        entity_code = self._normalize_text(attrs.get("entity_code"))
+        key = label or reason or entity_code
+        if not key:
+            return ""
+        return f"{node_type}|{key}"
+
+    def _edge_fingerprint(self, edge, *, node_fingerprints_by_id: dict[str, str]) -> str:
+        attrs = dict(self._item_get(edge, "attrs", {}) or {})
+        source_id = str(self._item_get(edge, "source", "") or "")
+        target_id = str(self._item_get(edge, "target", "") or "")
+        source = node_fingerprints_by_id.get(source_id) or self._normalize_text(source_id)
+        target = node_fingerprints_by_id.get(target_id) or self._normalize_text(target_id)
+        edge_type = self._normalize_text(self._item_get(edge, "edge_type") or self._item_get(edge, "type") or "")
+        based_on_action = self._normalize_text(attrs.get("based_on_action"))
+        if not source or not target or not edge_type:
+            return ""
+        return f"{source}->{target}:{edge_type}:{based_on_action}"
+
+    def _action_fingerprint(self, action) -> str:
+        actor = self._normalize_text(self._item_get(action, "actor_entity_id", ""))
+        action_type = self._normalize_text(self._item_get(action, "action_type", ""))
+        target = self._normalize_text(self._item_get(action, "target_entity_id", "") or "self")
+        if not actor or not action_type:
+            return ""
+        return f"{actor}:{action_type}:{target}"
+
+    def _information_signal_fingerprints(self, events: list[dict]) -> list[str]:
+        fingerprints: list[str] = []
+        for item in events:
+            payload = item.get("payload_json") or {}
+            info_items = payload.get("information_share") or []
+            for info in info_items:
+                info_fp = self._normalize_text(str(info))
+                if info_fp:
+                    fingerprints.append(f"info:{info_fp}")
+            utterance_fp = self._normalize_text(payload.get("utterance"))
+            if utterance_fp:
+                fingerprints.append(f"utterance:{utterance_fp}")
+        return fingerprints
 
     def _should_run_graph_judge(self, *, accepted_actions: list, events: list[dict]) -> bool:
         if not accepted_actions or not events:

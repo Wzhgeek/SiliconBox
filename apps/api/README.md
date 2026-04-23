@@ -21,6 +21,19 @@ conda activate ss
 pip install -r apps/api/requirements.txt
 ```
 
+如需启用 `pdf/docx -> markdown` 本地解析链路（Docling + Unstructured 回退），建议同时安装系统依赖：
+
+```bash
+# macOS 示例
+brew install poppler tesseract libreoffice
+```
+
+说明：
+
+- PDF 上传默认先走 `PyMuPDF` 快速文本提取（通常明显更快）。
+- 对扫描版或复杂版式 PDF，会自动回退到 Docling / Unstructured，首次可能下载并加载模型，耗时较长属正常。
+- 如日志出现 HuggingFace 未认证提示，可配置 `HF_TOKEN` 以获得更高下载速率与更稳定拉取。
+
 4. 启动 API：
 
 ```bash

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import datetime, timezone
 
@@ -47,6 +48,16 @@ from app.simulation.scenario_runtime_registry import set_runtime_scenario_config
 
 
 DEFAULT_SCENARIO_TYPES = ["case_reasoning", "social_opinion"]
+_SCENARIO_TYPE_PATTERN = re.compile(r"^[a-z][a-z0-9_]{1,63}$")
+_ROLE_DISPLAY_NAMES = {
+    "investigator": "调查者",
+    "witness": "证人",
+    "suspect": "嫌疑人",
+    "official": "官方账号",
+    "opinion_leader": "意见领袖",
+    "spreader": "传播者",
+    "participant": "参与者",
+}
 
 
 class ScenarioValidationError(ValueError):
@@ -186,11 +197,14 @@ class ScenarioRegistryService:
         return get_scenario_by_type(self.db, scenario_type)
 
     def create(self, payload) -> ScenarioDefinition:
+        scenario_type = self._normalize_scenario_type(payload.scenario_type)
+        if self.get_by_type(scenario_type) is not None:
+            raise ValueError(f"scenario_type already exists: {scenario_type}")
         item = create_scenario(
             self.db,
             ScenarioDefinition(
                 id=uuid.uuid4(),
-                scenario_type=payload.scenario_type,
+                scenario_type=scenario_type,
                 display_name=payload.display_name,
                 description=payload.description,
                 enabled=payload.enabled,
@@ -198,6 +212,7 @@ class ScenarioRegistryService:
                 config_json=payload.config_json,
             ),
         )
+        self._ensure_default_subresources(item)
         self.reload_runtime_cache()
         return item
 
@@ -242,6 +257,9 @@ class ScenarioRegistryService:
 
     def create_role_template(self, scenario_id: uuid.UUID, payload) -> ScenarioRoleTemplate:
         scenario = self._ensure_scenario(scenario_id)
+        existing_roles = {item.role_type for item in list_role_templates(self.db, scenario_id)}
+        if payload.role_type in existing_roles:
+            raise ValueError(f"role template already exists: {payload.role_type}")
         item = create_role_template(
             self.db,
             ScenarioRoleTemplate(
@@ -315,6 +333,9 @@ class ScenarioRegistryService:
 
     def create_interaction_template(self, scenario_id: uuid.UUID, payload) -> ScenarioInteractionTemplate:
         scenario = self._ensure_scenario(scenario_id)
+        existing_codes = {item.template_code for item in list_interaction_templates(self.db, scenario_id)}
+        if payload.template_code in existing_codes:
+            raise ValueError(f"interaction template already exists: {payload.template_code}")
         item = create_interaction_template(
             self.db,
             ScenarioInteractionTemplate(
@@ -355,6 +376,9 @@ class ScenarioRegistryService:
 
     def create_graph_policy(self, scenario_id: uuid.UUID, payload) -> ScenarioGraphPolicy:
         scenario = self._ensure_scenario(scenario_id)
+        existing_codes = {item.policy_code for item in list_graph_policies(self.db, scenario_id)}
+        if payload.policy_code in existing_codes:
+            raise ValueError(f"graph policy already exists: {payload.policy_code}")
         item = create_graph_policy(
             self.db,
             ScenarioGraphPolicy(
@@ -395,6 +419,9 @@ class ScenarioRegistryService:
 
     def create_report_template(self, scenario_id: uuid.UUID, payload) -> ScenarioReportTemplate:
         scenario = self._ensure_scenario(scenario_id)
+        existing_codes = {item.template_code for item in list_report_templates(self.db, scenario_id)}
+        if payload.template_code in existing_codes:
+            raise ValueError(f"report template already exists: {payload.template_code}")
         item = create_report_template(
             self.db,
             ScenarioReportTemplate(
@@ -445,10 +472,13 @@ class ScenarioRegistryService:
 
     def _ensure_default_subresources(self, scenario: ScenarioDefinition) -> bool:
         changed = False
-        base = scenario.config_json or {}
+        base = dict(scenario.config_json or {})
         role_templates = list_role_templates(self.db, scenario.id)
         if not role_templates:
-            for role in list(base.get("role_templates") or []):
+            default_role_templates = list(base.get("role_templates") or [])
+            if not default_role_templates:
+                default_role_templates = self._default_role_templates_for_scenario(scenario.scenario_type, base)
+            for role in default_role_templates:
                 create_role_template(
                     self.db,
                     ScenarioRoleTemplate(
@@ -460,6 +490,12 @@ class ScenarioRegistryService:
                         config_json={k: v for k, v in role.items() if k not in {"role_type", "display_name", "match_rules"}},
                     ),
                 )
+            role_templates = list_role_templates(self.db, scenario.id)
+            changed = bool(role_templates)
+        if role_templates and not base.get("default_person_role"):
+            base["default_person_role"] = role_templates[0].role_type
+            scenario.config_json = base
+            update_scenario(self.db, scenario)
             changed = True
         if not list_rule_configs(self.db, scenario.id):
             create_rule_config(
@@ -522,3 +558,34 @@ class ScenarioRegistryService:
             )
             changed = True
         return changed
+
+    @staticmethod
+    def _normalize_scenario_type(raw: str) -> str:
+        scenario_type = str(raw or "").strip().lower()
+        if not _SCENARIO_TYPE_PATTERN.fullmatch(scenario_type):
+            raise ValueError("scenario_type must match ^[a-z][a-z0-9_]{1,63}$")
+        return scenario_type
+
+    def _default_role_templates_for_scenario(self, scenario_type: str, config_json: dict) -> list[dict]:
+        role_types = []
+        role_quota = config_json.get("role_round_quota") or {}
+        if isinstance(role_quota, dict):
+            role_types = [str(key) for key in role_quota.keys() if key]
+        if not role_types:
+            base_adapter_type = str(config_json.get("base_adapter") or scenario_type)
+            adapter = get_builtin_scenario_adapter(base_adapter_type)
+            role_types = [str(key) for key in (adapter.role_round_quota or {}).keys() if key]
+        if not role_types:
+            default_role = str(config_json.get("default_person_role") or "").strip()
+            if default_role:
+                role_types = [default_role]
+        if not role_types:
+            role_types = ["participant"]
+        return [
+            {
+                "role_type": role_type,
+                "display_name": _ROLE_DISPLAY_NAMES.get(role_type, role_type),
+                "match_rules": {"entity_types": ["person", "org"]},
+            }
+            for role_type in role_types
+        ]

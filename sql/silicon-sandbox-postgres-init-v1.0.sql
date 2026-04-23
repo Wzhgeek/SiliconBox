@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS projects (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   code VARCHAR(64) UNIQUE NOT NULL,
   name VARCHAR(255) NOT NULL,
-  scenario_type VARCHAR(32) NOT NULL CHECK (scenario_type IN ('case_reasoning', 'social_opinion')),
+  scenario_type VARCHAR(64) NOT NULL CHECK (scenario_type ~ '^[a-z][a-z0-9_]{1,63}$'),
   status VARCHAR(32) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'processing', 'ready', 'archived', 'error')),
   description TEXT,
   demo_dataset_code VARCHAR(64),
@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS documents (
   project_id UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   name VARCHAR(255) NOT NULL,
   source_type VARCHAR(32) NOT NULL CHECK (source_type IN ('upload', 'demo', 'manual')),
-  file_type VARCHAR(32) NOT NULL CHECK (file_type IN ('pdf', 'txt', 'md', 'json')),
+  file_type VARCHAR(32) NOT NULL CHECK (file_type IN ('pdf', 'docx', 'txt', 'md', 'json', 'csv')),
   storage_path TEXT NOT NULL,
   content_text TEXT,
   parse_status VARCHAR(32) NOT NULL DEFAULT 'pending' CHECK (parse_status IN ('pending', 'running', 'success', 'failed')),
@@ -96,7 +96,7 @@ CREATE TABLE IF NOT EXISTS simulation_runs (
   parent_run_id UUID REFERENCES simulation_runs(id) ON DELETE SET NULL,
   based_on_branch_id UUID,
   run_name VARCHAR(255) NOT NULL,
-  scenario_type VARCHAR(32) NOT NULL CHECK (scenario_type IN ('case_reasoning', 'social_opinion')),
+  scenario_type VARCHAR(64) NOT NULL CHECK (scenario_type ~ '^[a-z][a-z0-9_]{1,63}$'),
   status VARCHAR(32) NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'running', 'success', 'failed')),
   max_rounds INT NOT NULL DEFAULT 10 CHECK (max_rounds > 0),
   current_round INT NOT NULL DEFAULT 0 CHECK (current_round >= 0),
@@ -112,9 +112,7 @@ CREATE TABLE IF NOT EXISTS agents (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   project_id UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   entity_id UUID NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
-  role_type VARCHAR(32) NOT NULL CHECK (role_type IN (
-    'suspect', 'investigator', 'witness', 'spreader', 'official', 'opinion_leader'
-  )),
+  role_type VARCHAR(64) NOT NULL CHECK (char_length(btrim(role_type)) > 0),
   status VARCHAR(32) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
   goals_json JSONB NOT NULL DEFAULT '[]'::jsonb,
   beliefs_json JSONB NOT NULL DEFAULT '[]'::jsonb,
@@ -210,7 +208,7 @@ CREATE TABLE IF NOT EXISTS reports (
   project_id UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   run_id UUID REFERENCES simulation_runs(id) ON DELETE CASCADE,
   branch_id UUID REFERENCES hypothesis_branches(id) ON DELETE CASCADE,
-  report_type VARCHAR(32) NOT NULL CHECK (report_type IN ('summary', 'causal', 'branch_compare', 'intervention')),
+  report_type VARCHAR(32) NOT NULL CHECK (report_type IN ('simple', 'detailed')),
   title VARCHAR(255) NOT NULL,
   status VARCHAR(32) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'ready', 'failed')),
   report_json JSONB NOT NULL DEFAULT '{}'::jsonb,
@@ -219,9 +217,85 @@ CREATE TABLE IF NOT EXISTS reports (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS scenario_definitions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  scenario_type VARCHAR(64) UNIQUE NOT NULL,
+  display_name VARCHAR(255) NOT NULL,
+  description VARCHAR(2000),
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  version_no INTEGER NOT NULL DEFAULT 1,
+  config_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  published_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS scenario_role_templates (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  scenario_id UUID NOT NULL REFERENCES scenario_definitions(id) ON DELETE CASCADE,
+  role_type VARCHAR(64) NOT NULL,
+  display_name VARCHAR(255) NOT NULL,
+  entity_match_rules JSONB NOT NULL DEFAULT '{}'::jsonb,
+  config_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (scenario_id, role_type)
+);
+
+CREATE TABLE IF NOT EXISTS scenario_rule_configs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  scenario_id UUID NOT NULL REFERENCES scenario_definitions(id) ON DELETE CASCADE,
+  config_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS scenario_interaction_templates (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  scenario_id UUID NOT NULL REFERENCES scenario_definitions(id) ON DELETE CASCADE,
+  template_code VARCHAR(64) NOT NULL,
+  display_name VARCHAR(255) NOT NULL,
+  config_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (scenario_id, template_code)
+);
+
+CREATE TABLE IF NOT EXISTS scenario_graph_policies (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  scenario_id UUID NOT NULL REFERENCES scenario_definitions(id) ON DELETE CASCADE,
+  policy_code VARCHAR(64) NOT NULL,
+  display_name VARCHAR(255) NOT NULL,
+  config_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (scenario_id, policy_code)
+);
+
+CREATE TABLE IF NOT EXISTS scenario_report_templates (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  scenario_id UUID NOT NULL REFERENCES scenario_definitions(id) ON DELETE CASCADE,
+  template_code VARCHAR(64) NOT NULL,
+  display_name VARCHAR(255) NOT NULL,
+  config_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (scenario_id, template_code)
+);
+
+CREATE TABLE IF NOT EXISTS scenario_config_errors (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  scenario_id UUID REFERENCES scenario_definitions(id) ON DELETE SET NULL,
+  scenario_type VARCHAR(64) NOT NULL,
+  code VARCHAR(64) NOT NULL,
+  message VARCHAR(500) NOT NULL,
+  field_errors JSONB NOT NULL DEFAULT '[]'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE TABLE IF NOT EXISTS scenario_templates (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  scenario_type VARCHAR(32) NOT NULL CHECK (scenario_type IN ('case_reasoning', 'social_opinion')),
+  scenario_type VARCHAR(64) NOT NULL CHECK (scenario_type ~ '^[a-z][a-z0-9_]{1,63}$'),
   template_code VARCHAR(64) UNIQUE NOT NULL,
   name VARCHAR(255) NOT NULL,
   description TEXT,
@@ -236,9 +310,12 @@ CREATE TABLE IF NOT EXISTS llm_providers (
   provider_code VARCHAR(64) UNIQUE NOT NULL,
   display_name VARCHAR(255) NOT NULL,
   provider_kind VARCHAR(64) NOT NULL,
+  transport_kind VARCHAR(64) NOT NULL DEFAULT 'openai_compatible',
+  endpoint_type VARCHAR(64) NOT NULL DEFAULT 'chat_completions',
   base_url TEXT,
   api_key TEXT,
   enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  health_status VARCHAR(32) NOT NULL DEFAULT 'unknown',
   config_json JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -247,15 +324,35 @@ CREATE TABLE IF NOT EXISTS llm_providers (
 CREATE TABLE IF NOT EXISTS llm_models (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   provider_id UUID REFERENCES llm_providers(id) ON DELETE SET NULL,
+  base_url TEXT,
+  api_key TEXT,
   model_code VARCHAR(128) UNIQUE NOT NULL,
+  display_name VARCHAR(255) NOT NULL,
+  model_family VARCHAR(64),
+  context_window INT,
+  upstream_model_id VARCHAR(128),
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  capabilities_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  tags_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  config_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS llm_model_catalog (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  provider_id UUID NOT NULL REFERENCES llm_providers(id) ON DELETE CASCADE,
+  model_code VARCHAR(128) NOT NULL,
   display_name VARCHAR(255) NOT NULL,
   model_family VARCHAR(64),
   context_window INT,
   enabled BOOLEAN NOT NULL DEFAULT TRUE,
   capabilities_json JSONB NOT NULL DEFAULT '{}'::jsonb,
-  config_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  pricing_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  source_meta_json JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE(provider_id, model_code)
 );
 
 CREATE TABLE IF NOT EXISTS llm_routing_policies (
@@ -272,6 +369,19 @@ CREATE TABLE IF NOT EXISTS llm_routing_policies (
   config_json JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS llm_routing_candidates (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  policy_id UUID NOT NULL REFERENCES llm_routing_policies(id) ON DELETE CASCADE,
+  order_no INT NOT NULL DEFAULT 1,
+  provider_id UUID REFERENCES llm_providers(id) ON DELETE SET NULL,
+  model_id UUID REFERENCES llm_models(id) ON DELETE SET NULL,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  config_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE(policy_id, order_no)
 );
 
 CREATE INDEX IF NOT EXISTS idx_projects_scenario_type ON projects(scenario_type);
@@ -301,11 +411,24 @@ CREATE INDEX IF NOT EXISTS idx_interventions_project_id ON interventions(project
 CREATE INDEX IF NOT EXISTS idx_interventions_run_id ON interventions(run_id);
 CREATE INDEX IF NOT EXISTS idx_reports_project_id ON reports(project_id);
 CREATE INDEX IF NOT EXISTS idx_reports_run_branch ON reports(run_id, branch_id);
+CREATE INDEX IF NOT EXISTS idx_scenario_definitions_type ON scenario_definitions(scenario_type);
+CREATE INDEX IF NOT EXISTS idx_scenario_definitions_enabled ON scenario_definitions(enabled);
+CREATE INDEX IF NOT EXISTS idx_scenario_role_templates_scenario_id ON scenario_role_templates(scenario_id);
+CREATE INDEX IF NOT EXISTS idx_scenario_rule_configs_scenario_id ON scenario_rule_configs(scenario_id);
+CREATE INDEX IF NOT EXISTS idx_scenario_interaction_templates_scenario_id ON scenario_interaction_templates(scenario_id);
+CREATE INDEX IF NOT EXISTS idx_scenario_graph_policies_scenario_id ON scenario_graph_policies(scenario_id);
+CREATE INDEX IF NOT EXISTS idx_scenario_report_templates_scenario_id ON scenario_report_templates(scenario_id);
+CREATE INDEX IF NOT EXISTS idx_scenario_config_errors_scenario_id ON scenario_config_errors(scenario_id);
+CREATE INDEX IF NOT EXISTS idx_scenario_config_errors_scenario_type ON scenario_config_errors(scenario_type);
 CREATE INDEX IF NOT EXISTS idx_llm_providers_code ON llm_providers(provider_code);
 CREATE INDEX IF NOT EXISTS idx_llm_models_code ON llm_models(model_code);
 CREATE INDEX IF NOT EXISTS idx_llm_models_provider_id ON llm_models(provider_id);
+CREATE INDEX IF NOT EXISTS idx_llm_model_catalog_provider_id ON llm_model_catalog(provider_id);
 CREATE INDEX IF NOT EXISTS idx_llm_routing_task_mode ON llm_routing_policies(task_type, mode);
 CREATE INDEX IF NOT EXISTS idx_llm_routing_project_id ON llm_routing_policies(project_id);
+CREATE INDEX IF NOT EXISTS idx_llm_routing_candidates_policy_id ON llm_routing_candidates(policy_id);
+CREATE INDEX IF NOT EXISTS idx_llm_routing_candidates_provider_id ON llm_routing_candidates(provider_id);
+CREATE INDEX IF NOT EXISTS idx_llm_routing_candidates_model_id ON llm_routing_candidates(model_id);
 CREATE INDEX IF NOT EXISTS idx_scenario_templates_type ON scenario_templates(scenario_type);
 
 DROP TRIGGER IF EXISTS trg_projects_updated_at ON projects;
@@ -341,6 +464,36 @@ EXECUTE FUNCTION set_updated_at();
 DROP TRIGGER IF EXISTS trg_reports_updated_at ON reports;
 CREATE TRIGGER trg_reports_updated_at
 BEFORE UPDATE ON reports
+FOR EACH ROW
+EXECUTE FUNCTION set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_llm_providers_updated_at ON llm_providers;
+CREATE TRIGGER trg_llm_providers_updated_at
+BEFORE UPDATE ON llm_providers
+FOR EACH ROW
+EXECUTE FUNCTION set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_llm_models_updated_at ON llm_models;
+CREATE TRIGGER trg_llm_models_updated_at
+BEFORE UPDATE ON llm_models
+FOR EACH ROW
+EXECUTE FUNCTION set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_llm_model_catalog_updated_at ON llm_model_catalog;
+CREATE TRIGGER trg_llm_model_catalog_updated_at
+BEFORE UPDATE ON llm_model_catalog
+FOR EACH ROW
+EXECUTE FUNCTION set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_llm_routing_policies_updated_at ON llm_routing_policies;
+CREATE TRIGGER trg_llm_routing_policies_updated_at
+BEFORE UPDATE ON llm_routing_policies
+FOR EACH ROW
+EXECUTE FUNCTION set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_llm_routing_candidates_updated_at ON llm_routing_candidates;
+CREATE TRIGGER trg_llm_routing_candidates_updated_at
+BEFORE UPDATE ON llm_routing_candidates
 FOR EACH ROW
 EXECUTE FUNCTION set_updated_at();
 

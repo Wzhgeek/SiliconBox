@@ -21,7 +21,7 @@ class Project(Base):
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
-    scenario_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    scenario_type: Mapped[str] = mapped_column(String(64), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="draft")
     description: Mapped[str | None] = mapped_column(Text)
     demo_dataset_code: Mapped[str | None] = mapped_column(String(64))

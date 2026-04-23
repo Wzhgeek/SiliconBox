@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     neo4j_password: str = "neo4j_local_pwd"
     neo4j_db: str = "neo4j"
 
+    # 抽取接口固定走 LLM，此项仅保留以兼容旧 .env（运行时已不再读取）
     extraction_provider: str = "llm"
     llm_provider_name: str = "openai_compatible"
     llm_base_url: str | None = None
@@ -37,6 +38,10 @@ class Settings(BaseSettings):
     llm_fast_model: str | None = None
     llm_reasoning_model: str | None = None
     llm_extract_model: str | None = None
+    # 与图谱抽取并行的「时间线子任务」默认模型；未配置则回退 reasoning / extract
+    llm_timeline_model: str | None = None
+    # agents/init 专用；未配置则回退 reasoning
+    llm_agent_init_model: str | None = None
     llm_simulation_model: str | None = None
     llm_reflection_model: str | None = None
     llm_graph_judge_model: str | None = None
@@ -44,9 +49,14 @@ class Settings(BaseSettings):
     llm_chat_model: str | None = None
     llm_dialogue_model: str | None = None
     llm_timeout_seconds: int = 20
+    # 抽取图谱单次 LLM 调用往往返回大段 JSON，易超过默认 llm_timeout_seconds
+    llm_extract_timeout_seconds: int = 180
     llm_max_retries: int = 1
-    llm_extract_batch_size: int = 2
+    # 单次请求合并的文档篇数；常见「少量中等文档」可一次问完，极多篇再改小或调上下文
+    llm_extract_batch_size: int = 32
     llm_document_snippet_chars: int = 4200
+    # 抽取专用正文截断略短于全量，利于加速与压缩输出（仍完全走 LLM）
+    llm_extract_snippet_chars: int = 3600
     llm_providers_json: dict[str, dict[str, Any]] = {}
     llm_task_provider_map_json: dict[str, str] = {}
     cors_allow_origins: list[str] = ["http://127.0.0.1:3000", "http://localhost:3000"]

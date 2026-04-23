@@ -10,14 +10,12 @@ class ProjectCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     scenario_type: str
     description: str | None = None
-    demo_dataset_code: str | None = None
 
 
 class ProjectUpdateRequest(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=255)
     description: str | None = None
     status: str | None = None
-    demo_dataset_code: str | None = None
 
 
 class ProjectItem(BaseModel):
@@ -29,7 +27,6 @@ class ProjectItem(BaseModel):
     scenario_type: str
     status: str
     description: str | None = None
-    demo_dataset_code: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -86,10 +83,6 @@ class DocumentFileResponse(BaseModel):
     content_type: str
     storage_path: str
     mode: str
-
-
-class DemoImportRequest(BaseModel):
-    demo_dataset_code: str
 
 
 class JobItem(BaseModel):

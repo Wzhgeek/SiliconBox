@@ -47,7 +47,7 @@ curl -s -X POST "$API_BASE_URL/projects/$PROJECT_ID/documents/import-demo" \
 echo "[4/9] extract"
 curl -s -X POST "$API_BASE_URL/projects/$PROJECT_ID/extract" \
   -H 'Content-Type: application/json' \
-  -d '{"provider":"rule"}' \
+  -d '{"provider":"llm"}' \
   | jq .
 
 echo "[5/9] init agents"
