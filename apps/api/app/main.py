@@ -189,6 +189,8 @@ def _apply_schema_patches() -> None:
         "ALTER TABLE IF EXISTS llm_providers ADD COLUMN IF NOT EXISTS health_status VARCHAR(32) NOT NULL DEFAULT 'unknown'",
         "ALTER TABLE IF EXISTS llm_models ADD COLUMN IF NOT EXISTS upstream_model_id VARCHAR(128)",
         "ALTER TABLE IF EXISTS llm_models ADD COLUMN IF NOT EXISTS tags_json JSONB NOT NULL DEFAULT '[]'::jsonb",
+        "ALTER TABLE IF EXISTS llm_models ADD COLUMN IF NOT EXISTS base_url TEXT",
+        "ALTER TABLE IF EXISTS llm_models ADD COLUMN IF NOT EXISTS api_key TEXT",
         """
         CREATE TABLE IF NOT EXISTS llm_model_catalog (
           id UUID PRIMARY KEY,

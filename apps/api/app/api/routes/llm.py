@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.agents.llm_client import clear_llm_runtime_caches
 from app.agents.llm_client import ping_model_connectivity
+from app.core.config import settings
 from app.db.session import get_db
 from app.repositories.llm import get_llm_provider
 from app.schemas.common import ApiResponse
@@ -31,6 +32,7 @@ from app.schemas.llm import LLMRoutingPolicyCreateRequest
 from app.schemas.llm import LLMRoutingPolicyItem
 from app.schemas.llm import LLMRoutingPolicyUpdateRequest
 from app.services.llm_registry_service import LLMRegistryService
+from app.services.llm_registry_service import _effective_model_endpoint
 from app.services.llm_registry_service import mask_secret
 
 router = APIRouter(prefix="/llm")
@@ -162,7 +164,13 @@ def list_models_endpoint(db: Session = Depends(get_db)) -> ApiResponse[list[LLMM
 @router.post("/models", response_model=ApiResponse[LLMModelItem])
 def create_model_endpoint(payload: LLMModelCreateRequest, db: Session = Depends(get_db)) -> ApiResponse[LLMModelItem]:
     service = LLMRegistryService(db)
-    item = service.create_model(payload)
+    try:
+        item = service.create_model(payload)
+    except ValueError as exc:
+        _msg = str(exc)
+        if "cannot be enabled" in _msg or "provider is disabled" in _msg:
+            raise HTTPException(status_code=400, detail=_msg) from exc
+        raise HTTPException(status_code=404, detail=_msg) from exc
     clear_llm_runtime_caches()
     return ApiResponse(data=LLMModelItem.model_validate(item))
 
@@ -173,7 +181,10 @@ def update_model_endpoint(model_id: uuid.UUID, payload: LLMModelUpdateRequest, d
     try:
         item = service.update_model(model_id, payload)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        _msg = str(exc)
+        if "cannot be enabled" in _msg or "provider is disabled" in _msg:
+            raise HTTPException(status_code=400, detail=_msg) from exc
+        raise HTTPException(status_code=404, detail=_msg) from exc
     clear_llm_runtime_caches()
     return ApiResponse(data=LLMModelItem.model_validate(item))
 
@@ -203,19 +214,28 @@ def test_model_connectivity_endpoint(model_id: uuid.UUID, db: Session = Depends(
     if not provider.enabled:
         raise HTTPException(status_code=400, detail="provider is disabled")
 
+    eff_base, eff_key, eff_endpoint_type = _effective_model_endpoint(
+        provider,
+        model,
+        settings_base_url=settings.llm_base_url,
+        settings_api_key=settings.llm_api_key,
+    )
     transport_kind = str(provider.transport_kind or provider.provider_kind or "").strip().lower()
     requires_key = transport_kind not in {"ollama"}
-    key = (provider.api_key or "").strip()
+    key = (eff_key or "").strip()
     if requires_key and not key:
-        raise HTTPException(status_code=400, detail="供应商未配置 API Key，请在「LLM 配置 → 供应商 → 编辑」中填写后再测")
+        raise HTTPException(
+            status_code=400,
+            detail="未配置有效 API Key：请在模型或「LLM 配置 → 供应商」中配置后再测",
+        )
     timeout = int((provider.config_json or {}).get("timeout_seconds") or 15)
     ok, message, latency_ms = ping_model_connectivity(
         provider_code=provider.provider_code,
         provider_kind=provider.provider_kind,
         transport_kind=provider.transport_kind,
-        endpoint_type=provider.endpoint_type,
-        base_url=provider.base_url,
-        api_key=provider.api_key,
+        endpoint_type=eff_endpoint_type,
+        base_url=eff_base,
+        api_key=eff_key,
         model_code=model.model_code,
         timeout_seconds=timeout,
         extra_config=provider.config_json or {},

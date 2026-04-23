@@ -193,50 +193,21 @@ export default function LLMConfigPage() {
         </TabsContent>
 
         <TabsContent value="stack" className="space-y-6">
-          <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
-            <div className="space-y-10">
-              <section className="space-y-3">
-                <div>
-                  <h2 className="text-sm font-semibold text-foreground">供应商</h2>
-                  <p className="text-xs text-muted-foreground mt-0.5">维护入口、密钥与启停状态，并可直接用该供应商下的启用模型做连通探测。</p>
-                </div>
-                <ProviderSection providers={providers} models={models} onRefresh={() => load({ silent: true })} />
-              </section>
-              <section className="space-y-3">
-                <div>
-                  <h2 className="text-sm font-semibold text-foreground">模型</h2>
-                  <p className="text-xs text-muted-foreground mt-0.5">模型归属于供应商，可补充模型族、上下文长度，并做单模型探活。</p>
-                </div>
-                <ModelSection providers={providers} models={models} onRefresh={() => load({ silent: true })} />
-              </section>
-            </div>
-
-            <aside className="space-y-4">
-              <Card className="border-border/80">
-                <CardHeader className="pb-3">
-                  <CardTitle className="text-sm">渲染策略</CardTitle>
-                  <CardDescription className="text-xs leading-relaxed">
-                    供应商卡片支持用网络图标提升识别度，但不会依赖外网才能正常工作。
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-3 text-xs text-muted-foreground leading-relaxed">
-                  <div>优先：`simpleicons.org` CDN 图标。</div>
-                  <div>回退：本地字母徽标与渐变底色。</div>
-                  <div>处理：已加 `lazy loading` 与 `no-referrer`，降低页面噪声与外链暴露。</div>
-                </CardContent>
-              </Card>
-
-              <Card className="border-border/80">
-                <CardHeader className="pb-3">
-                  <CardTitle className="text-sm">推荐操作顺序</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-2 text-xs text-muted-foreground leading-relaxed">
-                  <div>1. 先启用供应商与模型，确认连通。</div>
-                  <div>2. 再到“主流程路由”为图谱、角色、仿真、报告分配默认入口。</div>
-                  <div>3. 只有出现特殊项目覆盖时，才回到“策略明细”核对行级记录。</div>
-                </CardContent>
-              </Card>
-            </aside>
+          <div className="space-y-10">
+            <section className="space-y-3">
+              <div>
+                <h2 className="text-sm font-semibold text-foreground">供应商</h2>
+                <p className="text-xs text-muted-foreground mt-0.5">维护入口、密钥与启停状态，并可直接用该供应商下的启用模型做连通探测。</p>
+              </div>
+              <ProviderSection providers={providers} models={models} onRefresh={() => load({ silent: true })} />
+            </section>
+            <section className="space-y-3">
+              <div>
+                <h2 className="text-sm font-semibold text-foreground">模型</h2>
+                <p className="text-xs text-muted-foreground mt-0.5">模型归属于供应商，可补充模型族、上下文长度，并做单模型探活。</p>
+              </div>
+              <ModelSection providers={providers} models={models} onRefresh={() => load({ silent: true })} />
+            </section>
           </div>
         </TabsContent>
 
@@ -766,6 +737,73 @@ function ProviderSection({
   );
 }
 
+function ModelEndpointFields({
+  model,
+  onSaved,
+  disabled,
+}: {
+  model: LLMModelItem;
+  onSaved: () => Promise<void>;
+  disabled?: boolean;
+}) {
+  const [base, setBase] = useState(model.base_url ?? "");
+  const [key, setKey] = useState("");
+  useEffect(() => {
+    setBase(model.base_url ?? "");
+    setKey("");
+  }, [model.id, model.base_url, model.updated_at]);
+
+  const save = async () => {
+    const p: { base_url: string | null; api_key?: string | null } = {
+      base_url: base.trim() || null,
+    };
+    if (key.trim()) p.api_key = key.trim();
+    await api.updateModel(model.id, p);
+    setKey("");
+    await onSaved();
+  };
+
+  const clearKeyOverride = async () => {
+    await api.updateModel(model.id, { api_key: null });
+    await onSaved();
+  };
+
+  return (
+    <div className="rounded-lg border border-border/60 bg-muted/20 px-3 py-2.5 space-y-2">
+      <div className="text-[11px] font-medium text-muted-foreground">独立接入点（可选，默认继承供应商）</div>
+      <div className="flex flex-col sm:flex-row gap-2">
+        <Input
+          className="text-xs font-mono h-8"
+          placeholder="Base URL 覆盖"
+          value={base}
+          disabled={disabled}
+          onChange={(e) => setBase(e.target.value)}
+        />
+        <Input
+          className="text-xs h-8"
+          type="password"
+          autoComplete="off"
+          placeholder="API Key 覆盖（留空不变）"
+          value={key}
+          disabled={disabled}
+          onChange={(e) => setKey(e.target.value)}
+        />
+      </div>
+      {model.api_key_masked && (
+        <div className="text-[10px] text-muted-foreground font-mono">当前 Key：{model.api_key_masked}</div>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="secondary" className="h-7 text-xs" disabled={disabled} onClick={() => { void save(); }}>
+          保存接入点
+        </Button>
+        <Button size="sm" variant="ghost" className="h-7 text-xs" disabled={disabled} onClick={() => { void clearKeyOverride(); }}>
+          使用供应商 Key
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function ModelSection({
   providers,
   models,
@@ -787,6 +825,8 @@ function ModelSection({
     display_name: "",
     model_family: "",
     context_window: "",
+    base_url: "",
+    api_key: "",
     enabled: true,
   });
 
@@ -834,6 +874,8 @@ function ModelSection({
       display_name: form.display_name.trim(),
       model_family: form.model_family.trim() || undefined,
       context_window: form.context_window ? Number(form.context_window) : undefined,
+      base_url: form.base_url.trim() || undefined,
+      api_key: form.api_key.trim() || undefined,
       enabled: form.enabled,
     });
     setOpen(false);
@@ -843,6 +885,8 @@ function ModelSection({
       display_name: "",
       model_family: "",
       context_window: "",
+      base_url: "",
+      api_key: "",
       enabled: true,
     });
     onRefresh();
@@ -945,6 +989,18 @@ function ModelSection({
             />
             <Input placeholder="Model Family（可选）" value={form.model_family} onChange={(e) => setForm((p) => ({ ...p, model_family: e.target.value }))} />
             <Input placeholder="Context Window（token，可选，如 8192）" value={form.context_window} onChange={(e) => setForm((p) => ({ ...p, context_window: e.target.value }))} />
+            <Input
+              placeholder="独立 Base URL（可选，默认同供应商，聚合网关/豆包可每模型不同）"
+              value={form.base_url}
+              onChange={(e) => setForm((p) => ({ ...p, base_url: e.target.value }))}
+            />
+            <Input
+              type="password"
+              autoComplete="off"
+              placeholder="独立 API Key（可选，默认继承供应商）"
+              value={form.api_key}
+              onChange={(e) => setForm((p) => ({ ...p, api_key: e.target.value }))}
+            />
 
             <div className="flex items-center justify-between gap-3">
               <div className="text-sm text-muted-foreground">启用</div>
@@ -966,6 +1022,8 @@ function ModelSection({
         <div className="space-y-3">
           {filteredModels.map((m) => {
             const conn = connectivity[m.id];
+            const prov = m.provider_id ? providers.find((p) => p.id === m.provider_id) : null;
+            const parentOff = prov != null && !prov.enabled;
             return (
             <Card key={m.id}>
               <CardContent className="p-4 space-y-3">
@@ -992,7 +1050,7 @@ function ModelSection({
                       size="sm"
                       variant="outline"
                       className="h-8"
-                      disabled={testingId === m.id}
+                      disabled={testingId === m.id || parentOff}
                       onClick={() => {
                         void (async () => {
                           setTestingId(m.id);
@@ -1023,6 +1081,7 @@ function ModelSection({
                     </div>
                     <Switch
                       checked={m.enabled}
+                      disabled={parentOff}
                       onCheckedChange={async (v) => {
                         try {
                           await api.updateModel(m.id, { enabled: v });
@@ -1051,6 +1110,8 @@ function ModelSection({
                     </Button>
                   </div>
                 </div>
+
+                <ModelEndpointFields model={m} onSaved={onRefresh} disabled={!!parentOff} />
 
                 {conn && (
                   <div

@@ -45,6 +45,16 @@ def list_llm_models(db: Session) -> list[LLMModel]:
     return list(db.scalars(select(LLMModel).order_by(LLMModel.display_name.asc(), LLMModel.model_code.asc())).all())
 
 
+def list_llm_models_by_provider_id(db: Session, provider_id: uuid.UUID) -> list[LLMModel]:
+    return list(
+        db.scalars(
+            select(LLMModel)
+            .where(LLMModel.provider_id == provider_id)
+            .order_by(LLMModel.model_code.asc())
+        ).all()
+    )
+
+
 def get_llm_model(db: Session, model_id: uuid.UUID) -> LLMModel | None:
     return db.get(LLMModel, model_id)
 

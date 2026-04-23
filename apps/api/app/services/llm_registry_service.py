@@ -32,6 +32,7 @@ from app.repositories.llm import get_llm_routing_policy
 from app.repositories.llm import get_llm_routing_policy_by_code
 from app.repositories.llm import list_llm_model_catalog
 from app.repositories.llm import list_llm_models
+from app.repositories.llm import list_llm_models_by_provider_id
 from app.repositories.llm import list_llm_providers
 from app.repositories.llm import list_llm_routing_candidates
 from app.repositories.llm import list_llm_routing_policies
@@ -50,6 +51,62 @@ ACTION_ROUTE = "route"
 ACTION_INHERIT = "inherit"
 ACTION_DENY = "deny"
 SUPPORTED_ACTIONS = {ACTION_ROUTE, ACTION_INHERIT, ACTION_DENY}
+
+_ENV_LLM_MODEL_FIELD_NAMES = (
+    "llm_model",
+    "llm_fast_model",
+    "llm_reasoning_model",
+    "llm_extract_model",
+    "llm_timeline_model",
+    "llm_agent_init_model",
+    "llm_simulation_model",
+    "llm_reflection_model",
+    "llm_graph_judge_model",
+    "llm_report_model",
+    "llm_chat_model",
+    "llm_dialogue_model",
+)
+
+
+def collect_env_declared_model_codes() -> set[str]:
+    """与当前 .env / Settings 中声明的模型 code 并集，用于豆包/火山合并供应商启动时删库中多余行。"""
+    s: set[str] = set()
+    for name in _ENV_LLM_MODEL_FIELD_NAMES:
+        v = _strip_opt(getattr(settings, name, None))
+        if v:
+            s.add(v)
+    for entry in (settings.llm_providers_json or {}).values():
+        if isinstance(entry, dict):
+            m = _strip_opt(entry.get("model"))
+            if m:
+                s.add(m)
+    return s
+
+
+def _effective_model_endpoint(
+    provider: LLMProvider | None,
+    model: LLMModel | None,
+    *,
+    settings_base_url: str | None = None,
+    settings_api_key: str | None = None,
+) -> tuple[str | None, str | None, str]:
+    """模型可覆盖 base_url / api_key，否则继承供应商，再无则回退到 Settings。"""
+    p_url = provider.base_url if provider else None
+    p_key = provider.api_key if provider else None
+    m_url = (model.base_url or None) if model else None
+    m_key = (model.api_key or None) if model else None
+    eff_url = m_url if m_url is not None and str(m_url).strip() else p_url
+    if eff_url is None or not str(eff_url).strip():
+        eff_url = settings_base_url
+    eff_key = m_key
+    if eff_key is not None and str(eff_key).strip() == "":
+        eff_key = None
+    if eff_key is None:
+        eff_key = p_key
+    if eff_key is None or (isinstance(eff_key, str) and not str(eff_key).strip()):
+        eff_key = settings_api_key
+    et = (provider.endpoint_type if provider else None) or "chat_completions"
+    return (eff_url, eff_key, str(et))
 
 
 def _strip_opt(val: object) -> str | None:
@@ -259,6 +316,42 @@ class LLMRegistryService:
         if deepseek_provider is not None and deepseek_provider.enabled:
             created_provider_ids["deepseek"] = deepseek_provider.id
 
+        # Ensure a local Ollama provider is always available for self-hosted deployment.
+        ollama_provider = get_llm_provider_by_code(self.db, "ollama_local")
+        if ollama_provider is None:
+            ollama_provider = create_llm_provider(
+                self.db,
+                LLMProvider(
+                    id=uuid.uuid4(),
+                    provider_code="ollama_local",
+                    display_name="Ollama (Local)",
+                    provider_kind="ollama",
+                    transport_kind="ollama",
+                    endpoint_type="ollama_generate",
+                    base_url="http://127.0.0.1:11434",
+                    api_key="",
+                    enabled=False,
+                    health_status="unknown",
+                    config_json={"bootstrap_source": "system", "placeholder": True},
+                ),
+            )
+        else:
+            changed = False
+            if not (ollama_provider.transport_kind or "").strip():
+                ollama_provider.transport_kind = "ollama"
+                changed = True
+            if not (ollama_provider.provider_kind or "").strip():
+                ollama_provider.provider_kind = "ollama"
+                changed = True
+            if not (ollama_provider.endpoint_type or "").strip():
+                ollama_provider.endpoint_type = "ollama_generate"
+                changed = True
+            if not (ollama_provider.base_url or "").strip():
+                ollama_provider.base_url = "http://127.0.0.1:11434"
+                changed = True
+            if changed:
+                ollama_provider = update_llm_provider(self.db, ollama_provider)
+
         for alias_code, real_code in alias_to_real_provider.items():
             alias_item = get_llm_provider_by_code(self.db, alias_code)
             if alias_item is not None and alias_item.enabled:
@@ -393,6 +486,25 @@ class LLMRegistryService:
                 item.config_json = {**(item.config_json or {}), "bootstrap_source": "env", "action_type": _policy_action_type(item)}
                 update_llm_routing_policy(self.db, item)
 
+        self._prune_volcengine_models_not_in_env_allowlist()
+
+    def _prune_volcengine_models_not_in_env_allowlist(self) -> None:
+        """豆包/火山（合并为 volcengine）下仅保留 .env 声明过的 endpoint 模型，删库中多余行，避免走失效的残留配置。"""
+        allow = collect_env_declared_model_codes()
+        if not allow:
+            return
+        prov = get_llm_provider_by_code(self.db, "volcengine")
+        if prov is None:
+            return
+        for m in list_llm_models_by_provider_id(self.db, prov.id):
+            if m.model_code in allow:
+                continue
+            delete_llm_model(self.db, m)
+        for cat in list_llm_model_catalog(self.db, provider_id=prov.id):
+            if cat.model_code in allow:
+                continue
+            delete_llm_model_catalog(self.db, cat)
+
     def _upsert_model_catalog_from_bootstrap(
         self,
         *,
@@ -476,6 +588,12 @@ class LLMRegistryService:
         item.config_json = {**(item.config_json or {}), "key_managed_by": "ui"}
         item = update_llm_provider(self.db, item)
 
+        if was_enabled and not item.enabled:
+            for m in list_llm_models_by_provider_id(self.db, item.id):
+                if m.enabled:
+                    m.enabled = False
+                    update_llm_model(self.db, m)
+
         try:
             if item.provider_code == "deepseek" and item.enabled and not was_enabled:
                 self._ensure_deepseek_models(provider_id=item.id)
@@ -501,11 +619,17 @@ class LLMRegistryService:
         return get_llm_model(self.db, model_id)
 
     def create_model(self, payload) -> LLMModel:
+        if payload.enabled and payload.provider_id:
+            parent = get_llm_provider(self.db, payload.provider_id)
+            if parent is not None and not parent.enabled:
+                raise ValueError("llm model cannot be enabled: provider is disabled")
         model = create_llm_model(
             self.db,
             LLMModel(
                 id=uuid.uuid4(),
                 provider_id=payload.provider_id,
+                base_url=payload.base_url,
+                api_key=payload.api_key,
                 model_code=payload.model_code,
                 display_name=payload.display_name,
                 model_family=payload.model_family,
@@ -530,9 +654,12 @@ class LLMRegistryService:
         item = get_llm_model(self.db, model_id)
         if item is None:
             raise ValueError("llm model not found")
-        for field in (
+        data = payload.model_dump(exclude_unset=True) if hasattr(payload, "model_dump") else {}
+        field_names = (
             "provider_id",
             "display_name",
+            "base_url",
+            "api_key",
             "model_family",
             "context_window",
             "upstream_model_id",
@@ -540,10 +667,19 @@ class LLMRegistryService:
             "capabilities_json",
             "tags_json",
             "config_json",
-        ):
-            value = getattr(payload, field)
-            if value is not None:
-                setattr(item, field, value)
+        )
+        if not data:
+            for field in field_names:
+                value = getattr(payload, field, None)
+                if value is not None:
+                    data[field] = value
+        for field in field_names:
+            if field in data:
+                setattr(item, field, data[field])
+        if item.enabled and item.provider_id:
+            parent = get_llm_provider(self.db, item.provider_id)
+            if parent is not None and not parent.enabled:
+                raise ValueError("llm model cannot be enabled: provider is disabled")
         item = update_llm_model(self.db, item)
         if item.provider_id:
             self._upsert_model_catalog_from_bootstrap(
@@ -661,11 +797,10 @@ class LLMRegistryService:
                 }
             )
 
-            if not import_all:
-                continue
-
             model = get_llm_model_by_code(self.db, item.model_code)
             if model is None:
+                if not import_all:
+                    continue
                 create_llm_model(
                     self.db,
                     LLMModel(
@@ -679,21 +814,51 @@ class LLMRegistryService:
                         enabled=mark_new_enabled,
                         capabilities_json=item.capabilities_json or {},
                         tags_json=[],
-                        config_json={"discovered_from_provider_id": str(provider.id), **(item.source_meta_json or {})},
+                        config_json={
+                            "discovered_from_provider_id": str(provider.id),
+                            "upstream_display_name": item.display_name,
+                            **(item.source_meta_json or {}),
+                        },
                     ),
                 )
                 imported += 1
-            elif overwrite_existing:
-                model.provider_id = provider.id
-                model.display_name = item.display_name
-                model.model_family = item.model_family or model.model_family
-                model.context_window = item.context_window or model.context_window
-                model.upstream_model_id = item.model_code
-                if item.capabilities_json:
+            else:
+                changed = False
+                if import_all and overwrite_existing:
+                    if model.provider_id != provider.id:
+                        model.provider_id = provider.id
+                        changed = True
+                    if model.display_name != item.display_name:
+                        model.display_name = item.display_name
+                        changed = True
+                elif model.display_name == model.model_code and model.display_name != item.display_name:
+                    # 未手工改名时，用上游展示名替换纯 code 名称。
+                    model.display_name = item.display_name
+                    changed = True
+
+                if item.model_family and model.model_family != item.model_family:
+                    model.model_family = item.model_family
+                    changed = True
+                if item.context_window and model.context_window != item.context_window:
+                    model.context_window = item.context_window
+                    changed = True
+                if model.upstream_model_id != item.model_code:
+                    model.upstream_model_id = item.model_code
+                    changed = True
+                if item.capabilities_json and model.capabilities_json != item.capabilities_json:
                     model.capabilities_json = item.capabilities_json
-                model.config_json = {**(model.config_json or {}), **(item.source_meta_json or {})}
-                update_llm_model(self.db, model)
-                updated += 1
+                    changed = True
+                merged_cfg = {
+                    **(model.config_json or {}),
+                    "upstream_display_name": item.display_name,
+                    **(item.source_meta_json or {}),
+                }
+                if merged_cfg != (model.config_json or {}):
+                    model.config_json = merged_cfg
+                    changed = True
+                if changed:
+                    update_llm_model(self.db, model)
+                    updated += 1
 
         return {
             "provider_id": provider.id,
@@ -864,8 +1029,12 @@ class LLMRegistryService:
         provider_name = (provider.provider_code if provider else settings.llm_provider_name)
         provider_kind = (provider.provider_kind if provider else settings.llm_provider_name)
         transport_kind = (provider.transport_kind if provider else provider_kind)
-        endpoint_type = (provider.endpoint_type if provider else "chat_completions")
-        api_key = provider.api_key if provider else settings.llm_api_key
+        eff_base, eff_key, eff_endpoint_type = _effective_model_endpoint(
+            provider,
+            model,
+            settings_base_url=settings.llm_base_url,
+            settings_api_key=settings.llm_api_key,
+        )
         model_code = model.model_code if model else self._resolve_env_model_for_task(task_type)
         if not model_code:
             return None
@@ -874,9 +1043,9 @@ class LLMRegistryService:
             provider_name=provider_name,
             provider_kind=provider_kind,
             transport_kind=transport_kind,
-            endpoint_type=endpoint_type,
-            base_url=(provider.base_url if provider else settings.llm_base_url),
-            api_key=api_key,
+            endpoint_type=eff_endpoint_type,
+            base_url=eff_base,
+            api_key=eff_key,
             model_code=model_code,
             timeout_seconds=int(candidate_timeout or provider_timeout or settings.llm_timeout_seconds),
             max_retries=int(candidate_retries or provider_retries or settings.llm_max_retries),
@@ -1025,6 +1194,25 @@ class LLMRegistryService:
                     max_retries=first.max_retries,
                     candidates=policy_candidates,
                 )
+
+        if ranked:
+            return ResolvedRoute(
+                source="database_exhausted",
+                action_type=ACTION_DENY,
+                provider=None,
+                model=None,
+                policy=None,
+                provider_name="",
+                provider_kind="",
+                transport_kind="",
+                endpoint_type="",
+                base_url=None,
+                api_key=None,
+                model_code=None,
+                timeout_seconds=int(settings.llm_timeout_seconds),
+                max_retries=int(settings.llm_max_retries),
+                candidates=[],
+            )
 
         env_candidate = self._env_fallback_candidate(task_type=task_type)
         return ResolvedRoute(

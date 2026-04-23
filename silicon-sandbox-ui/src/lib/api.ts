@@ -153,6 +153,10 @@ export interface LLMProviderItem {
 
 export interface LLMModelItem {
   id: string; provider_id: string | null; model_code: string;
+  /** 覆盖供应商 Base URL；空则继承供应商 */
+  base_url?: string | null;
+  /** 仅列表展示脱敏；写入请用 PATCH 传 api_key */
+  api_key_masked?: string | null;
   display_name: string; model_family: string | null;
   upstream_display_name?: string | null;
   upstream_model_id?: string | null;
@@ -682,6 +686,8 @@ export const api = {
     model_code: string;
     display_name: string;
     provider_id?: string;
+    base_url?: string | null;
+    api_key?: string | null;
     model_family?: string;
     context_window?: number;
     upstream_model_id?: string;
@@ -689,7 +695,7 @@ export const api = {
     enabled?: boolean;
   }) =>
     request<LLMModelItem>("/llm/models", { method: "POST", body: JSON.stringify(d) }),
-  updateModel: (id: string, d: Partial<LLMModelItem>) =>
+  updateModel: (id: string, d: Partial<LLMModelItem> & { api_key?: string | null }) =>
     request<LLMModelItem>(`/llm/models/${id}`, { method: "PATCH", body: JSON.stringify(d) }),
   deleteModel: (id: string) => request<Record<string, string>>(`/llm/models/${id}`, { method: "DELETE" }),
   testModelConnectivity: (id: string) =>

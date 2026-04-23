@@ -10,9 +10,12 @@ const SIMPLE_ICON_SLUG: Record<string, { slug: string; color?: string }> = {
   gemini: { slug: "google", color: "4285F4" },
   moonshot: { slug: "moonshot", color: "000000" },
   kimi: { slug: "moonshot", color: "000000" },
-  siliconflow: { slug: "siemens", color: "009999" },
-  silicon: { slug: "siemens", color: "009999" },
+  siliconflow: { slug: "siliconlabs", color: "009999" },
+  silicon: { slug: "siliconlabs", color: "009999" },
   volcengine: { slug: "bytedance", color: "3C8CFF" },
+  bytedance: { slug: "bytedance", color: "3C8CFF" },
+  doubao: { slug: "bytedance", color: "3C8CFF" },
+  bytes: { slug: "bytedance", color: "3C8CFF" },
   dashscope: { slug: "alibabacloud", color: "FF6A00" },
   aliyun: { slug: "alibabacloud", color: "FF6A00" },
   azure: { slug: "microsoftazure", color: "0078D4" },
@@ -25,6 +28,20 @@ const SIMPLE_ICON_SLUG: Record<string, { slug: string; color?: string }> = {
 
 function normalizeCode(code: string): string {
   return code.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_");
+}
+
+function normalizedAliases(providerCode: string, displayName?: string): string[] {
+  const aliases = new Set<string>();
+  const c = normalizeCode(providerCode || "");
+  const d = normalizeCode(displayName || "");
+  if (c) aliases.add(c);
+  if (d) aliases.add(d);
+  if (d.includes("字节")) aliases.add("bytedance");
+  if (d.includes("豆包")) aliases.add("doubao");
+  if (d.includes("火山")) aliases.add("volcengine");
+  if (d.includes("阿里")) aliases.add("aliyun");
+  if (d.includes("通义")) aliases.add("dashscope");
+  return Array.from(aliases);
 }
 
 function monogram(code: string): string {
@@ -41,12 +58,21 @@ function hueFromString(s: string): number {
   return h;
 }
 
-export function providerIconUrl(providerCode: string): string | null {
-  const key = normalizeCode(providerCode);
-  for (const [k, v] of Object.entries(SIMPLE_ICON_SLUG)) {
-    if (key.includes(k) || k.includes(key)) {
+export function providerIconUrl(providerCode: string, displayName?: string): string | null {
+  const aliases = normalizedAliases(providerCode, displayName);
+  for (const alias of aliases) {
+    if (SIMPLE_ICON_SLUG[alias]) {
+      const v = SIMPLE_ICON_SLUG[alias];
       const hex = v.color ?? "666666";
       return `https://cdn.simpleicons.org/${v.slug}/${hex}`;
+    }
+  }
+  for (const alias of aliases) {
+    for (const [k, v] of Object.entries(SIMPLE_ICON_SLUG)) {
+      if (alias.includes(k) || k.includes(alias)) {
+        const hex = v.color ?? "666666";
+        return `https://cdn.simpleicons.org/${v.slug}/${hex}`;
+      }
     }
   }
   return null;
@@ -65,7 +91,7 @@ export function ProviderBrandAvatar({
   size?: number;
 }) {
   const [imgOk, setImgOk] = useState(true);
-  const url = providerIconUrl(providerCode);
+  const url = providerIconUrl(providerCode, displayName);
   const hue = hueFromString(providerCode || displayName || "x");
   const label = monogram(displayName || providerCode || "?");
 

@@ -69,6 +69,9 @@ class LLMModel(Base):
         ForeignKey("llm_providers.id", ondelete="SET NULL"),
         nullable=True,
     )
+    # 若为空，则调用时继承供应商的 base_url / api_key；聚合网关可为每个端点 model 配置独立地址与 Key
+    base_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    api_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     model_code: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
     display_name: Mapped[str] = mapped_column(String(255), nullable=False)
     model_family: Mapped[str | None] = mapped_column(String(64))
@@ -85,6 +88,15 @@ class LLMModel(Base):
     def upstream_display_name(self) -> str | None:
         v = (self.config_json or {}).get("upstream_display_name")
         return str(v) if v else None
+
+    @property
+    def api_key_masked(self) -> str | None:
+        s = (self.api_key or "").strip()
+        if not s:
+            return None
+        if len(s) <= 8:
+            return "*" * len(s)
+        return f"{s[:4]}***{s[-4:]}"
 
 
 class LLMRoutingPolicy(Base):

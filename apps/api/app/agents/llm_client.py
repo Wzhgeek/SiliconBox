@@ -253,6 +253,8 @@ def _resolve_llm_plan(task: LLMTask, *, project_id: UUID | str | None = None, mo
         finally:
             db.close()
     except Exception:
+        if settings.llm_providers_json:
+            raise
         plan = _fallback_plan(task)
         _ROUTE_CACHE[cache_key] = plan
         _ROUTE_CACHE.move_to_end(cache_key)

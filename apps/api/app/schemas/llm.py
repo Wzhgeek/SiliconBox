@@ -52,6 +52,9 @@ class LLMModelCreateRequest(BaseModel):
     provider_id: UUID | None = None
     model_code: str = Field(min_length=1, max_length=128)
     display_name: str = Field(min_length=1, max_length=255)
+    # 与供应商默认不同的接入点（可选，聚合网关/豆包多 endpoint 时按模型配置）
+    base_url: str | None = None
+    api_key: str | None = None
     model_family: str | None = Field(default=None, max_length=64)
     context_window: int | None = Field(default=None, ge=1)
     upstream_model_id: str | None = Field(default=None, max_length=128)
@@ -64,6 +67,8 @@ class LLMModelCreateRequest(BaseModel):
 class LLMModelUpdateRequest(BaseModel):
     provider_id: UUID | None = None
     display_name: str | None = Field(default=None, min_length=1, max_length=255)
+    base_url: str | None = None
+    api_key: str | None = None
     model_family: str | None = Field(default=None, max_length=64)
     context_window: int | None = Field(default=None, ge=1)
     upstream_model_id: str | None = Field(default=None, max_length=128)
@@ -78,6 +83,8 @@ class LLMModelItem(BaseModel):
 
     id: UUID
     provider_id: UUID | None = None
+    base_url: str | None = None
+    api_key_masked: str | None = None
     model_code: str
     display_name: str
     upstream_display_name: str | None = None

@@ -324,6 +324,8 @@ CREATE TABLE IF NOT EXISTS llm_providers (
 CREATE TABLE IF NOT EXISTS llm_models (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   provider_id UUID REFERENCES llm_providers(id) ON DELETE SET NULL,
+  base_url TEXT,
+  api_key TEXT,
   model_code VARCHAR(128) UNIQUE NOT NULL,
   display_name VARCHAR(255) NOT NULL,
   model_family VARCHAR(64),
