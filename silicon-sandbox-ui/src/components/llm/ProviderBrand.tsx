@@ -1,29 +1,64 @@
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 
-/** simpleicons.org CDN — 失败时回退为字母徽标 */
-const SIMPLE_ICON_SLUG: Record<string, { slug: string; color?: string }> = {
-  openai: { slug: "openai", color: "412991" },
-  anthropic: { slug: "anthropic", color: "191919" },
-  deepseek: { slug: "deepseek", color: "4D6BFE" },
-  google: { slug: "google", color: "4285F4" },
-  gemini: { slug: "google", color: "4285F4" },
-  moonshot: { slug: "moonshot", color: "000000" },
-  kimi: { slug: "moonshot", color: "000000" },
-  siliconflow: { slug: "siliconlabs", color: "009999" },
-  silicon: { slug: "siliconlabs", color: "009999" },
-  volcengine: { slug: "bytedance", color: "3C8CFF" },
-  bytedance: { slug: "bytedance", color: "3C8CFF" },
-  doubao: { slug: "bytedance", color: "3C8CFF" },
-  bytes: { slug: "bytedance", color: "3C8CFF" },
-  dashscope: { slug: "alibabacloud", color: "FF6A00" },
-  aliyun: { slug: "alibabacloud", color: "FF6A00" },
-  azure: { slug: "microsoftazure", color: "0078D4" },
-  cohere: { slug: "cohere", color: "39594D" },
-  mistral: { slug: "mistralai", color: "FA520F" },
-  groq: { slug: "groq", color: "F55036" },
-  ollama: { slug: "ollama", color: "000000" },
-  local: { slug: "robotframework", color: "00C0B3" },
+// 本地资源：src/assets/llm-logos/（当前仓库为 SVG）
+import openaiSvg from "@/assets/llm-logos/openai.svg";
+import anthropicSvg from "@/assets/llm-logos/anthropic.svg";
+import deepseekSvg from "@/assets/llm-logos/deepseek-color.svg";
+import googleSvg from "@/assets/llm-logos/google-color.svg";
+import geminiSvg from "@/assets/llm-logos/gemini-color.svg";
+import cohereSvg from "@/assets/llm-logos/cohere-color.svg";
+import mistralSvg from "@/assets/llm-logos/mistral-color.svg";
+import metaSvg from "@/assets/llm-logos/meta-color.svg";
+import microsoftSvg from "@/assets/llm-logos/microsoft-color.svg";
+import alibabacloudSvg from "@/assets/llm-logos/alibabacloud-color.svg";
+import bailianSvg from "@/assets/llm-logos/bailian-color.svg";
+import bytedanceSvg from "@/assets/llm-logos/bytedance-color.svg";
+import doubaoSvg from "@/assets/llm-logos/doubao-color.svg";
+import ollamaSvg from "@/assets/llm-logos/ollama.svg";
+import zhipuSvg from "@/assets/llm-logos/zhipu-color.svg";
+import openrouterSvg from "@/assets/llm-logos/openrouter.svg";
+import huggingfaceSvg from "@/assets/llm-logos/huggingface-color.svg";
+import grokSvg from "@/assets/llm-logos/grok.svg";
+import claudeColorSvg from "@/assets/llm-logos/claude-color.svg";
+
+const LOCAL_LOGOS: Record<string, string> = {
+  openai: openaiSvg,
+  anthropic: anthropicSvg,
+  claude: claudeColorSvg,
+  deepseek: deepseekSvg,
+  google: googleSvg,
+  gemini: geminiSvg,
+  cohere: cohereSvg,
+  mistral: mistralSvg,
+  /** xAI 系 */
+  xai: grokSvg,
+  metaai: metaSvg,
+  llama: metaSvg,
+  azure: microsoftSvg,
+  microsoft: microsoftSvg,
+  dashscope: alibabacloudSvg,
+  aliyun: alibabacloudSvg,
+  alibaba: alibabacloudSvg,
+  bailian: bailianSvg,
+  bytedance: bytedanceSvg,
+  volcengine: bytedanceSvg,
+  /** 豆包/火山 视觉可单独用 doubao 色标 */
+  doubao: doubaoSvg,
+  bytes: bytedanceSvg,
+  ollama: ollamaSvg,
+  ollama_local: ollamaSvg,
+  /** 常见聚合 */
+  zhipu: zhipuSvg,
+  openrouter: openrouterSvg,
+  hf: huggingfaceSvg,
+  huggingface: huggingfaceSvg,
+  /** Kimi / Moonshot 与智谱同生态常见替代展示（无独立资源时） */
+  kimi: zhipuSvg,
+  moonshot: zhipuSvg,
+  /** Silicon 系：无专图，用 openrouter 作为聚合网关代称 */
+  silicon: openrouterSvg,
+  siliconflow: openrouterSvg,
 };
 
 function normalizeCode(code: string): string {
@@ -36,11 +71,23 @@ function normalizedAliases(providerCode: string, displayName?: string): string[]
   const d = normalizeCode(displayName || "");
   if (c) aliases.add(c);
   if (d) aliases.add(d);
-  if (d.includes("字节")) aliases.add("bytedance");
-  if (d.includes("豆包")) aliases.add("doubao");
-  if (d.includes("火山")) aliases.add("volcengine");
-  if (d.includes("阿里")) aliases.add("aliyun");
-  if (d.includes("通义")) aliases.add("dashscope");
+  if (d.includes("字节") || c.includes("bytedance")) aliases.add("bytedance");
+  if (d.includes("豆包") || c.includes("doubao")) aliases.add("doubao");
+  if (d.includes("火山") || c.includes("volc") || c.includes("volcengine")) aliases.add("volcengine");
+  if (d.includes("阿里") || c.includes("bailian")) {
+    aliases.add("aliyun");
+    if (c.includes("bailian") || d.includes("百炼")) aliases.add("bailian");
+  }
+  if (d.includes("通义") || c.includes("qwen") || c.includes("dashscope")) {
+    aliases.add("dashscope");
+  }
+  if (c.includes("kimi") || c.includes("moonshot")) {
+    aliases.add("kimi");
+    aliases.add("moonshot");
+  }
+  if (c.includes("ollama")) {
+    aliases.add("ollama");
+  }
   return Array.from(aliases);
 }
 
@@ -58,24 +105,27 @@ function hueFromString(s: string): number {
   return h;
 }
 
+/** 返回可放在 <img src=...> 的 URL（Vite 将 SVG/PNG 解析为资源 URL） */
 export function providerIconUrl(providerCode: string, displayName?: string): string | null {
   const aliases = normalizedAliases(providerCode, displayName);
   for (const alias of aliases) {
-    if (SIMPLE_ICON_SLUG[alias]) {
-      const v = SIMPLE_ICON_SLUG[alias];
-      const hex = v.color ?? "666666";
-      return `https://cdn.simpleicons.org/${v.slug}/${hex}`;
-    }
+    if (LOCAL_LOGOS[alias]) return LOCAL_LOGOS[alias];
   }
   for (const alias of aliases) {
-    for (const [k, v] of Object.entries(SIMPLE_ICON_SLUG)) {
+    for (const [k, v] of Object.entries(LOCAL_LOGOS)) {
+      if (!v) continue;
       if (alias.includes(k) || k.includes(alias)) {
-        const hex = v.color ?? "666666";
-        return `https://cdn.simpleicons.org/${v.slug}/${hex}`;
+        return v;
       }
     }
   }
   return null;
+}
+
+function isOllamaProvider(providerCode: string, displayName?: string): boolean {
+  if (/ollama/i.test(providerCode)) return true;
+  if (displayName && /ollama/i.test(displayName)) return true;
+  return false;
 }
 
 export function ProviderBrandAvatar({
@@ -92,10 +142,34 @@ export function ProviderBrandAvatar({
 }) {
   const [imgOk, setImgOk] = useState(true);
   const url = providerIconUrl(providerCode, displayName);
+  const ollamaLike = isOllamaProvider(providerCode, displayName);
   const hue = hueFromString(providerCode || displayName || "x");
   const label = monogram(displayName || providerCode || "?");
 
   if (url && imgOk) {
+    // ollama.svg 使用 currentColor，作为 <img> 时多为黑色，深色背景下几乎看不见，需浅色底衬
+    if (ollamaLike) {
+      return (
+        <div
+          className={cn(
+            "rounded-lg border border-zinc-300/80 dark:border-zinc-600/90 shrink-0",
+            "bg-zinc-100 dark:bg-zinc-200",
+            "flex items-center justify-center p-1.5 min-h-0 min-w-0 ring-1 ring-black/5 dark:ring-white/10",
+            className,
+          )}
+          style={{ width: size, height: size }}
+        >
+          <img
+            src={url}
+            alt=""
+            loading="lazy"
+            referrerPolicy="no-referrer"
+            className="h-full w-full min-h-0 min-w-0 object-contain"
+            onError={() => setImgOk(false)}
+          />
+        </div>
+      );
+    }
     return (
       <img
         src={url}

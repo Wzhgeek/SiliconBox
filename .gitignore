@@ -6,10 +6,6 @@ __pycache__/
 *.pyc
 data/
 logs/
-apps/web/node_modules/
-apps/web/.next/
-apps/web/.env.local
-apps/web/.DS_Store
 silicon-sandbox-ui/node_modules/
 silicon-sandbox-ui/dist/
 silicon-sandbox-ui/.DS_Store

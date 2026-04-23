@@ -962,11 +962,10 @@ export default function ProjectDetailPage() {
           左侧仅展示各步进度，不可点击。材料与抽取在「概览」；角色编辑与「开始模拟」在「角色管理」，开始后自动进入「演化」查看图谱与 Agent 过程。
         </p>
 
-        {/* Generate report */}
         {steps.simulate.status === "done" && (
-          <button onClick={handleCreateReport} className="flex items-center gap-2 px-2.5 py-2 rounded-md text-xs text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors">
-            <BarChart3 className="w-4 h-4" /> 生成报告
-          </button>
+          <p className="px-2 text-[10px] text-muted-foreground leading-snug">
+            仿真完成后，可在「演化」页右上角点击「生成报告」。
+          </p>
         )}
       </div>
 
@@ -1653,6 +1652,17 @@ export default function ProjectDetailPage() {
                         </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-2 justify-end">
+                        {steps.simulate.status === "done" && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={handleCreateReport}
+                            className="h-8 bg-emerald-600 text-white hover:bg-emerald-500"
+                          >
+                            <BarChart3 className="w-4 h-4" />
+                            生成报告
+                          </Button>
+                        )}
                         <Badge variant="outline" className="text-[11px]">
                           初始化图谱已加载
                         </Badge>

@@ -4,6 +4,31 @@
 
 @layer base {
   :root {
+    color-scheme: light;
+    --background: 0 0% 98%;
+    --foreground: 220 20% 10%;
+    --card: 0 0% 100%;
+    --card-foreground: 220 20% 10%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 220 20% 10%;
+    --primary: 160 50% 30%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 220 10% 94%;
+    --secondary-foreground: 220 20% 16%;
+    --muted: 220 10% 92%;
+    --muted-foreground: 220 10% 40%;
+    --accent: 160 84% 32%;
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 72% 50%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 220 10% 88%;
+    --input: 220 10% 88%;
+    --ring: 160 70% 35%;
+    --radius: 0.5rem;
+  }
+
+  .dark {
+    color-scheme: dark;
     --background: 0 0% 4%;
     --foreground: 0 0% 93%;
     --card: 0 0% 7%;
@@ -23,7 +48,6 @@
     --border: 0 0% 14%;
     --input: 0 0% 14%;
     --ring: 160 84% 39%;
-    --radius: 0.5rem;
   }
 }
 
@@ -37,7 +61,19 @@
 
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: hsl(0 0% 20%); border-radius: 3px; }
-::-webkit-scrollbar-thumb:hover { background: hsl(0 0% 30%); }
+:root:not(.dark) ::-webkit-scrollbar-thumb {
+  background: hsl(220 10% 70%);
+  border-radius: 3px;
+}
+:root:not(.dark) ::-webkit-scrollbar-thumb:hover {
+  background: hsl(220 10% 58%);
+}
+.dark ::-webkit-scrollbar-thumb {
+  background: hsl(0 0% 22%);
+  border-radius: 3px;
+}
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: hsl(0 0% 32%);
+}
 
 .font-mono { font-family: "SF Mono", "Fira Code", ui-monospace, monospace; }

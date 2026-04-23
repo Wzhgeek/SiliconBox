@@ -1,5 +1,7 @@
 # Silicon Sandbox
 
+![Silicon Sandbox 品牌标识](silicon-sandbox-ui/src/assets/logo/SS_logo_text.png)
+
 Silicon Sandbox 是一套面向案件推理与舆情推演的分析工作台。它把材料整理、图谱抽取、角色生成、仿真推演和报告交付串成一条完整流程，让团队可以从原始材料快速进入结构化分析与情境推演。
 
 默认工作台是 [`silicon-sandbox-ui`](silicon-sandbox-ui/)，后端服务位于 [`apps/api`](apps/api/)。
@@ -80,5 +82,6 @@ pnpm dev
 
 ## 相关文档
 
-- [`apps/api/README.md`](apps/api/README.md)
-- [`api_doc/openapi.json`](api_doc/openapi.json)
+- [**前端工作台 `silicon-sandbox-ui`**](silicon-sandbox-ui/README.md)：技术栈、本地联调、页面与脚本文档。  
+- [**后端 `apps/api`**](apps/api/README.md)：环境、多供应商 LLM、接口与运维说明。  
+- [**OpenAPI 导出**](api_doc/openapi.json)：接口机器可读定义（可导入 Postman 等）。

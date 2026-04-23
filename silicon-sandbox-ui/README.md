@@ -1,5 +1,7 @@
 # Silicon Sandbox UI
 
+![Silicon Sandbox 品牌标识](src/assets/logo/SS_logo_text.png)
+
 **Silicon Sandbox** 的官方工作台前端：与仓库根目录 [**`AIDriver` / 总说明**](../README.md) 中的后端 **`apps/api`** 联调，提供项目、材料、**流式图谱抽取**、时间线、**角色管理**、仿真与报告等能力。
 
 ---
@@ -96,5 +98,6 @@ VITE_API_BASE=https://your-api.example.com/api/v1 pnpm dev
 
 ## 更多文档
 
-- [**仓库总 README（启动、架构、环境变量）**](../README.md)  
-- [**后端 API 详述**](../apps/api/README.md)
+- [**仓库总 README（启动、架构、产品说明）**](../README.md)  
+- [**后端 `apps/api` 详述**](../apps/api/README.md)（多供应商 LLM、本地启动、业务接口）  
+- [**OpenAPI 定义**](../api_doc/openapi.json)（`api_doc/openapi.json`）

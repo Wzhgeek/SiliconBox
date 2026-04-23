@@ -1,11 +1,14 @@
 import { Outlet, NavLink, useLocation } from "react-router-dom";
 import { useState } from "react";
 import {
-  Shield, Briefcase, Layers, Cpu, ScrollText,
-  PanelLeftClose, PanelLeft,
+  Briefcase, Layers, Cpu, ScrollText,
+  PanelLeftClose, PanelLeft, Sun, Moon,
 } from "lucide-react";
+import appLogo from "@/assets/logo/SS_logo.png";
 import { Separator } from "@/components/ui/separator";
+import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { useTheme } from "@/components/theme/ThemeProvider";
 import { cn } from "@/lib/utils";
 
 const NAV = [
@@ -17,6 +20,7 @@ const NAV = [
 
 export default function AppLayout() {
   const [collapsed, setCollapsed] = useState(false);
+  const { theme, toggleTheme } = useTheme();
   const location = useLocation();
 
   const breadcrumb = (() => {
@@ -41,10 +45,19 @@ export default function AppLayout() {
           )}
         >
           {/* Logo */}
-          <div className="flex items-center gap-2.5 px-3 h-12 shrink-0">
-            <Shield className="w-5 h-5 text-emerald-500 shrink-0" />
+          <div className="flex items-center gap-2.5 px-3 h-12 shrink-0 min-w-0">
+            <img
+              src={appLogo}
+              alt="Silicon Sandbox"
+              width={20}
+              height={20}
+              className="h-5 w-5 shrink-0 object-contain"
+            />
             {!collapsed && (
-              <span className="text-sm font-semibold tracking-tight truncate">
+              <span
+                className="text-sm font-semibold tracking-tight truncate"
+                aria-hidden
+              >
                 Silicon Sandbox
               </span>
             )}
@@ -117,6 +130,29 @@ export default function AppLayout() {
                 </NavLink>
               </span>
             ))}
+            <div className="ml-auto">
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8 shrink-0"
+                    onClick={toggleTheme}
+                    aria-label={theme === "dark" ? "切换为日间模式" : "切换为夜间模式"}
+                  >
+                    {theme === "dark" ? (
+                      <Sun className="h-4 w-4 text-amber-500" />
+                    ) : (
+                      <Moon className="h-4 w-4 text-slate-600" />
+                    )}
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom" align="end">
+                  {theme === "dark" ? "日间" : "夜间"}
+                </TooltipContent>
+              </Tooltip>
+            </div>
           </header>
 
           {/* Page content */}

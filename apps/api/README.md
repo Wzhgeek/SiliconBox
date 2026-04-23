@@ -1,5 +1,11 @@
 # Silicon Sandbox API
 
+![Silicon Sandbox 品牌标识](../../silicon-sandbox-ui/src/assets/logo/SS_logo_text.png)
+
+**Silicon Sandbox** 的主后端（FastAPI），与 [仓库总说明](../../README.md)、推荐前端 [Silicon Sandbox UI](../../silicon-sandbox-ui/) 配套；默认在 **http://127.0.0.1:8000** 提供 `/api/v1` REST 服务。
+
+---
+
 ## 本地启动
 
 1. 在仓库根目录复制环境变量文件：
@@ -701,3 +707,11 @@ MAX_ROUNDS=2
 REPORT_TYPE=summary
 REPORT_QUESTION=请总结这次演化的关键转折和最重要的角色。
 ```
+
+---
+
+## 相关文档
+
+- [**仓库总 README**](../../README.md)：整体能力、本地启动四步、仓库结构。  
+- [**前端 `silicon-sandbox-ui` README**](../../silicon-sandbox-ui/README.md)：Vite 联调、环境变量、部署提示。  
+- [**OpenAPI 定义**](../../api_doc/openapi.json)（`api_doc/openapi.json`）。
