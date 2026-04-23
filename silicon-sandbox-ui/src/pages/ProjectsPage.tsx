@@ -14,6 +14,8 @@ export default function ProjectsPage() {
   const nav = useNavigate();
   const [projects, setProjects] = useState<Project[]>([]);
   const [scenarios, setScenarios] = useState<ScenarioItem[]>([]);
+  const [selectedProjectIds, setSelectedProjectIds] = useState<string[]>([]);
+  const [batchDeleting, setBatchDeleting] = useState(false);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ name: "", scenario_type: "", description: "" });
@@ -54,7 +56,40 @@ export default function ProjectsPage() {
     e.stopPropagation();
     if (!confirm("确认删除？")) return;
     await api.deleteProject(id);
+    setSelectedProjectIds((prev) => prev.filter((item) => item !== id));
     load();
+  };
+
+  const allSelected = projects.length > 0 && projects.every((p) => selectedProjectIds.includes(p.id));
+
+  const toggleSelectAll = (checked: boolean) => {
+    if (checked) {
+      setSelectedProjectIds(projects.map((p) => p.id));
+    } else {
+      setSelectedProjectIds([]);
+    }
+  };
+
+  const toggleSelectOne = (projectId: string, checked: boolean) => {
+    setSelectedProjectIds((prev) => {
+      if (checked) return Array.from(new Set([...prev, projectId]));
+      return prev.filter((id) => id !== projectId);
+    });
+  };
+
+  const handleBatchDelete = async () => {
+    if (selectedProjectIds.length === 0) return;
+    if (!confirm(`确认批量删除 ${selectedProjectIds.length} 个项目吗？`)) return;
+    setBatchDeleting(true);
+    try {
+      for (const id of selectedProjectIds) {
+        await api.deleteProject(id);
+      }
+      setSelectedProjectIds([]);
+      load();
+    } finally {
+      setBatchDeleting(false);
+    }
   };
 
   const typeLabel = (t: string) => scenarios.find((s) => s.scenario_type === t)?.display_name ?? t;
@@ -66,13 +101,23 @@ export default function ProjectsPage() {
           <h1 className="text-xl font-semibold">项目列表</h1>
           <p className="text-sm text-muted-foreground mt-1">管理你的仿真推演项目</p>
         </div>
-        <Dialog open={open} onOpenChange={setOpen}>
-          <DialogTrigger asChild>
-            <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white">
-              <Plus className="w-4 h-4 mr-1.5" /> 新建项目
-            </Button>
-          </DialogTrigger>
-          <DialogContent>
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={selectedProjectIds.length === 0 || batchDeleting}
+            onClick={() => { void handleBatchDelete(); }}
+          >
+            {batchDeleting ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : <Trash2 className="w-4 h-4 mr-1.5" />}
+            批量删除{selectedProjectIds.length > 0 ? `（${selectedProjectIds.length}）` : ""}
+          </Button>
+          <Dialog open={open} onOpenChange={setOpen}>
+            <DialogTrigger asChild>
+              <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white">
+                <Plus className="w-4 h-4 mr-1.5" /> 新建项目
+              </Button>
+            </DialogTrigger>
+            <DialogContent>
             <DialogHeader><DialogTitle>创建新项目</DialogTitle></DialogHeader>
             <div className="space-y-4 pt-2">
               <Input
@@ -104,8 +149,9 @@ export default function ProjectsPage() {
                 创建
               </Button>
             </div>
-          </DialogContent>
-        </Dialog>
+            </DialogContent>
+          </Dialog>
+        </div>
       </div>
 
       {loading ? (
@@ -118,7 +164,17 @@ export default function ProjectsPage() {
           <p>暂无项目，点击右上角新建</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="space-y-3">
+          <label className="text-xs text-muted-foreground inline-flex items-center gap-1.5">
+            <input
+              type="checkbox"
+              checked={allSelected}
+              onChange={(e) => toggleSelectAll(e.target.checked)}
+              className="h-3.5 w-3.5 rounded border-border bg-background"
+            />
+            全选项目
+          </label>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {projects.map((p) => (
             <Card
               key={p.id}
@@ -129,6 +185,14 @@ export default function ProjectsPage() {
                 <div className="flex items-start justify-between">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 mb-1">
+                      <input
+                        type="checkbox"
+                        checked={selectedProjectIds.includes(p.id)}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => toggleSelectOne(p.id, e.target.checked)}
+                        className="h-3.5 w-3.5 rounded border-border bg-background"
+                        title="加入批量删除"
+                      />
                       <span className="font-medium truncate">{p.name}</span>
                       <Badge variant="secondary" className="text-[10px] shrink-0">
                         {typeLabel(p.scenario_type)}
@@ -153,6 +217,7 @@ export default function ProjectsPage() {
               </CardContent>
             </Card>
           ))}
+          </div>
         </div>
       )}
     </div>

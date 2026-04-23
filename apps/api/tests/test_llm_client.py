@@ -17,16 +17,18 @@ class LLMClientCacheTest(unittest.TestCase):
     def test_structured_call_uses_cache_for_same_task_and_prompt(self) -> None:
         llm_client._STRUCTURED_RESULT_CACHE.clear()
         llm_client._ROUTE_CACHE.clear()
-        fake_llm = SimpleNamespace(invoke=lambda prompt: SimpleNamespace(content='{"value":"ok"}'))
+        fake_llm = SimpleNamespace(invoke=lambda prompt: SimpleNamespace(content='{"value":"ok"}', response_metadata={}))
 
         with (
             patch("app.agents.llm_client.get_agent_llm", return_value=fake_llm),
             patch(
-                "app.agents.llm_client._resolve_llm_config",
+                "app.agents.llm_client._plan_primary_config",
                 return_value=llm_client.ResolvedLLMConfig(
                     source="env_fallback",
                     provider_name="primary",
                     provider_kind="openai_compatible",
+                    transport_kind="openai_compatible",
+                    endpoint_type="chat_completions",
                     base_url="https://example.com/v1",
                     api_key="key",
                     model="test-model",
@@ -45,11 +47,13 @@ class LLMClientCacheTest(unittest.TestCase):
 
     def test_build_provider_metadata_uses_task_provider_map(self) -> None:
         with patch(
-            "app.agents.llm_client._resolve_llm_config",
+            "app.agents.llm_client._plan_primary_config",
             return_value=llm_client.ResolvedLLMConfig(
                 source="database_policy",
                 provider_name="fast",
                 provider_kind="openai_compatible",
+                transport_kind="openai_compatible",
+                endpoint_type="chat_completions",
                 base_url="https://example.com/v1",
                 api_key="key",
                 model="fast-model",

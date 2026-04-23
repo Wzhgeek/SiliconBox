@@ -13,7 +13,9 @@ from app.models.branch import Intervention
 from app.models.extraction import Entity
 from app.models.extraction import Relationship
 from app.models.llm import LLMModel
+from app.models.llm import LLMModelCatalog
 from app.models.llm import LLMProvider
+from app.models.llm import LLMRoutingCandidate
 from app.models.llm import LLMRoutingPolicy
 from app.models.project import Document
 from app.models.project import Job
@@ -182,6 +184,46 @@ def _apply_schema_patches() -> None:
         "ALTER TABLE IF EXISTS scenario_report_templates ADD CONSTRAINT scenario_report_templates_scenario_id_fkey FOREIGN KEY (scenario_id) REFERENCES scenario_definitions(id) ON DELETE CASCADE",
         "ALTER TABLE IF EXISTS scenario_config_errors DROP CONSTRAINT IF EXISTS scenario_config_errors_scenario_id_fkey",
         "ALTER TABLE IF EXISTS scenario_config_errors ADD CONSTRAINT scenario_config_errors_scenario_id_fkey FOREIGN KEY (scenario_id) REFERENCES scenario_definitions(id) ON DELETE SET NULL",
+        "ALTER TABLE IF EXISTS llm_providers ADD COLUMN IF NOT EXISTS transport_kind VARCHAR(64) NOT NULL DEFAULT 'openai_compatible'",
+        "ALTER TABLE IF EXISTS llm_providers ADD COLUMN IF NOT EXISTS endpoint_type VARCHAR(64) NOT NULL DEFAULT 'chat_completions'",
+        "ALTER TABLE IF EXISTS llm_providers ADD COLUMN IF NOT EXISTS health_status VARCHAR(32) NOT NULL DEFAULT 'unknown'",
+        "ALTER TABLE IF EXISTS llm_models ADD COLUMN IF NOT EXISTS upstream_model_id VARCHAR(128)",
+        "ALTER TABLE IF EXISTS llm_models ADD COLUMN IF NOT EXISTS tags_json JSONB NOT NULL DEFAULT '[]'::jsonb",
+        """
+        CREATE TABLE IF NOT EXISTS llm_model_catalog (
+          id UUID PRIMARY KEY,
+          provider_id UUID NOT NULL REFERENCES llm_providers(id) ON DELETE CASCADE,
+          model_code VARCHAR(128) NOT NULL,
+          display_name VARCHAR(255) NOT NULL,
+          model_family VARCHAR(64),
+          context_window INTEGER,
+          enabled BOOLEAN NOT NULL DEFAULT TRUE,
+          capabilities_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+          pricing_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+          source_meta_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          CONSTRAINT uq_llm_model_catalog_provider_model_code UNIQUE(provider_id, model_code)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS llm_routing_candidates (
+          id UUID PRIMARY KEY,
+          policy_id UUID NOT NULL REFERENCES llm_routing_policies(id) ON DELETE CASCADE,
+          order_no INTEGER NOT NULL DEFAULT 1,
+          provider_id UUID REFERENCES llm_providers(id) ON DELETE SET NULL,
+          model_id UUID REFERENCES llm_models(id) ON DELETE SET NULL,
+          enabled BOOLEAN NOT NULL DEFAULT TRUE,
+          config_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          CONSTRAINT uq_llm_routing_candidates_policy_order UNIQUE(policy_id, order_no)
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_llm_model_catalog_provider_id ON llm_model_catalog(provider_id)",
+        "CREATE INDEX IF NOT EXISTS idx_llm_routing_candidates_policy_id ON llm_routing_candidates(policy_id)",
+        "CREATE INDEX IF NOT EXISTS idx_llm_routing_candidates_provider_id ON llm_routing_candidates(provider_id)",
+        "CREATE INDEX IF NOT EXISTS idx_llm_routing_candidates_model_id ON llm_routing_candidates(model_id)",
     ]
     with engine.begin() as conn:
         for stmt in statements:
@@ -230,7 +272,9 @@ def create_app() -> FastAPI:
             SimulationRunMetric,
             LLMProvider,
             LLMModel,
+            LLMModelCatalog,
             LLMRoutingPolicy,
+            LLMRoutingCandidate,
         )
         Base.metadata.create_all(bind=engine)
         _apply_schema_patches()

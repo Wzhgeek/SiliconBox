@@ -90,4 +90,4 @@ sleep 1
 echo "启动前端 silicon-sandbox-ui: http://localhost:3000（/api/v1 代理到本机 ${API_PORT}）"
 echo "按 Ctrl+C 可同时结束前后端。"
 cd "$ROOT/silicon-sandbox-ui"
-pnpm dev
+pnpm dev --host 0.0.0.0 --port 3000

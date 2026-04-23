@@ -5,6 +5,8 @@ import {
   type LLMProviderItem,
   type LLMModelItem,
   type LLMModelConnectivityResult,
+  type LLMResolvePreviewResponse,
+  type LLMRoutingCandidateItem,
   type LLMRoutingPolicyItem,
 } from "@/lib/api";
 import { formatDate } from "@/lib/utils";
@@ -28,24 +30,99 @@ const FLOW_GROUPS: { id: string; title: string; subtitle: string; tasks: readonl
 
 const ALL_MAIN_TASK_TYPES: string[] = Array.from(new Set(FLOW_GROUPS.flatMap((g) => [...g.tasks])));
 
+const PROVIDER_TRANSPORT_OPTIONS = [
+  { value: "openai_compatible", label: "OpenAI Compatible" },
+  { value: "anthropic", label: "Anthropic" },
+  { value: "gemini", label: "Gemini" },
+  { value: "azure_openai", label: "Azure OpenAI" },
+  { value: "ollama", label: "Ollama" },
+  { value: "custom", label: "Custom" },
+] as const;
+
+const PROVIDER_ENDPOINT_OPTIONS = [
+  { value: "chat_completions", label: "chat_completions" },
+  { value: "messages", label: "messages" },
+  { value: "generate_content", label: "generate_content" },
+  { value: "ollama_generate", label: "ollama_generate" },
+] as const;
+
+const PROVIDER_STATUS_FILTER_OPTIONS = [
+  { value: "all", label: "全部状态" },
+  { value: "enabled", label: "仅启用" },
+  { value: "disabled", label: "仅禁用" },
+  { value: "no_key", label: "缺少 Key" },
+  { value: "degraded", label: "健康异常" },
+] as const;
+
+const PROVIDER_TRANSPORT_PRESET: Record<string, { provider_kind: string; endpoint_type: string; base_url: string }> = {
+  openai_compatible: {
+    provider_kind: "openai_compatible",
+    endpoint_type: "chat_completions",
+    base_url: "",
+  },
+  anthropic: {
+    provider_kind: "anthropic",
+    endpoint_type: "messages",
+    base_url: "https://api.anthropic.com/v1",
+  },
+  gemini: {
+    provider_kind: "gemini",
+    endpoint_type: "generate_content",
+    base_url: "https://generativelanguage.googleapis.com/v1beta",
+  },
+  azure_openai: {
+    provider_kind: "azure_openai",
+    endpoint_type: "chat_completions",
+    base_url: "",
+  },
+  ollama: {
+    provider_kind: "ollama",
+    endpoint_type: "ollama_generate",
+    base_url: "http://127.0.0.1:11434",
+  },
+  custom: {
+    provider_kind: "custom",
+    endpoint_type: "chat_completions",
+    base_url: "",
+  },
+};
+
 export default function LLMConfigPage() {
   const [providers, setProviders] = useState<LLMProviderItem[]>([]);
   const [models, setModels] = useState<LLMModelItem[]>([]);
   const [policies, setPolicies] = useState<LLMRoutingPolicyItem[]>([]);
+  const [routingCandidates, setRoutingCandidates] = useState<LLMRoutingCandidateItem[]>([]);
+  const [activeTab, setActiveTab] = useState<"workflow" | "stack" | "registry">("workflow");
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
-  const load = async () => {
-    setLoading(true);
+  const load = async (opts?: { silent?: boolean }) => {
+    if (opts?.silent) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+    }
     try {
-      const [p, m, r] = await Promise.all([api.listProviders(), api.listModels(), api.listRoutingPolicies()]);
-      setProviders(p); setModels(m); setPolicies(r);
+      const [p, m, r, c] = await Promise.all([
+        api.listProviders(),
+        api.listModels(),
+        api.listRoutingPolicies(),
+        api.listRoutingCandidates(),
+      ]);
+      setProviders(p); setModels(m); setPolicies(r); setRoutingCandidates(c);
     } catch (e) { console.error(e); }
-    setLoading(false);
+    if (opts?.silent) {
+      setRefreshing(false);
+    } else {
+      setLoading(false);
+    }
   };
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => { void load(); }, []);
 
-  if (loading) return <div className="flex justify-center py-20"><Loader2 className="w-6 h-6 animate-spin text-emerald-500" /></div>;
+  if (loading && providers.length === 0 && models.length === 0 && policies.length === 0) {
+    return <div className="flex justify-center py-20"><Loader2 className="w-6 h-6 animate-spin text-emerald-500" /></div>;
+  }
 
   const enabledProviders = providers.filter((item) => item.enabled);
   const enabledModels = models.filter((item) => item.enabled);
@@ -91,7 +168,7 @@ export default function LLMConfigPage() {
         </div>
       </div>
 
-      <Tabs defaultValue="workflow">
+      <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as "workflow" | "stack" | "registry")}>
         <TabsList className="mb-4 flex flex-wrap h-auto gap-1 justify-start">
           <TabsTrigger value="workflow" className="text-xs sm:text-sm">主流程路由</TabsTrigger>
           <TabsTrigger value="stack" className="text-xs sm:text-sm">
@@ -110,7 +187,8 @@ export default function LLMConfigPage() {
             providers={providers}
             models={models}
             policies={policies}
-            onRefresh={load}
+            candidates={routingCandidates}
+            onRefresh={() => load({ silent: true })}
           />
         </TabsContent>
 
@@ -122,14 +200,14 @@ export default function LLMConfigPage() {
                   <h2 className="text-sm font-semibold text-foreground">供应商</h2>
                   <p className="text-xs text-muted-foreground mt-0.5">维护入口、密钥与启停状态，并可直接用该供应商下的启用模型做连通探测。</p>
                 </div>
-                <ProviderSection providers={providers} models={models} onRefresh={load} />
+                <ProviderSection providers={providers} models={models} onRefresh={() => load({ silent: true })} />
               </section>
               <section className="space-y-3">
                 <div>
                   <h2 className="text-sm font-semibold text-foreground">模型</h2>
                   <p className="text-xs text-muted-foreground mt-0.5">模型归属于供应商，可补充模型族、上下文长度，并做单模型探活。</p>
                 </div>
-                <ModelSection providers={providers} models={models} onRefresh={load} />
+                <ModelSection providers={providers} models={models} onRefresh={() => load({ silent: true })} />
               </section>
             </div>
 
@@ -168,10 +246,16 @@ export default function LLMConfigPage() {
             providers={providers}
             models={models}
             policies={policies}
-            onRefresh={load}
+            candidates={routingCandidates}
+            onRefresh={() => load({ silent: true })}
           />
         </TabsContent>
       </Tabs>
+      {refreshing && (
+        <div className="fixed right-6 bottom-6 rounded-full border border-border/70 bg-background/95 px-3 py-1.5 text-xs text-muted-foreground shadow-sm backdrop-blur">
+          正在同步配置...
+        </div>
+      )}
     </div>
   );
 }
@@ -187,39 +271,126 @@ function ProviderSection({
 }: {
   providers: LLMProviderItem[];
   models: LLMModelItem[];
-  onRefresh: () => void;
+  onRefresh: () => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<LLMProviderItem | null>(null);
-  const [editForm, setEditForm] = useState({ display_name: "", base_url: "", api_key: "" });
-  const [form, setForm] = useState({ provider_code: "", display_name: "", provider_kind: "openai_compatible", base_url: "", api_key: "" });
+  const [editForm, setEditForm] = useState({
+    display_name: "",
+    transport_kind: "openai_compatible",
+    endpoint_type: "chat_completions",
+    base_url: "",
+    api_key: "",
+  });
+  const [form, setForm] = useState({
+    provider_code: "",
+    display_name: "",
+    transport_kind: "openai_compatible",
+    endpoint_type: "chat_completions",
+    base_url: "",
+    api_key: "",
+  });
   const [probeByPid, setProbeByPid] = useState<Record<string, ModelConnectivityUi>>({});
   const [probingId, setProbingId] = useState<string | null>(null);
+  const [switchingId, setSwitchingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<(typeof PROVIDER_STATUS_FILTER_OPTIONS)[number]["value"]>("all");
+  const [transportFilter, setTransportFilter] = useState<string>("all");
+  const [feedback, setFeedback] = useState<{ kind: "ok" | "error" | "info"; message: string } | null>(null);
 
   const firstEnabledModel = (providerId: string) =>
     models.find((m) => m.provider_id === providerId && m.enabled);
 
+  const modelStatsByProvider = useMemo(() => {
+    const map = new Map<string, { total: number; enabled: number }>();
+    for (const model of models) {
+      if (!model.provider_id) continue;
+      const cur = map.get(model.provider_id) ?? { total: 0, enabled: 0 };
+      cur.total += 1;
+      if (model.enabled) cur.enabled += 1;
+      map.set(model.provider_id, cur);
+    }
+    return map;
+  }, [models]);
+
+  const summary = useMemo(() => {
+    const enabled = providers.filter((p) => p.enabled).length;
+    const noKey = providers.filter((p) => p.transport_kind !== "ollama" && !p.api_key_masked).length;
+    const unhealthy = providers.filter((p) => {
+      const health = String(p.health_status || "unknown").toLowerCase();
+      return health !== "ok" && health !== "unknown";
+    }).length;
+    const withModels = providers.filter((p) => (modelStatsByProvider.get(p.id)?.total ?? 0) > 0).length;
+    return { enabled, noKey, unhealthy, withModels };
+  }, [providers, modelStatsByProvider]);
+
+  const filteredProviders = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return [...providers]
+      .filter((p) => {
+        if (q) {
+          const joined = `${p.provider_code} ${p.display_name} ${p.base_url ?? ""}`.toLowerCase();
+          if (!joined.includes(q)) return false;
+        }
+        if (transportFilter !== "all" && p.transport_kind !== transportFilter) return false;
+        if (statusFilter === "enabled" && !p.enabled) return false;
+        if (statusFilter === "disabled" && p.enabled) return false;
+        if (statusFilter === "no_key" && (p.transport_kind === "ollama" || p.api_key_masked)) return false;
+        if (statusFilter === "degraded") {
+          const health = String(p.health_status || "unknown").toLowerCase();
+          if (health === "ok" || health === "unknown") return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (a.enabled !== b.enabled) return a.enabled ? -1 : 1;
+        return a.display_name.localeCompare(b.display_name);
+      });
+  }, [providers, search, transportFilter, statusFilter]);
+
+  const applyCreateTransportPreset = (transportKind: string) => {
+    const preset = PROVIDER_TRANSPORT_PRESET[transportKind] ?? PROVIDER_TRANSPORT_PRESET.openai_compatible;
+    setForm((prev) => ({
+      ...prev,
+      transport_kind: transportKind,
+      endpoint_type: preset.endpoint_type,
+      base_url: prev.base_url.trim() ? prev.base_url : preset.base_url,
+    }));
+  };
+
+  const applyEditTransportPreset = (transportKind: string) => {
+    const preset = PROVIDER_TRANSPORT_PRESET[transportKind] ?? PROVIDER_TRANSPORT_PRESET.openai_compatible;
+    setEditForm((prev) => ({
+      ...prev,
+      transport_kind: transportKind,
+      endpoint_type: preset.endpoint_type,
+      base_url: prev.base_url.trim() ? prev.base_url : preset.base_url,
+    }));
+  };
+
+  const setProviderProbe = (providerId: string, payload: ModelConnectivityUi) => {
+    setProbeByPid((prev) => ({ ...prev, [providerId]: payload }));
+  };
+
   const probeProvider = (p: LLMProviderItem) => {
     const m = firstEnabledModel(p.id);
     if (!m) {
-      setProbeByPid((prev) => ({
-        ...prev,
-        [p.id]: {
-          kind: "error",
-          message: "该供应商下没有已启用的模型：请先在下方「模型」中添加并启用后再测连通。",
-          at: Date.now(),
-        },
-      }));
+      setProviderProbe(p.id, {
+        kind: "error",
+        message: "该供应商下没有已启用模型，请先在「模型」区添加或启用。",
+        at: Date.now(),
+      });
       return;
     }
     setProbingId(p.id);
     void (async () => {
       try {
         const r = await api.testModelConnectivity(m.id);
-        setProbeByPid((prev) => ({ ...prev, [p.id]: { kind: "result", result: r, at: Date.now() } }));
+        setProviderProbe(p.id, { kind: "result", result: r, at: Date.now() });
       } catch (e) {
-        setProbeByPid((prev) => ({ ...prev, [p.id]: { kind: "error", message: String(e), at: Date.now() } }));
+        setProviderProbe(p.id, { kind: "error", message: String(e), at: Date.now() });
       } finally {
         setProbingId(null);
       }
@@ -227,21 +398,53 @@ function ProviderSection({
   };
 
   const handleCreate = async () => {
-    if (!form.provider_code || !form.display_name) return;
-    await api.createProvider(form);
+    const providerCode = form.provider_code.trim();
+    const displayName = form.display_name.trim();
+    if (!providerCode || !displayName) return;
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{1,63}$/.test(providerCode)) {
+      setFeedback({ kind: "error", message: "供应商编码仅允许字母、数字、_、-，且长度 2-64。" });
+      return;
+    }
+    const preset = PROVIDER_TRANSPORT_PRESET[form.transport_kind] ?? PROVIDER_TRANSPORT_PRESET.openai_compatible;
+    await api.createProvider({
+      provider_code: providerCode,
+      display_name: displayName,
+      provider_kind: preset.provider_kind,
+      transport_kind: form.transport_kind,
+      endpoint_type: form.endpoint_type,
+      base_url: form.base_url.trim() || undefined,
+      api_key: form.api_key.trim() || undefined,
+      enabled: true,
+    });
     setOpen(false);
-    setForm({ provider_code: "", display_name: "", provider_kind: "openai_compatible", base_url: "", api_key: "" });
-    onRefresh();
+    setFeedback({ kind: "ok", message: `供应商 ${displayName} 已创建。` });
+    setForm({
+      provider_code: "",
+      display_name: "",
+      transport_kind: "openai_compatible",
+      endpoint_type: "chat_completions",
+      base_url: "",
+      api_key: "",
+    });
+    await onRefresh();
   };
 
   const toggleEnabled = async (p: LLMProviderItem) => {
+    setSwitchingId(p.id);
     await api.updateProvider(p.id, { enabled: !p.enabled });
-    onRefresh();
+    await onRefresh();
+    setSwitchingId(null);
   };
 
   const openEdit = (p: LLMProviderItem) => {
     setEditTarget(p);
-    setEditForm({ display_name: p.display_name, base_url: p.base_url || "", api_key: "" });
+    setEditForm({
+      display_name: p.display_name,
+      transport_kind: p.transport_kind || "openai_compatible",
+      endpoint_type: p.endpoint_type || "chat_completions",
+      base_url: p.base_url || "",
+      api_key: "",
+    });
     setEditOpen(true);
   };
 
@@ -251,181 +454,314 @@ function ProviderSection({
       const payload: {
         display_name: string;
         base_url: string | null;
+        provider_kind: string;
+        transport_kind: string;
+        endpoint_type: string;
         api_key?: string;
       } = {
         display_name: editForm.display_name.trim() || editTarget.display_name,
         base_url: editForm.base_url.trim() || null,
+        provider_kind: (PROVIDER_TRANSPORT_PRESET[editForm.transport_kind] ?? PROVIDER_TRANSPORT_PRESET.openai_compatible).provider_kind,
+        transport_kind: editForm.transport_kind,
+        endpoint_type: editForm.endpoint_type,
       };
       if (editForm.api_key.trim()) payload.api_key = editForm.api_key.trim();
       await api.updateProvider(editTarget.id, payload as Parameters<typeof api.updateProvider>[1]);
       setEditOpen(false);
       setEditTarget(null);
-      onRefresh();
+      setFeedback({ kind: "ok", message: "供应商信息已更新。" });
+      await onRefresh();
     } catch (e) {
-      alert(String(e));
+      setFeedback({ kind: "error", message: String(e) });
     }
   };
 
+  const removeProvider = async (p: LLMProviderItem) => {
+    if (!confirm(`确认删除供应商「${p.display_name}」吗？`)) return;
+    setDeletingId(p.id);
+    try {
+      await api.deleteProvider(p.id);
+      setFeedback({ kind: "ok", message: `已删除供应商 ${p.display_name}。` });
+      await onRefresh();
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const feedbackClass =
+    feedback?.kind === "error"
+      ? "border-destructive/35 bg-destructive/10 text-destructive"
+      : feedback?.kind === "ok"
+        ? "border-emerald-500/35 bg-emerald-500/10 text-foreground"
+        : "border-border/70 bg-muted/30 text-foreground";
+
   return (
-    <div>
-      <div className="flex justify-end mb-3">
-        <Dialog open={open} onOpenChange={setOpen}>
-          <DialogTrigger asChild>
-            <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white">
-              <Plus className="w-4 h-4 mr-1.5" /> 添加供应商
-            </Button>
-          </DialogTrigger>
-          <DialogContent>
-            <DialogHeader><DialogTitle>添加 LLM 供应商</DialogTitle></DialogHeader>
+    <div className="space-y-4">
+      <div className="rounded-2xl border border-border/80 bg-background">
+        <div className="px-4 py-4 border-b border-border/70 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <div className="text-sm font-semibold">供应商工作台</div>
+            <div className="text-xs text-muted-foreground mt-1">
+              管理入口、密钥、健康状态，并在行内完成连通测试与启停。
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Dialog open={open} onOpenChange={setOpen}>
+              <DialogTrigger asChild>
+                <Button size="sm" className="h-8 bg-emerald-600 hover:bg-emerald-700 text-white">
+                  <Plus className="w-4 h-4 mr-1.5" /> 添加供应商
+                </Button>
+              </DialogTrigger>
+              <DialogContent>
+                <DialogHeader><DialogTitle>添加 LLM 供应商</DialogTitle></DialogHeader>
+                <div className="space-y-4 pt-2">
+                  <Input
+                    placeholder="供应商编码（如 openrouter / deepseek）"
+                    value={form.provider_code}
+                    onChange={(e) => setForm((p) => ({ ...p, provider_code: e.target.value }))}
+                  />
+                  <Input
+                    placeholder="显示名称"
+                    value={form.display_name}
+                    onChange={(e) => setForm((p) => ({ ...p, display_name: e.target.value }))}
+                  />
+                  <Select value={form.transport_kind} onValueChange={applyCreateTransportPreset}>
+                    <SelectTrigger><SelectValue placeholder="Transport" /></SelectTrigger>
+                    <SelectContent>
+                      {PROVIDER_TRANSPORT_OPTIONS.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Select value={form.endpoint_type} onValueChange={(v) => setForm((p) => ({ ...p, endpoint_type: v }))}>
+                    <SelectTrigger><SelectValue placeholder="Endpoint Type" /></SelectTrigger>
+                    <SelectContent>
+                      {PROVIDER_ENDPOINT_OPTIONS.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Input
+                    placeholder="Base URL（可空）"
+                    value={form.base_url}
+                    onChange={(e) => setForm((p) => ({ ...p, base_url: e.target.value }))}
+                  />
+                  <Input
+                    placeholder="API Key（Ollama 可留空）"
+                    type="password"
+                    value={form.api_key}
+                    onChange={(e) => setForm((p) => ({ ...p, api_key: e.target.value }))}
+                  />
+                  <Button onClick={() => { void handleCreate(); }} className="w-full bg-emerald-600 hover:bg-emerald-700 text-white">
+                    创建
+                  </Button>
+                </div>
+              </DialogContent>
+            </Dialog>
+          </div>
+        </div>
+
+        <div className="px-4 py-3 border-b border-border/70 grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_180px_200px_auto] gap-2 md:items-center">
+          <Input
+            placeholder="搜索：供应商名 / 编码 / Base URL"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as (typeof PROVIDER_STATUS_FILTER_OPTIONS)[number]["value"])}>
+            <SelectTrigger><SelectValue placeholder="状态过滤" /></SelectTrigger>
+            <SelectContent>
+              {PROVIDER_STATUS_FILTER_OPTIONS.map((item) => (
+                <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={transportFilter} onValueChange={setTransportFilter}>
+            <SelectTrigger><SelectValue placeholder="Transport 过滤" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">全部 Transport</SelectItem>
+              {PROVIDER_TRANSPORT_OPTIONS.map((item) => (
+                <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <div className="text-xs text-muted-foreground text-right">
+            显示 {filteredProviders.length} / {providers.length}
+          </div>
+        </div>
+
+        <div className="px-4 py-2 border-b border-border/70 flex flex-wrap items-center gap-2 text-xs">
+          <Badge variant="outline">启用 {summary.enabled}</Badge>
+          <Badge variant="outline">已绑定模型 {summary.withModels}</Badge>
+          <Badge variant={summary.noKey > 0 ? "destructive" : "outline"}>缺少 Key {summary.noKey}</Badge>
+          <Badge variant={summary.unhealthy > 0 ? "destructive" : "outline"}>健康异常 {summary.unhealthy}</Badge>
+        </div>
+
+        {feedback && (
+          <div className={`mx-4 mt-3 rounded-lg border px-3 py-2 text-xs ${feedbackClass}`}>
+            {feedback.message}
+          </div>
+        )}
+
+        <div className="mt-3">
+          <div className="hidden md:grid md:grid-cols-[minmax(0,2.1fr)_minmax(0,1.3fr)_auto] gap-3 px-4 pb-2 text-[11px] text-muted-foreground">
+            <div>供应商</div>
+            <div>状态与模型</div>
+            <div className="text-right">操作</div>
+          </div>
+
+          {filteredProviders.length === 0 ? (
+            <div className="px-4 py-12 text-center text-sm text-muted-foreground">无匹配供应商</div>
+          ) : (
+            <div className="divide-y divide-border/70">
+              {filteredProviders.map((p) => {
+                const conn = probeByPid[p.id];
+                const stats = modelStatsByProvider.get(p.id) ?? { total: 0, enabled: 0 };
+                const keyOptional = p.transport_kind === "ollama";
+                const hasKey = keyOptional || Boolean(p.api_key_masked);
+                const health = String(p.health_status || "unknown").toLowerCase();
+                const m0 = firstEnabledModel(p.id);
+                return (
+                  <div key={p.id} className="transition-colors hover:bg-muted/30">
+                    <div className="grid gap-3 px-4 py-3 md:grid-cols-[minmax(0,2.1fr)_minmax(0,1.3fr)_auto] md:items-center">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <ProviderBrandAvatar providerCode={p.provider_code} displayName={p.display_name} size={30} />
+                          <span className="font-medium truncate">{p.display_name}</span>
+                          <Badge variant="outline" className="text-[10px] font-mono">{p.provider_code}</Badge>
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                          <Badge variant="secondary" className="text-[10px]">{p.transport_kind}</Badge>
+                          <Badge variant="outline" className="text-[10px]">{p.endpoint_type}</Badge>
+                          <Badge variant={hasKey ? "outline" : "destructive"} className="text-[10px]">
+                            {keyOptional ? "Key 可选" : hasKey ? "Key 已配置" : "Key 缺失"}
+                          </Badge>
+                          <Badge
+                            variant={health === "ok" ? "default" : health === "unknown" ? "outline" : "destructive"}
+                            className={health === "ok" ? "text-[10px] bg-emerald-600/90 hover:bg-emerald-600" : "text-[10px]"}
+                          >
+                            健康：{health}
+                          </Badge>
+                        </div>
+                        {p.base_url && (
+                          <div className="mt-1 text-[11px] text-muted-foreground font-mono truncate">{p.base_url}</div>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant={p.enabled ? "default" : "outline"} className={p.enabled ? "bg-emerald-600/90 hover:bg-emerald-600" : ""}>
+                          {p.enabled ? "启用" : "禁用"}
+                        </Badge>
+                        <div className="text-xs text-muted-foreground">
+                          模型 {stats.enabled}/{stats.total}
+                        </div>
+                        {conn && conn.kind === "result" && (
+                          <Badge variant={conn.result.ok ? "outline" : "destructive"} className="text-[10px]">
+                            {conn.result.ok ? "连通 OK" : "连通失败"}
+                          </Badge>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-start md:justify-end gap-1.5">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          className="h-8 px-2"
+                          disabled={probingId === p.id || !p.enabled}
+                          title={m0 ? `使用 ${m0.model_code}` : "需先有已启用模型"}
+                          onClick={() => probeProvider(p)}
+                        >
+                          {probingId === p.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Wifi className="w-3.5 h-3.5" />}
+                        </Button>
+                        <Button variant="outline" size="sm" className="h-8 px-2" onClick={() => openEdit(p)}>
+                          <Pencil className="w-3.5 h-3.5 mr-1" /> 编辑
+                        </Button>
+                        <Switch
+                          checked={p.enabled}
+                          disabled={switchingId === p.id}
+                          onCheckedChange={() => { void toggleEnabled(p); }}
+                        />
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          disabled={deletingId === p.id}
+                          className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                          onClick={() => { void removeProvider(p); }}
+                        >
+                          {deletingId === p.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                        </Button>
+                      </div>
+                    </div>
+                    {conn && (
+                      <div
+                        className={[
+                          "mx-4 mb-3 rounded-lg border px-3 py-2 text-[11px]",
+                          conn.kind === "error"
+                            ? "border-destructive/35 bg-destructive/10 text-destructive"
+                            : conn.result.ok
+                              ? "border-emerald-500/35 bg-emerald-500/10 text-foreground"
+                              : "border-amber-500/35 bg-amber-500/10 text-foreground",
+                        ].join(" ")}
+                      >
+                        {conn.kind === "error"
+                          ? conn.message
+                          : `${conn.result.message}${conn.result.latency_ms != null ? `（${conn.result.latency_ms}ms）` : ""}`}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <Dialog open={editOpen} onOpenChange={setEditOpen}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>编辑供应商</DialogTitle></DialogHeader>
+          {editTarget && (
             <div className="space-y-4 pt-2">
-              <Input placeholder="供应商编码" value={form.provider_code} onChange={(e) => setForm({ ...form, provider_code: e.target.value })} />
-              <Input placeholder="显示名称" value={form.display_name} onChange={(e) => setForm({ ...form, display_name: e.target.value })} />
-              <Select value={form.provider_kind} onValueChange={(v) => setForm({ ...form, provider_kind: v })}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+              <div className="text-[11px] text-muted-foreground font-mono">{editTarget.provider_code}</div>
+              <Input
+                placeholder="显示名称"
+                value={editForm.display_name}
+                onChange={(e) => setEditForm((f) => ({ ...f, display_name: e.target.value }))}
+              />
+              <Select value={editForm.transport_kind} onValueChange={applyEditTransportPreset}>
+                <SelectTrigger><SelectValue placeholder="Transport" /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="openai_compatible">OpenAI Compatible</SelectItem>
-                  <SelectItem value="anthropic">Anthropic</SelectItem>
-                  <SelectItem value="custom">Custom</SelectItem>
+                  {PROVIDER_TRANSPORT_OPTIONS.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
-              <Input placeholder="Base URL" value={form.base_url} onChange={(e) => setForm({ ...form, base_url: e.target.value })} />
-              <Input placeholder="API Key" type="password" value={form.api_key} onChange={(e) => setForm({ ...form, api_key: e.target.value })} />
-              <Button onClick={handleCreate} className="w-full bg-emerald-600 hover:bg-emerald-700 text-white">创建</Button>
+              <Select value={editForm.endpoint_type} onValueChange={(v) => setEditForm((f) => ({ ...f, endpoint_type: v }))}>
+                <SelectTrigger><SelectValue placeholder="Endpoint Type" /></SelectTrigger>
+                <SelectContent>
+                  {PROVIDER_ENDPOINT_OPTIONS.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Input
+                placeholder="Base URL"
+                value={editForm.base_url}
+                onChange={(e) => setEditForm((f) => ({ ...f, base_url: e.target.value }))}
+              />
+              <Input
+                placeholder="新的 API Key（留空保持不变）"
+                type="password"
+                autoComplete="off"
+                value={editForm.api_key}
+                onChange={(e) => setEditForm((f) => ({ ...f, api_key: e.target.value }))}
+              />
+              <Button onClick={() => { void saveEdit(); }} className="w-full bg-emerald-600 hover:bg-emerald-700 text-white">
+                保存
+              </Button>
             </div>
-          </DialogContent>
-        </Dialog>
-
-        <Dialog open={editOpen} onOpenChange={setEditOpen}>
-          <DialogContent>
-            <DialogHeader><DialogTitle>编辑供应商</DialogTitle></DialogHeader>
-            {editTarget && (
-              <div className="space-y-4 pt-2">
-                <div className="text-[11px] text-muted-foreground font-mono">{editTarget.provider_code}</div>
-                <Input
-                  placeholder="显示名称"
-                  value={editForm.display_name}
-                  onChange={(e) => setEditForm((f) => ({ ...f, display_name: e.target.value }))}
-                />
-                <Input
-                  placeholder="Base URL"
-                  value={editForm.base_url}
-                  onChange={(e) => setEditForm((f) => ({ ...f, base_url: e.target.value }))}
-                />
-                <Input
-                  placeholder="新的 API Key（留空则保持原密钥不变）"
-                  type="password"
-                  autoComplete="off"
-                  value={editForm.api_key}
-                  onChange={(e) => setEditForm((f) => ({ ...f, api_key: e.target.value }))}
-                />
-                <Button onClick={() => void saveEdit()} className="w-full bg-emerald-600 hover:bg-emerald-700 text-white">
-                  保存
-                </Button>
-              </div>
-            )}
-          </DialogContent>
-        </Dialog>
-      </div>
-
-      <div className="space-y-3">
-        {providers.map((p) => {
-          const conn = probeByPid[p.id];
-          const hasKey = Boolean(p.api_key_masked);
-          const m0 = firstEnabledModel(p.id);
-          return (
-            <Card key={p.id} className="overflow-hidden">
-              <CardContent className="p-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:gap-4">
-                <ProviderBrandAvatar providerCode={p.provider_code} displayName={p.display_name} size={44} className="hidden sm:block" />
-                <div className="flex-1 min-w-0 space-y-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <ProviderBrandAvatar providerCode={p.provider_code} displayName={p.display_name} size={36} className="sm:hidden" />
-                    <span className="font-medium">{p.display_name}</span>
-                    <Badge variant="outline" className="text-[10px] font-mono">{p.provider_code}</Badge>
-                    <Badge variant="secondary" className="text-[10px]">{p.provider_kind}</Badge>
-                    <Badge
-                      variant={hasKey ? "default" : "destructive"}
-                      className={hasKey ? "text-[10px] bg-emerald-600/90 hover:bg-emerald-600" : "text-[10px]"}
-                    >
-                      {hasKey ? "Key 已配置" : "Key 未配置"}
-                    </Badge>
-                    {!p.enabled && <Badge variant="outline" className="text-[10px] text-muted-foreground">已禁用</Badge>}
-                  </div>
-                  {p.base_url && <div className="text-[11px] text-muted-foreground font-mono truncate">{p.base_url}</div>}
-                  {hasKey && (
-                    <div className="text-[10px] text-muted-foreground font-mono">
-                      {/sk-|b\d{3}|api[_-]?key|key|\d{6}/i.test(p.api_key_masked || "") ? p.api_key_masked : "（密钥已保存，详情已脱敏）"}
-                    </div>
-                  )}
-                  {conn && (
-                    <div
-                      className={[
-                        "rounded-lg border px-3 py-2 text-[11px]",
-                        conn.kind === "error"
-                          ? "border-destructive/40 bg-destructive/10 text-destructive"
-                          : conn.result.ok
-                            ? "border-emerald-500/35 bg-emerald-500/10"
-                            : "border-amber-500/40 bg-amber-500/10",
-                      ].join(" ")}
-                    >
-                      {conn.kind === "error" ? (
-                        <span className="whitespace-pre-wrap break-words">{conn.message}</span>
-                      ) : (
-                        <span>
-                          <span className="font-medium">{conn.result.ok ? "连通成功" : "调用失败"}</span>
-                          {conn.result.latency_ms != null && (
-                            <span className="ml-2 font-mono text-muted-foreground">{conn.result.latency_ms}ms</span>
-                          )}
-                          {conn.result.message && (
-                            <span className="block mt-1 text-muted-foreground">{conn.result.message}</span>
-                          )}
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
-                <div className="flex flex-row sm:flex-col items-center sm:items-end gap-2 shrink-0">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    className="h-8 px-2"
-                    disabled={probingId === p.id || !p.enabled}
-                    title={m0 ? `使用模型 ${m0.model_code} 探测` : "需至少一个已启用模型"}
-                    onClick={() => probeProvider(p)}
-                  >
-                    {probingId === p.id ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <>
-                        <Wifi className="w-3.5 h-3.5 mr-1" />
-                        连通
-                      </>
-                    )}
-                  </Button>
-                  <Button variant="outline" size="sm" className="h-8 px-2" onClick={() => openEdit(p)}>
-                    <Pencil className="w-3.5 h-3.5 mr-1" /> 编辑
-                  </Button>
-                  <div className="flex items-center gap-1">
-                    <Switch checked={p.enabled} onCheckedChange={() => toggleEnabled(p)} />
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                      onClick={async () => {
-                        await api.deleteProvider(p.id);
-                        onRefresh();
-                      }}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </Button>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          );
-        })}
-        {providers.length === 0 && <p className="text-center text-muted-foreground py-10">暂无供应商，点击上方添加</p>}
-      </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -437,11 +773,13 @@ function ModelSection({
 }: {
   providers: LLMProviderItem[];
   models: LLMModelItem[];
-  onRefresh: () => void;
+  onRefresh: () => Promise<void>;
 }) {
   const [testingId, setTestingId] = useState<string | null>(null);
   const [connectivity, setConnectivity] = useState<Record<string, ModelConnectivityUi>>({});
   const [providerFilter, setProviderFilter] = useState<string>("__all__");
+  const [selectedModelIds, setSelectedModelIds] = useState<string[]>([]);
+  const [batchDeleting, setBatchDeleting] = useState(false);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({
     provider_id: "",
@@ -466,6 +804,28 @@ function ModelSection({
     return models.filter((m) => m.provider_id === providerFilter);
   }, [models, providerFilter]);
 
+  useEffect(() => {
+    const visible = new Set(filteredModels.map((m) => m.id));
+    setSelectedModelIds((prev) => prev.filter((id) => visible.has(id)));
+  }, [filteredModels]);
+
+  const allVisibleSelected = filteredModels.length > 0 && filteredModels.every((m) => selectedModelIds.includes(m.id));
+
+  const toggleSelectVisible = (checked: boolean) => {
+    if (checked) {
+      setSelectedModelIds(filteredModels.map((m) => m.id));
+    } else {
+      setSelectedModelIds([]);
+    }
+  };
+
+  const toggleSelectOne = (modelId: string, checked: boolean) => {
+    setSelectedModelIds((prev) => {
+      if (checked) return Array.from(new Set([...prev, modelId]));
+      return prev.filter((id) => id !== modelId);
+    });
+  };
+
   const handleCreate = async () => {
     if (!form.provider_id || !form.model_code || !form.display_name) return;
     await api.createModel({
@@ -488,10 +848,30 @@ function ModelSection({
     onRefresh();
   };
 
+  const handleBatchDelete = async () => {
+    if (selectedModelIds.length === 0) return;
+    if (!confirm(`确认批量删除 ${selectedModelIds.length} 个模型吗？`)) return;
+    setBatchDeleting(true);
+    try {
+      for (const modelId of selectedModelIds) {
+        await api.deleteModel(modelId);
+      }
+      setSelectedModelIds([]);
+      setConnectivity((prev) => {
+        const next = { ...prev };
+        for (const modelId of selectedModelIds) delete next[modelId];
+        return next;
+      });
+      await onRefresh();
+    } finally {
+      setBatchDeleting(false);
+    }
+  };
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="text-sm font-semibold">模型</div>
           <Select value={providerFilter} onValueChange={(v) => setProviderFilter(v)}>
             <SelectTrigger className="w-[220px]">
@@ -506,9 +886,29 @@ function ModelSection({
               ))}
             </SelectContent>
           </Select>
+          {filteredModels.length > 0 && (
+            <label className="text-xs text-muted-foreground inline-flex items-center gap-1.5 ml-1">
+              <input
+                type="checkbox"
+                checked={allVisibleSelected}
+                onChange={(e) => toggleSelectVisible(e.target.checked)}
+                className="h-3.5 w-3.5 rounded border-border bg-background"
+              />
+              全选当前筛选
+            </label>
+          )}
         </div>
 
-        <div className="flex justify-end">
+        <div className="flex justify-end gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={selectedModelIds.length === 0 || batchDeleting}
+            onClick={() => { void handleBatchDelete(); }}
+          >
+            {batchDeleting ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : <Trash2 className="w-4 h-4 mr-1.5" />}
+            批量删除{selectedModelIds.length > 0 ? `（${selectedModelIds.length}）` : ""}
+          </Button>
           <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white" onClick={() => setOpen(true)}>
             <Plus className="w-4 h-4 mr-1.5" /> 添加模型
           </Button>
@@ -534,7 +934,7 @@ function ModelSection({
               </SelectContent>
             </Select>
             <Input
-              placeholder="Model Code（火山方舟/DeepSeek 的模型ID，如 deepseek-chat、b844... 对应的 model_code 等）"
+              placeholder="Model Code（供应商真实模型ID，如 deepseek-chat / gpt-4o / claude-3-5-sonnet）"
               value={form.model_code}
               onChange={(e) => setForm((p) => ({ ...p, model_code: e.target.value }))}
             />
@@ -572,6 +972,13 @@ function ModelSection({
                 <div className="flex items-center gap-4">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-1">
+                      <input
+                        type="checkbox"
+                        checked={selectedModelIds.includes(m.id)}
+                        onChange={(e) => toggleSelectOne(m.id, e.target.checked)}
+                        className="h-3.5 w-3.5 rounded border-border bg-background"
+                        title="加入批量删除"
+                      />
                       <span className="font-medium">{formatModelLabel(m)}</span>
                       <Badge variant="outline" className="text-[10px] font-mono">{m.model_code}</Badge>
                       {m.model_family && <Badge variant="secondary" className="text-[10px]">{m.model_family}</Badge>}
@@ -636,7 +1043,8 @@ function ModelSection({
                           delete next[m.id];
                           return next;
                         });
-                        onRefresh();
+                        setSelectedModelIds((prev) => prev.filter((id) => id !== m.id));
+                        await onRefresh();
                       }}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -698,13 +1106,15 @@ function PolicySection({
   providers,
   models,
   policies,
+  candidates,
   onRefresh,
   variant = "workflow",
 }: {
   providers: LLMProviderItem[];
   models: LLMModelItem[];
   policies: LLMRoutingPolicyItem[];
-  onRefresh: () => void;
+  candidates: LLMRoutingCandidateItem[];
+  onRefresh: () => Promise<void>;
   variant?: "workflow" | "registry";
 }) {
   const MODE_PRESETS = [
@@ -714,11 +1124,13 @@ function PolicySection({
     { mode: "default", label: "Default" },
   ] as const;
 
-  const DISABLED_VALUE = "__disabled__";
+  const INHERIT_VALUE = "__inherit__";
+  const DENY_VALUE = "__deny__";
 
   const safe = (s: string) => s.toLowerCase().replace(/[^a-z0-9_]+/g, "_").slice(0, 60);
 
   const providerById = useMemo(() => new Map(providers.map((p) => [p.id, p])), [providers]);
+  const allModelById = useMemo(() => new Map(models.map((m) => [m.id, m])), [models]);
   const enabledProviders = useMemo(() => providers.filter((p) => p.enabled), [providers]);
 
   const enabledProviderIds = useMemo(() => new Set(enabledProviders.map((p) => p.id)), [enabledProviders]);
@@ -776,41 +1188,197 @@ function PolicySection({
   };
 
   const [draft, setDraft] = useState<Record<string, Record<string, string>>>({});
+  const [previewTask, setPreviewTask] = useState<string>("extract");
+  const [previewMode, setPreviewMode] = useState<string>("balanced");
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [preview, setPreview] = useState<LLMResolvePreviewResponse | null>(null);
+  const [candidateOpen, setCandidateOpen] = useState(false);
+  const [candidateForm, setCandidateForm] = useState({
+    policy_id: "",
+    order_no: "2",
+    provider_id: "__inherit__",
+    model_id: "__inherit__",
+    timeout_seconds: "",
+    max_retries: "",
+  });
+
+  const selectionFromPolicy = (existing: LLMRoutingPolicyItem | undefined): string => {
+    if (!existing || !existing.enabled) return INHERIT_VALUE;
+    const actionType = String(existing.action_type || (existing.config_json || {}).action_type || "route").toLowerCase();
+    if (actionType === "inherit") return INHERIT_VALUE;
+    if (actionType === "deny") return DENY_VALUE;
+    if (existing.model_id) return `m:${existing.model_id}`;
+    if (existing.provider_id) return `p:${existing.provider_id}`;
+    return INHERIT_VALUE;
+  };
+
+  const candidatesByPolicy = useMemo(() => {
+    const map = new Map<string, LLMRoutingCandidateItem[]>();
+    for (const c of candidates) {
+      const arr = map.get(c.policy_id) ?? [];
+      arr.push(c);
+      map.set(c.policy_id, arr);
+    }
+    for (const [key, arr] of map.entries()) {
+      arr.sort((a, b) => (a.order_no - b.order_no) || a.created_at.localeCompare(b.created_at));
+      map.set(key, arr);
+    }
+    return map;
+  }, [candidates]);
 
   useEffect(() => {
     const next: Record<string, Record<string, string>> = {};
     for (const tt of taskTypes) {
       next[tt] = {};
       for (const preset of MODE_PRESETS) {
-        const existing = policyIndex.get(`${tt}||${preset.mode}`);
-        if (!existing || !existing.enabled) {
-          next[tt][preset.mode] = DISABLED_VALUE;
-          continue;
-        }
-        if (existing.model_id) next[tt][preset.mode] = `m:${existing.model_id}`;
-        else if (existing.provider_id) next[tt][preset.mode] = `p:${existing.provider_id}`;
-        else next[tt][preset.mode] = DISABLED_VALUE;
+        next[tt][preset.mode] = selectionFromPolicy(policyIndex.get(`${tt}||${preset.mode}`));
       }
     }
     setDraft(next);
   }, [taskTypes, policyIndex]);
 
+  const dirtyCount = useMemo(() => {
+    let count = 0;
+    for (const tt of taskTypes) {
+      for (const preset of MODE_PRESETS) {
+        const key = `${tt}||${preset.mode}`;
+        const saved = selectionFromPolicy(policyIndex.get(key));
+        const current = draft[tt]?.[preset.mode] ?? INHERIT_VALUE;
+        if (saved !== current) count += 1;
+      }
+    }
+    return count;
+  }, [taskTypes, draft, policyIndex]);
+
+  useEffect(() => {
+    if (taskTypes.length === 0) return;
+    if (!taskTypes.includes(previewTask)) {
+      setPreviewTask(taskTypes[0]);
+    }
+  }, [taskTypes, previewTask]);
+
+  const loadPreview = async (taskType: string, mode: string) => {
+    if (!taskType) return;
+    setPreviewLoading(true);
+    try {
+      const data = await api.resolveRoutePreview({ task_type: taskType, mode });
+      setPreview(data);
+    } catch (e) {
+      setPreview(null);
+      console.error(e);
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadPreview(previewTask, previewMode);
+  }, [previewTask, previewMode, policies, candidates]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const openCandidateDialog = (policyId: string) => {
+    const existing = candidatesByPolicy.get(policyId) ?? [];
+    const nextOrder = existing.length > 0 ? Math.max(...existing.map((x) => x.order_no)) + 1 : 2;
+    setCandidateForm({
+      policy_id: policyId,
+      order_no: String(nextOrder),
+      provider_id: "__inherit__",
+      model_id: "__inherit__",
+      timeout_seconds: "",
+      max_retries: "",
+    });
+    setCandidateOpen(true);
+  };
+
+  const submitCandidate = async () => {
+    const orderNo = Number(candidateForm.order_no);
+    if (!candidateForm.policy_id || !Number.isFinite(orderNo) || orderNo < 1) return;
+    const config_json: Record<string, unknown> = {};
+    if (candidateForm.timeout_seconds.trim()) {
+      const t = Number(candidateForm.timeout_seconds.trim());
+      if (Number.isFinite(t) && t > 0) config_json.timeout_seconds = Math.floor(t);
+    }
+    if (candidateForm.max_retries.trim()) {
+      const r = Number(candidateForm.max_retries.trim());
+      if (Number.isFinite(r) && r >= 0) config_json.max_retries = Math.floor(r);
+    }
+    await api.createRoutingCandidate({
+      policy_id: candidateForm.policy_id,
+      order_no: Math.floor(orderNo),
+      provider_id: candidateForm.provider_id === "__inherit__" ? null : candidateForm.provider_id,
+      model_id: candidateForm.model_id === "__inherit__" ? null : candidateForm.model_id,
+      enabled: true,
+      config_json,
+    });
+    setCandidateOpen(false);
+    await onRefresh();
+  };
+
   const handleSaveAll = async () => {
     for (const tt of taskTypes) {
       for (const preset of MODE_PRESETS) {
-        const selected = draft[tt]?.[preset.mode] ?? DISABLED_VALUE;
+        const selected = draft[tt]?.[preset.mode] ?? INHERIT_VALUE;
         const key = `${tt}||${preset.mode}`;
         const existing = policyIndex.get(key);
+        const priority = existing?.priority ?? 1000;
+        const name = `Basic: ${taskLabel(tt)} / ${preset.label}`;
 
-        if (selected === DISABLED_VALUE) {
-          if (existing && existing.enabled) {
-            await api.updateRoutingPolicy(existing.id, { enabled: false });
+        if (selected === INHERIT_VALUE) {
+          if (existing) {
+            await api.updateRoutingPolicy(existing.id, {
+              enabled: true,
+              action_type: "inherit",
+              provider_id: null,
+              model_id: null,
+              priority,
+              name,
+              config_json: { ...(existing.config_json || {}), action_type: "inherit" },
+            });
+          } else {
+            await api.createRoutingPolicy({
+              policy_code: `inherit_${safe(tt)}_${safe(preset.mode)}`,
+              name,
+              task_type: tt,
+              mode: preset.mode,
+              provider_id: null,
+              model_id: null,
+              enabled: true,
+              priority,
+              project_id: null,
+              action_type: "inherit",
+              config_json: { action_type: "inherit" },
+            });
           }
           continue;
         }
 
-        const priority = existing?.priority ?? 1000;
-        const name = `Basic: ${taskLabel(tt)} / ${preset.label}`;
+        if (selected === DENY_VALUE) {
+          if (existing) {
+            await api.updateRoutingPolicy(existing.id, {
+              provider_id: null,
+              model_id: null,
+              enabled: true,
+              priority,
+              name,
+              action_type: "deny",
+              config_json: { ...(existing.config_json || {}), action_type: "deny" },
+            });
+          } else {
+            await api.createRoutingPolicy({
+              policy_code: `deny_${safe(tt)}_${safe(preset.mode)}`,
+              name,
+              task_type: tt,
+              mode: preset.mode,
+              provider_id: null,
+              model_id: null,
+              enabled: true,
+              priority,
+              project_id: null,
+              action_type: "deny",
+              config_json: { action_type: "deny" },
+            });
+          }
+          continue;
+        }
 
         if (selected.startsWith("m:")) {
           const modelId = selected.slice(2);
@@ -820,7 +1388,15 @@ function PolicySection({
           const model_id = modelId;
 
           if (existing) {
-            await api.updateRoutingPolicy(existing.id, { provider_id, model_id, enabled: true, priority, name });
+            await api.updateRoutingPolicy(existing.id, {
+              provider_id,
+              model_id,
+              enabled: true,
+              priority,
+              name,
+              action_type: "route",
+              config_json: { ...(existing.config_json || {}), action_type: "route" },
+            });
           } else {
             await api.createRoutingPolicy({
               policy_code: `dify_${safe(tt)}_${safe(preset.mode)}`,
@@ -832,6 +1408,8 @@ function PolicySection({
               enabled: true,
               priority,
               project_id: null,
+              action_type: "route",
+              config_json: { action_type: "route" },
             });
           }
         } else if (selected.startsWith("p:")) {
@@ -846,6 +1424,8 @@ function PolicySection({
               enabled: true,
               priority,
               name,
+              action_type: "route",
+              config_json: { ...(existing.config_json || {}), action_type: "route" },
             });
           } else {
             await api.createRoutingPolicy({
@@ -858,6 +1438,8 @@ function PolicySection({
               enabled: true,
               priority,
               project_id: null,
+              action_type: "route",
+              config_json: { action_type: "route" },
             });
           }
         }
@@ -867,7 +1449,7 @@ function PolicySection({
   };
 
   const renderModeCell = (tt: string, preset: (typeof MODE_PRESETS)[number]) => {
-    const value = draft[tt]?.[preset.mode] ?? DISABLED_VALUE;
+    const value = draft[tt]?.[preset.mode] ?? INHERIT_VALUE;
     return (
       <Select
         key={`${tt}-${preset.mode}`}
@@ -883,7 +1465,8 @@ function PolicySection({
           <SelectValue placeholder="选择" />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value={DISABLED_VALUE}>禁用</SelectItem>
+          <SelectItem value={INHERIT_VALUE}>继承默认（不在此处指定）</SelectItem>
+          <SelectItem value={DENY_VALUE}>硬禁用（拒绝调用）</SelectItem>
           {enabledProviders.map((p) => (
             <SelectItem key={`p:${p.id}`} value={`p:${p.id}`}>
               <div className="flex items-center gap-2 min-w-0">
@@ -893,7 +1476,7 @@ function PolicySection({
                 />
                 <div className="min-w-0">
                   <div className="text-[11px] font-medium truncate">{p.display_name}</div>
-                  <div className="text-[10px] text-muted-foreground font-mono truncate">provider_default</div>
+                  <div className="text-[10px] text-muted-foreground font-mono truncate">provider 默认模型</div>
                 </div>
               </div>
             </SelectItem>
@@ -928,42 +1511,156 @@ function PolicySection({
     );
   };
 
+  const previewCandidates = (preview?.candidates ?? []) as Array<Record<string, unknown>>;
+  const previewSelectedPolicy = (preview?.selected_policy ?? null) as Record<string, unknown> | null;
+
   if (variant === "registry") {
     return (
       <div className="space-y-3">
         <p className="text-sm text-muted-foreground leading-relaxed">
           以下为数据库中的全局策略行（<span className="font-mono">project_id</span> 为空）。可删除冗余项或核对{" "}
           <span className="font-mono">policy_code</span>
-          ；日常调整请优先在「主流程路由」按业务块编辑。
+          ；日常调整请优先在「主流程路由」按业务块编辑。此处支持维护候选链（按 order_no 顺序回退）。
         </p>
+
+        <Dialog open={candidateOpen} onOpenChange={setCandidateOpen}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>添加候选路由</DialogTitle>
+            </DialogHeader>
+            <div className="space-y-4 pt-2">
+              <Input
+                placeholder="order_no（建议从 2 开始）"
+                value={candidateForm.order_no}
+                onChange={(e) => setCandidateForm((p) => ({ ...p, order_no: e.target.value }))}
+              />
+              <Select
+                value={candidateForm.provider_id}
+                onValueChange={(v) => setCandidateForm((p) => ({ ...p, provider_id: v }))}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="供应商（可选，留空则继承策略）" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__inherit__">继承策略供应商</SelectItem>
+                  {providers.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.display_name}（{p.provider_code}）
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select
+                value={candidateForm.model_id}
+                onValueChange={(v) => setCandidateForm((p) => ({ ...p, model_id: v }))}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="模型（可选，留空则继承策略）" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__inherit__">继承策略模型</SelectItem>
+                  {models.map((m) => (
+                    <SelectItem key={m.id} value={m.id}>
+                      {formatModelLabel(m)}（{m.model_code}）
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Input
+                placeholder="timeout_seconds（可选）"
+                value={candidateForm.timeout_seconds}
+                onChange={(e) => setCandidateForm((p) => ({ ...p, timeout_seconds: e.target.value }))}
+              />
+              <Input
+                placeholder="max_retries（可选）"
+                value={candidateForm.max_retries}
+                onChange={(e) => setCandidateForm((p) => ({ ...p, max_retries: e.target.value }))}
+              />
+              <Button onClick={() => void submitCandidate()} className="w-full bg-emerald-600 hover:bg-emerald-700 text-white">
+                创建候选
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+
         {globalPolicies.length === 0 ? (
           <p className="text-center text-muted-foreground py-12 text-sm">暂无全局策略记录</p>
         ) : (
           <div className="space-y-2">
-            {globalPolicies.map((p) => (
+            {globalPolicies.map((p) => {
+              const rows = candidatesByPolicy.get(p.id) ?? [];
+              return (
               <Card key={p.id}>
-                <CardContent className="p-3 flex items-center gap-3">
-                  <div className="flex-1 min-w-0">
-                    <div className="text-sm font-medium truncate">{p.name}</div>
-                    <div className="text-[11px] text-muted-foreground font-mono mt-1">
-                      {p.task_type} · {p.mode} · {p.policy_code}
-                      {!p.enabled && " · 已禁用"}
+                <CardContent className="p-3 space-y-3">
+                  <div className="flex items-start gap-3">
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm font-medium truncate">{p.name}</div>
+                      <div className="text-[11px] text-muted-foreground font-mono mt-1">
+                        {p.task_type} · {p.mode} · {p.policy_code} · action={p.action_type}
+                        {!p.enabled && " · 已禁用"}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <Button variant="outline" size="sm" className="h-8" onClick={() => openCandidateDialog(p.id)}>
+                        添加候选
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                        onClick={async () => {
+                          await api.deleteRoutingPolicy(p.id);
+                          await onRefresh();
+                        }}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </Button>
                     </div>
                   </div>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8 text-muted-foreground hover:text-destructive"
-                    onClick={async () => {
-                      await api.deleteRoutingPolicy(p.id);
-                      await onRefresh();
-                    }}
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </Button>
+
+                  {rows.length > 0 ? (
+                    <div className="space-y-1.5 rounded-lg border border-border/70 bg-muted/20 p-2">
+                      {rows.map((c) => {
+                        const model = c.model_id ? (allModelById.get(c.model_id) ?? null) : null;
+                        const providerFromModel = model?.provider_id ? (providerById.get(model.provider_id) ?? null) : null;
+                        const provider = c.provider_id ? (providerById.get(c.provider_id) ?? null) : providerFromModel;
+                        const timeout = Number((c.config_json || {}).timeout_seconds || 0);
+                        const retries = Number((c.config_json || {}).max_retries || 0);
+                        return (
+                          <div key={c.id} className="flex items-center gap-2 rounded-md bg-background/60 px-2 py-1.5 text-[11px]">
+                            <Badge variant="outline" className="font-mono">#{c.order_no}</Badge>
+                            <span className="min-w-0 flex-1 truncate">
+                              {(provider?.display_name || provider?.provider_code || "继承供应商")} · {model ? formatModelLabel(model) : "继承模型"}
+                            </span>
+                            {(timeout > 0 || retries > 0) && (
+                              <span className="font-mono text-muted-foreground">
+                                {timeout > 0 ? `t=${timeout}s` : ""} {retries > 0 ? `r=${retries}` : ""}
+                              </span>
+                            )}
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-6 w-6 text-muted-foreground hover:text-destructive"
+                              onClick={async () => {
+                                await api.deleteRoutingCandidate(c.id);
+                                await onRefresh();
+                              }}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </Button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="text-[11px] text-muted-foreground rounded-lg border border-dashed border-border/70 px-2 py-2">
+                      无候选链，默认只使用策略本身的 provider/model。
+                    </div>
+                  )}
                 </CardContent>
               </Card>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
@@ -978,16 +1675,24 @@ function PolicySection({
         <div>
           <div className="text-sm font-semibold">主流程路由</div>
           <div className="text-xs text-muted-foreground mt-0.5 max-w-2xl leading-relaxed">
-            按业务块主次展示：每行任务在 Fast / Long context / Balanced / Default 四种模式下可分别选择「禁用」「走供应商默认」或「指定模型」。
+            按业务块主次展示：每行任务在 Fast / Long context / Balanced / Default 四种模式下可分别选择「继承默认」「硬禁用」「走供应商默认」或「指定模型」。
+            继承默认表示：当前任务/模式不强制指定，继续回退匹配同任务其他模式、`default` 任务或环境兜底。
           </div>
         </div>
-        <Button
-          className="bg-emerald-600 hover:bg-emerald-700 text-white shrink-0"
-          onClick={() => { void handleSaveAll(); }}
-          disabled={enabledProviders.length === 0 && enabledModels.length === 0}
-        >
-          保存全部
-        </Button>
+        <div className="flex items-center gap-2 shrink-0">
+          {dirtyCount > 0 && (
+            <Badge variant="outline" className="text-[11px]">
+              未保存 {dirtyCount} 项
+            </Badge>
+          )}
+          <Button
+            className="bg-emerald-600 hover:bg-emerald-700 text-white"
+            onClick={() => { void handleSaveAll(); }}
+            disabled={enabledProviders.length === 0 && enabledModels.length === 0}
+          >
+            保存全部
+          </Button>
+        </div>
       </div>
 
       {enabledProviders.length === 0 && enabledModels.length === 0 && (
@@ -996,6 +1701,114 @@ function PolicySection({
           <div>当前没有可用的供应商或模型。请先在「供应商与模型」页添加并启用后再配置路由。</div>
         </div>
       )}
+
+      <Card className="border-border/80">
+        <CardHeader className="pb-3">
+          <CardTitle className="text-sm">路由解析预览</CardTitle>
+          <CardDescription className="text-xs">
+            用真实解析器预览最终命中策略和候选链。预览只基于“已保存配置”，草稿改动需先点击“保存全部”。
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Select value={previewTask} onValueChange={setPreviewTask}>
+              <SelectTrigger className="w-[240px]">
+                <SelectValue placeholder="任务类型" />
+              </SelectTrigger>
+              <SelectContent>
+                {taskTypes.map((tt) => (
+                  <SelectItem key={tt} value={tt}>
+                    {taskLabel(tt)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={previewMode} onValueChange={setPreviewMode}>
+              <SelectTrigger className="w-[160px]">
+                <SelectValue placeholder="模式" />
+              </SelectTrigger>
+              <SelectContent>
+                {MODE_PRESETS.map((pr) => (
+                  <SelectItem key={pr.mode} value={pr.mode}>{pr.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-9"
+              disabled={previewLoading}
+              onClick={() => { void loadPreview(previewTask, previewMode); }}
+            >
+              {previewLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "刷新预览"}
+            </Button>
+          </div>
+
+          {preview ? (
+            <div className="space-y-2 text-xs">
+              {dirtyCount > 0 && (
+                <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-amber-900 dark:text-amber-200">
+                  当前有 {dirtyCount} 项未保存，预览结果可能与下方草稿不一致。
+                </div>
+              )}
+              <div className="rounded-lg border border-border/70 bg-muted/20 px-3 py-2">
+                <span className="text-muted-foreground">选中策略：</span>
+                <span className="font-mono ml-1">{String(previewSelectedPolicy?.policy_code || "无（走环境兜底）")}</span>
+                <span className="ml-2 text-muted-foreground">action=</span>
+                <Badge variant="outline" className="ml-1 font-mono">{String(preview.action_type)}</Badge>
+              </div>
+              {previewSelectedPolicy && String(previewSelectedPolicy.mode || "") !== String(preview.mode || "") && (
+                <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-amber-900 dark:text-amber-200">
+                  当前模式 `{preview.mode}` 未直接命中，已回退到策略模式 `{String(previewSelectedPolicy.mode || "-")}`。
+                </div>
+              )}
+
+              {Array.isArray(preview.matched_policies) && preview.matched_policies.length > 0 && (
+                <div className="rounded-lg border border-border/70 bg-background/40 px-3 py-2">
+                  <div className="text-[11px] text-muted-foreground mb-1">候选策略匹配顺序</div>
+                  <div className="space-y-1">
+                    {preview.matched_policies.slice(0, 5).map((item, idx) => {
+                      const row = item as Record<string, unknown>;
+                      return (
+                        <div key={`${String(row.id || idx)}-${idx}`} className="font-mono text-[11px] text-muted-foreground">
+                          #{idx + 1} {String(row.policy_code || "-")} · {String(row.task_type || "-")} / {String(row.mode || "-")} · action={String(row.action_type || "-")}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {previewCandidates.length > 0 ? (
+                <div className="space-y-1">
+                  {previewCandidates.map((c, idx) => (
+                    <div key={`${String(c.candidate_id || idx)}-${idx}`} className="rounded-lg border border-border/70 px-3 py-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant="secondary" className="font-mono text-[10px]">
+                          #{String(c.order_no ?? idx + 1)}
+                        </Badge>
+                        <span className="font-mono text-[11px]">
+                          {String(c.provider_code || "-")} / {String(c.model_code || "-")}
+                        </span>
+                        <span className="text-muted-foreground">source={String(c.source || "-")}</span>
+                        <Badge variant={Boolean(c.usable) ? "default" : "outline"} className="text-[10px]">
+                          {Boolean(c.usable) ? "usable" : "unusable"}
+                        </Badge>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="rounded-lg border border-dashed border-border/70 px-3 py-2 text-muted-foreground">
+                  当前无可用候选链（可能是 `deny` 动作，或模型/密钥缺失）。
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="text-xs text-muted-foreground">暂无预览结果。</div>
+          )}
+        </CardContent>
+      </Card>
 
       <div className="space-y-5">
         {FLOW_GROUPS.map((group) => {

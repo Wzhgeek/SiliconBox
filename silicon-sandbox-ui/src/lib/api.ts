@@ -142,8 +142,12 @@ export type ReportChatStreamEvent =
 
 export interface LLMProviderItem {
   id: string; provider_code: string; display_name: string;
-  provider_kind: string; base_url: string | null;
+  provider_kind: string;
+  transport_kind: string;
+  endpoint_type: string;
+  base_url: string | null;
   api_key_masked: string | null; enabled: boolean;
+  health_status: string;
   config_json: Record<string, unknown>; created_at: string; updated_at: string;
 }
 
@@ -151,9 +155,40 @@ export interface LLMModelItem {
   id: string; provider_id: string | null; model_code: string;
   display_name: string; model_family: string | null;
   upstream_display_name?: string | null;
+  upstream_model_id?: string | null;
   context_window: number | null; enabled: boolean;
   capabilities_json: Record<string, unknown>;
+  tags_json: unknown[];
   config_json: Record<string, unknown>; created_at: string; updated_at: string;
+}
+
+export interface LLMModelCatalogItem {
+  id: string;
+  provider_id: string;
+  model_code: string;
+  display_name: string;
+  model_family: string | null;
+  context_window: number | null;
+  enabled: boolean;
+  capabilities_json: Record<string, unknown>;
+  pricing_json: Record<string, unknown>;
+  source_meta_json: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LLMProviderModelDiscoverResult {
+  provider_id: string;
+  provider_code: string;
+  discovered_total: number;
+  imported_count: number;
+  updated_count: number;
+  models: Array<{
+    model_code: string;
+    display_name: string;
+    model_family: string | null;
+    context_window: number | null;
+  }>;
 }
 
 export interface LLMModelConnectivityResult {
@@ -169,8 +204,45 @@ export interface LLMRoutingPolicyItem {
   id: string; policy_code: string; name: string;
   task_type: string; mode: string;
   project_id: string | null; provider_id: string | null; model_id: string | null;
+  action_type: string;
   enabled: boolean; priority: number;
   config_json: Record<string, unknown>; created_at: string; updated_at: string;
+}
+
+export interface LLMRoutingCandidateItem {
+  id: string;
+  policy_id: string;
+  order_no: number;
+  provider_id: string | null;
+  model_id: string | null;
+  enabled: boolean;
+  config_json: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LLMResolveResponse {
+  task_type: string;
+  mode: string;
+  project_id: string | null;
+  source: string;
+  action_type: string;
+  provider: Record<string, unknown>;
+  model: Record<string, unknown>;
+  policy: Record<string, unknown> | null;
+  candidates: Array<Record<string, unknown>>;
+  resolution_meta: Record<string, unknown>;
+}
+
+export interface LLMResolvePreviewResponse {
+  task_type: string;
+  mode: string;
+  project_id: string | null;
+  matched_policies: Array<Record<string, unknown>>;
+  selected_policy: Record<string, unknown> | null;
+  action_type: string;
+  candidates: Array<Record<string, unknown>>;
+  fallback: Record<string, unknown>;
 }
 
 export interface LLMCallTraceItem {
@@ -565,11 +637,45 @@ export const api = {
 
   // LLM
   listProviders: () => request<LLMProviderItem[]>("/llm/providers"),
-  createProvider: (d: { provider_code: string; display_name: string; provider_kind: string; base_url?: string; api_key?: string; enabled?: boolean }) =>
+  createProvider: (d: {
+    provider_code: string;
+    display_name: string;
+    provider_kind: string;
+    transport_kind?: string;
+    endpoint_type?: string;
+    base_url?: string;
+    api_key?: string;
+    enabled?: boolean;
+  }) =>
     request<LLMProviderItem>("/llm/providers", { method: "POST", body: JSON.stringify(d) }),
   updateProvider: (id: string, d: Partial<LLMProviderItem & { api_key: string }>) =>
     request<LLMProviderItem>(`/llm/providers/${id}`, { method: "PATCH", body: JSON.stringify(d) }),
+  discoverProviderModels: (
+    id: string,
+    d?: Partial<{
+      import_all: boolean;
+      overwrite_existing: boolean;
+      mark_new_enabled: boolean;
+      max_items: number;
+    }>,
+  ) =>
+    request<LLMProviderModelDiscoverResult>(`/llm/providers/${id}/discover-models`, {
+      method: "POST",
+      body: JSON.stringify(
+        d ?? {
+          import_all: true,
+          overwrite_existing: false,
+          mark_new_enabled: true,
+          max_items: 200,
+        },
+      ),
+    }),
+  syncProviderModels: (id: string) =>
+    request<{ updated: number }>(`/llm/providers/${id}/sync-models`, { method: "POST" }),
   deleteProvider: (id: string) => request<Record<string, string>>(`/llm/providers/${id}`, { method: "DELETE" }),
+
+  listModelCatalog: (providerId?: string) =>
+    request<LLMModelCatalogItem[]>(`/llm/model-catalog${providerId ? `?provider_id=${providerId}` : ""}`),
 
   listModels: () => request<LLMModelItem[]>("/llm/models"),
   createModel: (d: {
@@ -578,6 +684,8 @@ export const api = {
     provider_id?: string;
     model_family?: string;
     context_window?: number;
+    upstream_model_id?: string;
+    tags_json?: unknown[];
     enabled?: boolean;
   }) =>
     request<LLMModelItem>("/llm/models", { method: "POST", body: JSON.stringify(d) }),
@@ -597,6 +705,7 @@ export const api = {
     model_id?: string | null;
     priority?: number;
     project_id?: string | null;
+    action_type?: string;
     config_json?: Record<string, unknown>;
     enabled?: boolean;
   }) =>
@@ -608,6 +717,34 @@ export const api = {
       body: JSON.stringify(d),
     }),
   deleteRoutingPolicy: (id: string) => request<Record<string, string>>(`/llm/routing-policies/${id}`, { method: "DELETE" }),
+
+  listRoutingCandidates: (policyId?: string) =>
+    request<LLMRoutingCandidateItem[]>(`/llm/routing-candidates${policyId ? `?policy_id=${policyId}` : ""}`),
+  createRoutingCandidate: (d: {
+    policy_id: string;
+    order_no: number;
+    provider_id?: string | null;
+    model_id?: string | null;
+    enabled?: boolean;
+    config_json?: Record<string, unknown>;
+  }) =>
+    request<LLMRoutingCandidateItem>("/llm/routing-candidates", { method: "POST", body: JSON.stringify(d) }),
+  updateRoutingCandidate: (id: string, d: Partial<LLMRoutingCandidateItem>) =>
+    request<LLMRoutingCandidateItem>(`/llm/routing-candidates/${id}`, { method: "PATCH", body: JSON.stringify(d) }),
+  deleteRoutingCandidate: (id: string) =>
+    request<Record<string, string>>(`/llm/routing-candidates/${id}`, { method: "DELETE" }),
+
+  resolveRoute: (d: { task_type: string; mode?: string; project_id?: string | null }) =>
+    request<LLMResolveResponse>(
+      `/llm/resolve?task_type=${encodeURIComponent(d.task_type)}&mode=${encodeURIComponent(d.mode || "balanced")}${d.project_id ? `&project_id=${encodeURIComponent(d.project_id)}` : ""}`,
+    ),
+  resolveRoutePreview: (d: {
+    task_type: string;
+    mode?: string;
+    project_id?: string | null;
+    include_disabled_policies?: boolean;
+  }) =>
+    request<LLMResolvePreviewResponse>("/llm/resolve-preview", { method: "POST", body: JSON.stringify(d) }),
 
   // Observability
   listLLMCalls: (limit = 100) => request<LLMCallTraceItem[]>(`/observability/llm-calls?limit=${limit}`),

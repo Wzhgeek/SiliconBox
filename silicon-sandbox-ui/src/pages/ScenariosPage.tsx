@@ -132,6 +132,8 @@ function jsonText(value: unknown): string {
 
 export default function ScenariosPage() {
   const [scenarios, setScenarios] = useState<ScenarioItem[]>([]);
+  const [selectedScenarioIds, setSelectedScenarioIds] = useState<string[]>([]);
+  const [batchDeleting, setBatchDeleting] = useState(false);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
@@ -231,11 +233,48 @@ export default function ScenariosPage() {
   const handleDelete = async (id: string) => {
     if (!confirm("确认删除此场景？")) return;
     await api.deleteScenario(id);
+    setSelectedScenarioIds((prev) => prev.filter((item) => item !== id));
     if (activeScenario?.id === id) {
       setEditorOpen(false);
       setActiveScenario(null);
     }
     load();
+  };
+
+  const allSelected = scenarios.length > 0 && scenarios.every((s) => selectedScenarioIds.includes(s.id));
+
+  const toggleSelectAll = (checked: boolean) => {
+    if (checked) {
+      setSelectedScenarioIds(scenarios.map((s) => s.id));
+    } else {
+      setSelectedScenarioIds([]);
+    }
+  };
+
+  const toggleSelectOne = (scenarioId: string, checked: boolean) => {
+    setSelectedScenarioIds((prev) => {
+      if (checked) return Array.from(new Set([...prev, scenarioId]));
+      return prev.filter((id) => id !== scenarioId);
+    });
+  };
+
+  const handleBatchDelete = async () => {
+    if (selectedScenarioIds.length === 0) return;
+    if (!confirm(`确认批量删除 ${selectedScenarioIds.length} 个场景吗？`)) return;
+    setBatchDeleting(true);
+    try {
+      for (const id of selectedScenarioIds) {
+        await api.deleteScenario(id);
+      }
+      if (activeScenario && selectedScenarioIds.includes(activeScenario.id)) {
+        setEditorOpen(false);
+        setActiveScenario(null);
+      }
+      setSelectedScenarioIds([]);
+      load();
+    } finally {
+      setBatchDeleting(false);
+    }
   };
 
   const openScenarioEditor = async (scenario: ScenarioItem) => {
@@ -456,13 +495,23 @@ export default function ScenariosPage() {
           <h1 className="text-xl font-semibold">场景管理</h1>
           <p className="text-sm text-muted-foreground mt-1">定义仿真场景的角色、规则、交互和报告模板</p>
         </div>
-        <Dialog open={open} onOpenChange={setOpen}>
-          <DialogTrigger asChild>
-            <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white">
-              <Plus className="w-4 h-4 mr-1.5" /> 新建场景
-            </Button>
-          </DialogTrigger>
-          <DialogContent>
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={selectedScenarioIds.length === 0 || batchDeleting}
+            onClick={() => { void handleBatchDelete(); }}
+          >
+            {batchDeleting ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : <Trash2 className="w-4 h-4 mr-1.5" />}
+            批量删除{selectedScenarioIds.length > 0 ? `（${selectedScenarioIds.length}）` : ""}
+          </Button>
+          <Dialog open={open} onOpenChange={setOpen}>
+            <DialogTrigger asChild>
+              <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white">
+                <Plus className="w-4 h-4 mr-1.5" /> 新建场景
+              </Button>
+            </DialogTrigger>
+            <DialogContent>
             <DialogHeader>
               <DialogTitle>创建新场景</DialogTitle>
             </DialogHeader>
@@ -513,8 +562,9 @@ export default function ScenariosPage() {
                 创建
               </Button>
             </div>
-          </DialogContent>
-        </Dialog>
+            </DialogContent>
+          </Dialog>
+        </div>
       </div>
 
       <Dialog open={editorOpen} onOpenChange={setEditorOpen}>
@@ -773,11 +823,27 @@ export default function ScenariosPage() {
         </div>
       ) : (
         <div className="space-y-3">
+          <label className="text-xs text-muted-foreground inline-flex items-center gap-1.5">
+            <input
+              type="checkbox"
+              checked={allSelected}
+              onChange={(e) => toggleSelectAll(e.target.checked)}
+              className="h-3.5 w-3.5 rounded border-border bg-background"
+            />
+            全选场景
+          </label>
           {scenarios.map((s) => (
             <Card key={s.id}>
               <CardContent className="p-4 flex items-center gap-4">
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 mb-1 flex-wrap">
+                    <input
+                      type="checkbox"
+                      checked={selectedScenarioIds.includes(s.id)}
+                      onChange={(e) => toggleSelectOne(s.id, e.target.checked)}
+                      className="h-3.5 w-3.5 rounded border-border bg-background"
+                      title="加入批量删除"
+                    />
                     <span className="font-medium">{s.display_name}</span>
                     <Badge variant="outline" className="text-[10px] shrink-0 border-emerald-500/40 text-emerald-600 dark:text-emerald-400">
                       {typeLabel(s.scenario_type)}

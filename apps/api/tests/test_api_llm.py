@@ -46,9 +46,13 @@ class LLMControlPlaneApiTest(unittest.TestCase):
             (),
             {
                 "source": "database_policy",
+                "action_type": "route",
                 "provider_name": "fast",
                 "provider_kind": "openai_compatible",
+                "transport_kind": "openai_compatible",
+                "endpoint_type": "chat_completions",
                 "base_url": "https://ark.example.com/v3",
+                "api_key": "x",
                 "model_code": "ep-fast",
                 "policy": type(
                     "Policy",
@@ -61,6 +65,28 @@ class LLMControlPlaneApiTest(unittest.TestCase):
                         "priority": 10,
                     },
                 )(),
+                "candidates": [
+                    type(
+                        "Candidate",
+                        (),
+                        {
+                            "provider_name": "fast",
+                            "provider_kind": "openai_compatible",
+                            "transport_kind": "openai_compatible",
+                            "endpoint_type": "chat_completions",
+                            "model_code": "ep-fast",
+                            "source": "database_policy",
+                            "order_no": 1,
+                            "policy_code": "fast-simulation",
+                            "candidate_id": None,
+                            "timeout_seconds": 18,
+                            "max_retries": 1,
+                            "api_key": "x",
+                        },
+                    )()
+                ],
+                "timeout_seconds": 18,
+                "max_retries": 1,
             },
         )()
         with patch("app.api.routes.llm.LLMRegistryService.resolve_route", return_value=resolved):

@@ -25,9 +25,15 @@ const FETCH_LIMIT = 400;
 
 type LogLevel = "info" | "warn" | "error";
 
+function isTraceSuccessStatus(status: string | null | undefined): boolean {
+  const s = String(status || "").toLowerCase();
+  return s === "ok" || s === "success" || s === "info";
+}
+
 function traceLogLevel(t: LLMCallTraceItem): LogLevel {
-  if (t.status !== "success") return "error";
-  if (t.fallback_used) return "warn";
+  const status = String(t.status || "").toLowerCase();
+  if (!isTraceSuccessStatus(status)) return "error";
+  if (t.fallback_used || status === "warn" || status === "warning") return "warn";
   return "info";
 }
 
@@ -108,8 +114,8 @@ export default function LogsPage() {
 
   const totalTokens = traces.reduce((s, t) => s + (t.total_tokens ?? 0), 0);
   const avgLatency = traces.length > 0 ? Math.round(traces.reduce((s, t) => s + t.latency_ms, 0) / traces.length) : 0;
-  const errorCount = traces.filter((t) => t.status !== "success").length;
-  const warnCount = traces.filter((t) => t.status === "success" && t.fallback_used).length;
+  const errorCount = traces.filter((t) => !isTraceSuccessStatus(t.status)).length;
+  const warnCount = traces.filter((t) => isTraceSuccessStatus(t.status) && t.fallback_used).length;
 
   if (loading && traces.length === 0) {
     return (

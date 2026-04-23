@@ -310,9 +310,12 @@ CREATE TABLE IF NOT EXISTS llm_providers (
   provider_code VARCHAR(64) UNIQUE NOT NULL,
   display_name VARCHAR(255) NOT NULL,
   provider_kind VARCHAR(64) NOT NULL,
+  transport_kind VARCHAR(64) NOT NULL DEFAULT 'openai_compatible',
+  endpoint_type VARCHAR(64) NOT NULL DEFAULT 'chat_completions',
   base_url TEXT,
   api_key TEXT,
   enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  health_status VARCHAR(32) NOT NULL DEFAULT 'unknown',
   config_json JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -325,11 +328,29 @@ CREATE TABLE IF NOT EXISTS llm_models (
   display_name VARCHAR(255) NOT NULL,
   model_family VARCHAR(64),
   context_window INT,
+  upstream_model_id VARCHAR(128),
   enabled BOOLEAN NOT NULL DEFAULT TRUE,
   capabilities_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  tags_json JSONB NOT NULL DEFAULT '[]'::jsonb,
   config_json JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS llm_model_catalog (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  provider_id UUID NOT NULL REFERENCES llm_providers(id) ON DELETE CASCADE,
+  model_code VARCHAR(128) NOT NULL,
+  display_name VARCHAR(255) NOT NULL,
+  model_family VARCHAR(64),
+  context_window INT,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  capabilities_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  pricing_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  source_meta_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE(provider_id, model_code)
 );
 
 CREATE TABLE IF NOT EXISTS llm_routing_policies (
@@ -346,6 +367,19 @@ CREATE TABLE IF NOT EXISTS llm_routing_policies (
   config_json JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS llm_routing_candidates (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  policy_id UUID NOT NULL REFERENCES llm_routing_policies(id) ON DELETE CASCADE,
+  order_no INT NOT NULL DEFAULT 1,
+  provider_id UUID REFERENCES llm_providers(id) ON DELETE SET NULL,
+  model_id UUID REFERENCES llm_models(id) ON DELETE SET NULL,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  config_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE(policy_id, order_no)
 );
 
 CREATE INDEX IF NOT EXISTS idx_projects_scenario_type ON projects(scenario_type);
@@ -387,8 +421,12 @@ CREATE INDEX IF NOT EXISTS idx_scenario_config_errors_scenario_type ON scenario_
 CREATE INDEX IF NOT EXISTS idx_llm_providers_code ON llm_providers(provider_code);
 CREATE INDEX IF NOT EXISTS idx_llm_models_code ON llm_models(model_code);
 CREATE INDEX IF NOT EXISTS idx_llm_models_provider_id ON llm_models(provider_id);
+CREATE INDEX IF NOT EXISTS idx_llm_model_catalog_provider_id ON llm_model_catalog(provider_id);
 CREATE INDEX IF NOT EXISTS idx_llm_routing_task_mode ON llm_routing_policies(task_type, mode);
 CREATE INDEX IF NOT EXISTS idx_llm_routing_project_id ON llm_routing_policies(project_id);
+CREATE INDEX IF NOT EXISTS idx_llm_routing_candidates_policy_id ON llm_routing_candidates(policy_id);
+CREATE INDEX IF NOT EXISTS idx_llm_routing_candidates_provider_id ON llm_routing_candidates(provider_id);
+CREATE INDEX IF NOT EXISTS idx_llm_routing_candidates_model_id ON llm_routing_candidates(model_id);
 CREATE INDEX IF NOT EXISTS idx_scenario_templates_type ON scenario_templates(scenario_type);
 
 DROP TRIGGER IF EXISTS trg_projects_updated_at ON projects;
@@ -424,6 +462,36 @@ EXECUTE FUNCTION set_updated_at();
 DROP TRIGGER IF EXISTS trg_reports_updated_at ON reports;
 CREATE TRIGGER trg_reports_updated_at
 BEFORE UPDATE ON reports
+FOR EACH ROW
+EXECUTE FUNCTION set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_llm_providers_updated_at ON llm_providers;
+CREATE TRIGGER trg_llm_providers_updated_at
+BEFORE UPDATE ON llm_providers
+FOR EACH ROW
+EXECUTE FUNCTION set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_llm_models_updated_at ON llm_models;
+CREATE TRIGGER trg_llm_models_updated_at
+BEFORE UPDATE ON llm_models
+FOR EACH ROW
+EXECUTE FUNCTION set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_llm_model_catalog_updated_at ON llm_model_catalog;
+CREATE TRIGGER trg_llm_model_catalog_updated_at
+BEFORE UPDATE ON llm_model_catalog
+FOR EACH ROW
+EXECUTE FUNCTION set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_llm_routing_policies_updated_at ON llm_routing_policies;
+CREATE TRIGGER trg_llm_routing_policies_updated_at
+BEFORE UPDATE ON llm_routing_policies
+FOR EACH ROW
+EXECUTE FUNCTION set_updated_at();
+
+DROP TRIGGER IF EXISTS trg_llm_routing_candidates_updated_at ON llm_routing_candidates;
+CREATE TRIGGER trg_llm_routing_candidates_updated_at
+BEFORE UPDATE ON llm_routing_candidates
 FOR EACH ROW
 EXECUTE FUNCTION set_updated_at();
 

@@ -3,8 +3,10 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.models.llm import LLMModelCatalog
 from app.models.llm import LLMModel
 from app.models.llm import LLMProvider
+from app.models.llm import LLMRoutingCandidate
 from app.models.llm import LLMRoutingPolicy
 
 
@@ -70,6 +72,46 @@ def delete_llm_model(db: Session, item: LLMModel) -> None:
     db.commit()
 
 
+def list_llm_model_catalog(db: Session, *, provider_id: uuid.UUID | None = None) -> list[LLMModelCatalog]:
+    stmt = select(LLMModelCatalog)
+    if provider_id is not None:
+        stmt = stmt.where(LLMModelCatalog.provider_id == provider_id)
+    stmt = stmt.order_by(LLMModelCatalog.display_name.asc(), LLMModelCatalog.model_code.asc())
+    return list(db.scalars(stmt).all())
+
+
+def get_llm_model_catalog(db: Session, catalog_id: uuid.UUID) -> LLMModelCatalog | None:
+    return db.get(LLMModelCatalog, catalog_id)
+
+
+def get_llm_model_catalog_by_provider_and_code(db: Session, *, provider_id: uuid.UUID, model_code: str) -> LLMModelCatalog | None:
+    return db.scalar(
+        select(LLMModelCatalog).where(
+            LLMModelCatalog.provider_id == provider_id,
+            LLMModelCatalog.model_code == model_code,
+        )
+    )
+
+
+def create_llm_model_catalog(db: Session, item: LLMModelCatalog) -> LLMModelCatalog:
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+def update_llm_model_catalog(db: Session, item: LLMModelCatalog) -> LLMModelCatalog:
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+def delete_llm_model_catalog(db: Session, item: LLMModelCatalog) -> None:
+    db.delete(item)
+    db.commit()
+
+
 def list_llm_routing_policies(db: Session) -> list[LLMRoutingPolicy]:
     stmt = select(LLMRoutingPolicy).order_by(
         LLMRoutingPolicy.project_id.is_not(None).desc(),
@@ -102,5 +144,36 @@ def update_llm_routing_policy(db: Session, item: LLMRoutingPolicy) -> LLMRouting
 
 
 def delete_llm_routing_policy(db: Session, item: LLMRoutingPolicy) -> None:
+    db.delete(item)
+    db.commit()
+
+
+def list_llm_routing_candidates(db: Session, *, policy_id: uuid.UUID | None = None) -> list[LLMRoutingCandidate]:
+    stmt = select(LLMRoutingCandidate)
+    if policy_id is not None:
+        stmt = stmt.where(LLMRoutingCandidate.policy_id == policy_id)
+    stmt = stmt.order_by(LLMRoutingCandidate.order_no.asc(), LLMRoutingCandidate.created_at.asc())
+    return list(db.scalars(stmt).all())
+
+
+def get_llm_routing_candidate(db: Session, candidate_id: uuid.UUID) -> LLMRoutingCandidate | None:
+    return db.get(LLMRoutingCandidate, candidate_id)
+
+
+def create_llm_routing_candidate(db: Session, item: LLMRoutingCandidate) -> LLMRoutingCandidate:
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+def update_llm_routing_candidate(db: Session, item: LLMRoutingCandidate) -> LLMRoutingCandidate:
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+def delete_llm_routing_candidate(db: Session, item: LLMRoutingCandidate) -> None:
     db.delete(item)
     db.commit()
