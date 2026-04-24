@@ -12,6 +12,8 @@ from app.simulation.scenario_adapters import get_scenario_adapter
 from app.simulation.schemas import GraphNodeProposal
 from app.simulation.schemas import GraphEdgeProposal
 from app.simulation.schemas import GraphJudgeResult
+from app.services.graph_dedup import graph_edge_fingerprint
+from app.services.graph_dedup import graph_node_fingerprint
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +64,25 @@ class GraphJudgeEngine:
             (edge.get("source"), edge.get("target"), edge.get("type")): edge
             for edge in graph_snapshot.get("edges", [])
         }
+        existing_node_ids = {node.get("id") for node in graph_snapshot.get("nodes", []) if node.get("id")}
+        existing_node_fp_to_id = {
+            graph_node_fingerprint(
+                node_type=node.get("type"),
+                label=node.get("label"),
+                attrs=dict(node.get("attrs") or {}),
+            ): node.get("id")
+            for node in graph_snapshot.get("nodes", [])
+            if node.get("id")
+        }
+        existing_edge_fp_to_id = {
+            graph_edge_fingerprint(
+                source=edge.get("source"),
+                target=edge.get("target"),
+                edge_type=edge.get("type"),
+            ): edge.get("id")
+            for edge in graph_snapshot.get("edges", [])
+            if edge.get("id")
+        }
         node_ids = {node.get("id") for node in graph_snapshot.get("nodes", []) if node.get("id")}
         result = GraphJudgeResult(source_method="rule_graph_judge")
 
@@ -72,16 +93,25 @@ class GraphJudgeEngine:
                 inferred = adapter.inferred_graph_node(action)
                 if inferred is not None:
                     label, node_type, attrs = inferred
-                    new_node = GraphNodeProposal(
-                        node_id=f"judge-node:{uuid.uuid4().hex[:12]}",
-                        label=label,
-                        node_type=node_type,
-                        attrs=attrs,
-                    )
+                    node_fp = graph_node_fingerprint(node_type=node_type, label=label, attrs=attrs)
+                    existing_node_id = existing_node_fp_to_id.get(node_fp)
+                    if existing_node_id:
+                        target_entity_id = existing_node_id
+                    else:
+                        node_id = f"judge-node:{uuid.uuid4().hex[:12]}"
+                        new_node = GraphNodeProposal(
+                            node_id=node_id,
+                            label=label,
+                            node_type=node_type,
+                            attrs=attrs,
+                        )
+                        if node_fp:
+                            existing_node_fp_to_id[node_fp] = node_id
             if new_node is not None:
                 result.new_nodes.append(new_node)
                 node_ids.add(new_node.node_id)
                 target_entity_id = new_node.node_id
+                existing_node_ids.add(new_node.node_id)
                 result.notes.append("created_node:inferred_clue")
 
             if not target_entity_id:
@@ -123,6 +153,12 @@ class GraphJudgeEngine:
                 )
                 result.notes.append(f"updated_edge:{relation_type}")
             else:
+                edge_fp = graph_edge_fingerprint(
+                    source=action.actor_entity_id,
+                    target=target_entity_id,
+                    edge_type=relation_type,
+                )
+                edge_id = existing_edge_fp_to_id.get(edge_fp) or edge_id
                 result.new_edges.append(
                     GraphEdgeProposal(
                         edge_id=edge_id,
@@ -133,6 +169,16 @@ class GraphJudgeEngine:
                         attrs={**attrs, "judge_status": "created"},
                     )
                 )
+                existing_edges[key] = {
+                    "id": edge_id,
+                    "source": action.actor_entity_id,
+                    "target": target_entity_id,
+                    "type": relation_type,
+                    "weight": weight_delta,
+                    "attrs": {**attrs, "judge_status": "created"},
+                }
+                if edge_fp:
+                    existing_edge_fp_to_id[edge_fp] = edge_id
                 result.notes.append(f"created_edge:{relation_type}")
 
         if not result.new_edges and not result.updated_edges:
@@ -146,8 +192,30 @@ class GraphJudgeEngine:
             notes=[*(parsed.notes or []), f"provider={provider_meta.get('provider')}", f"model={provider_meta.get('model')}"],
         )
         node_id_by_label: dict[str, str] = {}
+        node_id_by_fp: dict[str, str] = {}
         existing_node_ids = {node.get("id") for node in graph_snapshot.get("nodes", []) if node.get("id")}
+        existing_node_fp_to_id = {
+            graph_node_fingerprint(
+                node_type=node.get("type"),
+                label=node.get("label"),
+                attrs=dict(node.get("attrs") or {}),
+            ): node.get("id")
+            for node in graph_snapshot.get("nodes", [])
+            if node.get("id")
+        }
+        existing_edges_by_key = {
+            (edge.get("source"), edge.get("target"), edge.get("type")): edge
+            for edge in graph_snapshot.get("edges", [])
+        }
+        pending_edges_by_key: dict[tuple[str, str, str], GraphEdgeProposal] = {}
         for node in parsed.new_nodes:
+            node_fp = graph_node_fingerprint(node_type=node.node_type, label=node.label, attrs=node.attrs or {})
+            existing_node_id = existing_node_fp_to_id.get(node_fp) or node_id_by_fp.get(node_fp)
+            if existing_node_id:
+                node_id_by_label[node.label] = existing_node_id
+                if node_fp:
+                    node_id_by_fp[node_fp] = existing_node_id
+                continue
             node_id = f"judge-node:{uuid.uuid4().hex[:12]}"
             proposal = GraphNodeProposal(
                 node_id=node_id,
@@ -157,6 +225,8 @@ class GraphJudgeEngine:
             )
             result.new_nodes.append(proposal)
             node_id_by_label[node.label] = node_id
+            if node_fp:
+                node_id_by_fp[node_fp] = node_id
             existing_node_ids.add(node_id)
 
         def resolve_node_id(raw_id: str) -> str:
@@ -165,22 +235,41 @@ class GraphJudgeEngine:
             return node_id_by_label.get(raw_id, raw_id)
 
         for edge in parsed.new_edges:
+            source_id = resolve_node_id(edge.source)
+            target_id = resolve_node_id(edge.target)
+            key = (source_id, target_id, edge.edge_type)
+            if key in pending_edges_by_key:
+                continue
+            existing = existing_edges_by_key.get(key)
             result.new_edges.append(
                 GraphEdgeProposal(
-                    edge_id=f"judge:{uuid.uuid4().hex[:12]}",
-                    source=resolve_node_id(edge.source),
-                    target=resolve_node_id(edge.target),
+                    edge_id=(existing.get("id") if existing else None) or f"judge:{uuid.uuid4().hex[:12]}",
+                    source=source_id,
+                    target=target_id,
                     edge_type=edge.edge_type,
                     weight=edge.weight,
                     attrs={**(edge.attrs or {}), "source_type": "graph_judge_llm"},
                 )
             )
+            pending_edges_by_key[key] = result.new_edges[-1]
         for edge in parsed.updated_edges:
+            source_id = resolve_node_id(edge.source)
+            target_id = resolve_node_id(edge.target)
+            key = (source_id, target_id, edge.edge_type)
+            if key in pending_edges_by_key:
+                pending_edges_by_key[key].weight = edge.weight
+                pending_edges_by_key[key].attrs = {
+                    **(pending_edges_by_key[key].attrs or {}),
+                    **(edge.attrs or {}),
+                    "source_type": "graph_judge_llm",
+                }
+                continue
+            existing = existing_edges_by_key.get(key)
             result.updated_edges.append(
                 GraphEdgeProposal(
-                    edge_id=f"judge-update:{uuid.uuid4().hex[:12]}",
-                    source=resolve_node_id(edge.source),
-                    target=resolve_node_id(edge.target),
+                    edge_id=(existing.get("id") if existing else None) or f"judge-update:{uuid.uuid4().hex[:12]}",
+                    source=source_id,
+                    target=target_id,
                     edge_type=edge.edge_type,
                     weight=edge.weight,
                     attrs={**(edge.attrs or {}), "source_type": "graph_judge_llm"},

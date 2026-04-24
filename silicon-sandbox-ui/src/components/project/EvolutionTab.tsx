@@ -72,7 +72,7 @@ export function EvolutionTab({
         <div className="min-w-0">
           <div className="h-[640px]">
             <Suspense fallback={<GraphViewFallback />}>
-              <GraphView graph={evolutionGraph} onTapNode={onTapNode} repaintKey={evoGraphRepaintKey} staggerMs={120} />
+              <GraphView graph={evolutionGraph} onTapNode={onTapNode} repaintKey={evoGraphRepaintKey} staggerMs={evolutionRunning ? 120 : 0} />
             </Suspense>
           </div>
         </div>

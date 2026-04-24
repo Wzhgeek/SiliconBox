@@ -275,7 +275,9 @@ class ExtractionService:
             entity_rows.append(entity)
             entity_id_by_name[item["name"]] = entity_id
 
-        create_entities(self.db, entity_rows)
+        persisted_entities = create_entities(self.db, entity_rows)
+        for item, persisted in zip(result["entities"], persisted_entities, strict=False):
+            entity_id_by_name[item["name"]] = persisted.id
 
         relationship_rows: list[Relationship] = []
         for index, item in enumerate(result["relationships"], start=1):

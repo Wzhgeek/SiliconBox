@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from app.simulation.schemas import WorldStateSnapshot
+from app.services.graph_dedup import graph_edge_fingerprint
+from app.services.graph_dedup import graph_node_fingerprint
 
 
 class StateUpdater:
@@ -249,6 +251,15 @@ class StateUpdater:
         graph_snapshot = {"nodes": nodes, "edges": edges, "metadata": metadata}
 
         node_map = {item["id"]: item for item in nodes if item.get("id")}
+        node_fp_map = {
+            graph_node_fingerprint(
+                node_type=item.get("type"),
+                label=item.get("label"),
+                attrs=dict(item.get("attrs") or {}),
+            ): item
+            for item in nodes
+            if item.get("id")
+        }
         for entity_state in entity_states:
             node = node_map.get(entity_state["entity_id"])
             if node is None:
@@ -261,6 +272,15 @@ class StateUpdater:
             node["attrs"] = attrs
 
         edge_map = {item["id"]: item for item in edges if item.get("id")}
+        edge_fp_map = {
+            graph_edge_fingerprint(
+                source=item.get("source"),
+                target=item.get("target"),
+                edge_type=item.get("type"),
+            ): item
+            for item in edges
+            if item.get("id")
+        }
         for delta_index, delta in enumerate(relationship_deltas, start=1):
             source = delta.get("from_entity_id")
             target = delta.get("to_entity_id")
@@ -294,7 +314,9 @@ class StateUpdater:
 
         if graph_updates is not None:
             for node in getattr(graph_updates, "new_nodes", []):
-                if node.node_id in node_map:
+                node_fp = graph_node_fingerprint(node_type=node.node_type, label=node.label, attrs=dict(node.attrs or {}))
+                existing_node = node_map.get(node.node_id) or node_fp_map.get(node_fp)
+                if existing_node is not None:
                     continue
                 graph_node = {
                     "id": node.node_id,
@@ -304,20 +326,30 @@ class StateUpdater:
                 }
                 nodes.append(graph_node)
                 node_map[node.node_id] = graph_node
+                if node_fp:
+                    node_fp_map[node_fp] = graph_node
             for edge in list(getattr(graph_updates, "new_edges", [])) + list(getattr(graph_updates, "updated_edges", [])):
+                edge_fp = graph_edge_fingerprint(
+                    source=edge.source,
+                    target=edge.target,
+                    edge_type=edge.edge_type,
+                )
+                existing_edge = edge_map.get(edge.edge_id) or edge_fp_map.get(edge_fp)
                 graph_edge = {
-                    "id": edge.edge_id,
+                    "id": (existing_edge or {}).get("id") or edge.edge_id,
                     "source": edge.source,
                     "target": edge.target,
                     "type": edge.edge_type,
                     "weight": edge.weight,
                     "attrs": dict(edge.attrs or {}),
                 }
-                if edge.edge_id in edge_map:
-                    edge_map[edge.edge_id].update(graph_edge)
+                if existing_edge is not None:
+                    existing_edge.update(graph_edge)
                     continue
                 edges.append(graph_edge)
-                edge_map[edge.edge_id] = graph_edge
+                edge_map[graph_edge["id"]] = graph_edge
+                if edge_fp:
+                    edge_fp_map[edge_fp] = graph_edge
 
         metadata["last_round_summary"] = {
             "accepted_action_count": len(accepted_actions),

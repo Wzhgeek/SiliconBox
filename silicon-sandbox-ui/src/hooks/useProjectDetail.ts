@@ -574,9 +574,8 @@ export function useProjectDetail(pid: string) {
 
   useEffect(() => {
     if (activeTab !== "evolution") return;
-    if (evolutionGraph != null || evolutionEntries.length > 0) return;
+    if (evolutionGraph != null) return;
     if (!runId) return;
-    if (steps.simulate.status !== "done") return;
     const key = `${pid}:${runId}`;
     if (lastEvoHydrateKeyRef.current === key) return;
     let cancelled = false;
@@ -586,15 +585,44 @@ export function useProjectDetail(pid: string) {
         if (cancelled) return;
         setSimulation(detail);
         const targetRound = inferLastCompletedRoundNo(detail);
-        if (targetRound <= 0) return;
-        const entries = await buildReplayEntries(runId, detail);
+        if (targetRound <= 0) {
+          const simGraph = await api.getSimulationGraph(pid, runId).catch(() => null);
+          if (!cancelled) {
+            if (!simGraph) {
+              // Do not lock hydration key on failure; allow next render retry.
+              lastEvoHydrateKeyRef.current = "";
+              return;
+            }
+            setEvolutionGraph(simGraph);
+            setEvolutionCurrentRound(0);
+            lastEvoHydrateKeyRef.current = key;
+          }
+          return;
+        }
+
+        let entries: EvolutionEntry[] = [];
+        try {
+          entries = await buildReplayEntries(runId, detail);
+        } catch {
+          entries = [];
+        }
         if (cancelled) return;
         setEvolutionEntries(entries);
+
         const lastNo = entries.length ? entries[entries.length - 1].round_no : targetRound;
         setEvolutionCurrentRound(lastNo);
-        const rg = await api.getSimulationRoundGraph(pid, runId, lastNo);
+        const roundGraph = await api.getSimulationRoundGraph(pid, runId, lastNo).catch(() => null);
         if (!cancelled) {
-          setEvolutionGraph(rg);
+          let hydrated = roundGraph;
+          if (!hydrated) {
+            hydrated = await api.getSimulationGraph(pid, runId).catch(() => null);
+          }
+          if (!hydrated) {
+            // Keep retryable state; don't mark key success without graph.
+            lastEvoHydrateKeyRef.current = "";
+            return;
+          }
+          setEvolutionGraph(hydrated);
           lastEvoHydrateKeyRef.current = key;
         }
       } catch {
@@ -602,7 +630,7 @@ export function useProjectDetail(pid: string) {
       }
     })();
     return () => { cancelled = true; };
-  }, [activeTab, runId, steps.simulate.status, evolutionGraph, evolutionEntries.length, pid, buildReplayEntries]);
+  }, [activeTab, runId, evolutionGraph, pid, buildReplayEntries]);
 
   const scrollReplayToRound = useCallback((rno: number) => {
     const el = document.getElementById(`replay-round-${rno}`);
