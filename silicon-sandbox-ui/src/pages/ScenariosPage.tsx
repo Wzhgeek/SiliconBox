@@ -1132,7 +1132,7 @@ export default function ScenariosPage() {
                   </div>
                   <Separator />
                   <JsonKeyValueOrRawEditor
-                    remountKey={`${subEditId}-entity-rules`}
+                    key={`${subEditId}-entity-rules`}
                     id="subedit-entity"
                     label="entity_match_rules"
                     description="与实体匹配相关的规则对象。日常改键值即可；复杂结构可切到 JSON。"
@@ -1141,7 +1141,7 @@ export default function ScenariosPage() {
                     rawMinRows={8}
                   />
                   <JsonKeyValueOrRawEditor
-                    remountKey={`${subEditId}-role-config`}
+                    key={`${subEditId}-role-config`}
                     id="subedit-cfg-role"
                     label="config_json"
                     description="角色级扩展配置。键值适合简单项；与仿真强相关的嵌套建议用 JSON 精调。"
@@ -1154,7 +1154,7 @@ export default function ScenariosPage() {
 
               {subEditKind === "rule" && subEditId && (
                 <JsonKeyValueOrRawEditor
-                  remountKey={`${subEditId}-rule-config`}
+                  key={`${subEditId}-rule-config`}
                   id="subedit-rule"
                   label="config_json"
                   description="单条规则配置。未添加任何键时等价于空对象；复杂内容请用 JSON 模式。"
@@ -1185,7 +1185,7 @@ export default function ScenariosPage() {
                   </div>
                   {subEditId && (
                     <JsonKeyValueOrRawEditor
-                      remountKey={`${subEditId}-${subEditKind}-config`}
+                      key={`${subEditId}-${subEditKind}-config`}
                       id="subedit-cfg-ix"
                       label="config_json"
                       description="模板/策略的扩展配置；键值适合维护常用开关与参数。"

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import { Braces, Table2, Plus, Trash2, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -73,10 +73,19 @@ function rowsToObject(rows: Row[]): Record<string, unknown> {
   return out;
 }
 
+function buildEditorState(value: string): { rows: Row[]; formError: string | null } {
+  const parsed = tryParseObjectString(value);
+  if (!parsed.ok) {
+    return { rows: [], formError: parsed.message };
+  }
+  return {
+    rows: objectToRows(parsed.obj),
+    formError: null,
+  };
+}
+
 export type JsonKeyValueOrRawEditorProps = {
   id?: string;
-  /** 父级在切换编辑项或逻辑字段时改变，仅此时从 value 全量同步到键值表 */
-  remountKey: string;
   label: string;
   description?: string;
   value: string;
@@ -90,7 +99,6 @@ export type JsonKeyValueOrRawEditorProps = {
  */
 export function JsonKeyValueOrRawEditor({
   id: baseId,
-  remountKey,
   label,
   description,
   value,
@@ -99,21 +107,10 @@ export function JsonKeyValueOrRawEditor({
   className,
 }: JsonKeyValueOrRawEditorProps) {
   const uid = useId();
+  const initialState = buildEditorState(value);
   const [tab, setTab] = useState<"visual" | "raw">("visual");
-  const [rows, setRows] = useState<Row[]>([]);
-  const [formError, setFormError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const p = tryParseObjectString(value);
-    if (p.ok) {
-      setFormError(null);
-      setRows(objectToRows(p.obj));
-    } else {
-      setFormError(p.message);
-      setRows([]);
-    }
-    setTab("visual");
-  }, [remountKey]);
+  const [rows, setRows] = useState<Row[]>(initialState.rows);
+  const [formError, setFormError] = useState<string | null>(initialState.formError);
 
   const addRow = () => {
     setRows((prev) => {

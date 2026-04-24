@@ -7,6 +7,18 @@ from app.agents.llm_client import invoke_structured_json_with_raw
 from app.agents.prompts import build_reflection_prompt
 
 
+def _resolved_invoke_metadata(task: str, *, project_id, mode: str | None) -> dict:
+    metadata = build_provider_metadata(task, project_id=project_id, mode=mode)
+    if metadata.get("provider"):
+        return metadata
+    return {
+        **metadata,
+        "source": metadata.get("source") or "invoke_only",
+        "provider": "resolved_llm",
+        "model": metadata.get("model") or "unknown",
+    }
+
+
 def reflect_and_score(state: dict) -> dict:
     candidate_actions = list(state.get("candidate_actions", []))
     if not candidate_actions:
@@ -41,7 +53,7 @@ def reflect_and_score(state: dict) -> dict:
             return {
                 "reflection_notes": result.notes or [f"selected:{result.selected_action_type or 'unknown'}"],
                 "llm_raw_reflection": {
-                    **build_provider_metadata("simulation_reflection", project_id=project_id, mode=llm_mode),
+                    **_resolved_invoke_metadata("simulation_reflection", project_id=project_id, mode=llm_mode),
                     "raw_content": llm_result.raw_content,
                     "raw_json_text": llm_result.raw_json_text,
                     "parsed": result.model_dump(),

@@ -486,7 +486,22 @@ def build_provider_metadata(
     project_id: UUID | str | None = None,
     mode: str | None = None,
 ) -> dict[str, str | None]:
-    resolved = _plan_primary_config(task, project_id=project_id, mode=mode)
+    try:
+        resolved = _plan_primary_config(task, project_id=project_id, mode=mode)
+    except Exception as exc:
+        return {
+            "source": "resolution_error",
+            "provider": None,
+            "provider_kind": None,
+            "transport_kind": None,
+            "endpoint_type": None,
+            "base_url_host": None,
+            "model": None,
+            "task": task,
+            "mode": (mode or DEFAULT_MODE).strip() or DEFAULT_MODE,
+            "policy_code": None,
+            "error": f"{type(exc).__name__}: {exc}",
+        }
     if resolved is None:
         return {
             "source": "none",

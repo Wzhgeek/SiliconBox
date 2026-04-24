@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useCallback, useRef } from "react";
+import { Suspense, lazy, useEffect, useMemo, useState, useCallback, useRef } from "react";
 import { useParams } from "react-router-dom";
 import {
   FileText, Network, Users, Play, GitBranch,
@@ -17,8 +17,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import GraphView from "@/components/GraphView";
-import ChatMarkdown from "@/components/ChatMarkdown";
+
+const GraphView = lazy(() => import("@/components/GraphView"));
+const ChatMarkdown = lazy(() => import("@/components/ChatMarkdown"));
 
 type StepKey = "import" | "extract" | "agents" | "simulate";
 /** LLM / 规则：后端 provider；本地：导入等非模型步骤 */
@@ -91,6 +92,32 @@ type EvolutionEntry = {
   nodesAdded: GraphNode[];
   edgesAdded: GraphEdge[];
 };
+
+type JsonRecord = Record<string, unknown>;
+
+function asRecord(value: unknown): JsonRecord | null {
+  if (value == null || typeof value !== "object" || Array.isArray(value)) return null;
+  return value as JsonRecord;
+}
+
+function asRecordArray(value: unknown): JsonRecord[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => asRecord(item))
+    .filter((item): item is JsonRecord => item != null);
+}
+
+function getObjectArrayField(value: unknown, key: string): JsonRecord[] {
+  const record = asRecord(value);
+  return record ? asRecordArray(record[key]) : [];
+}
+
+function getAgentishId(value: unknown): string | null {
+  const record = asRecord(value);
+  if (!record) return null;
+  const raw = record.agent_id ?? record.id;
+  return raw == null ? null : String(raw);
+}
 
 /** 以 run / states / events 推断已累计完成的最高轮次，避免仅依赖 current_round 时内层循环不执行 */
 function inferLastCompletedRoundNo(sim: SimulationDetailResponse): number {
@@ -253,8 +280,8 @@ export default function ProjectDetailPage() {
 
   useEffect(() => {
     if (!selectedAgent) return;
-    const p = (selectedAgent.persona_json || {}) as Record<string, unknown>;
-    const pt = (p.private_truth || {}) as Record<string, unknown>;
+    const p = asRecord(selectedAgent.persona_json) ?? {};
+    const pt = asRecord(p.private_truth) ?? {};
     const hf = pt.hidden_facts;
     const hiddenLines = Array.isArray(hf) ? hf.map(String).join("\n") : "";
     setAgentForm({
@@ -269,7 +296,7 @@ export default function ProjectDetailPage() {
       hidden_facts: hiddenLines,
       is_perpetrator: Boolean(pt.is_perpetrator),
     });
-  }, [selectedAgent?.id, selectedAgent?.updated_at]);
+  }, [selectedAgent]);
 
   const handleSaveAgentConfig = async () => {
     if (!selectedAgent) return;
@@ -623,8 +650,8 @@ export default function ProjectDetailPage() {
 
           const state = sim.states.find((s) => s.round_no === rno);
           const snapshot = state?.snapshot_json ?? {};
-          const agentStates = Array.isArray((snapshot as any).agent_states) ? (snapshot as any).agent_states : [];
-          const cognitionLogs = Array.isArray((snapshot as any).agent_cognition_logs) ? (snapshot as any).agent_cognition_logs : [];
+          const agentStates = getObjectArrayField(snapshot, "agent_states");
+          const cognitionLogs = getObjectArrayField(snapshot, "agent_cognition_logs");
           const agentBehaviors = mapRoundAgentBehaviors(agentsForSim, agentStates, cognitionLogs);
 
           const roundEvents = sim.events.filter((ev) => ev.round_no === rno);
@@ -728,8 +755,8 @@ export default function ProjectDetailPage() {
 
       const state = detail.states.find((s) => s.round_no === rno);
       const snapshot = state?.snapshot_json ?? {};
-      const agentStates = Array.isArray((snapshot as any).agent_states) ? (snapshot as any).agent_states : [];
-      const cognitionLogs = Array.isArray((snapshot as any).agent_cognition_logs) ? (snapshot as any).agent_cognition_logs : [];
+      const agentStates = getObjectArrayField(snapshot, "agent_states");
+      const cognitionLogs = getObjectArrayField(snapshot, "agent_cognition_logs");
       const agentBehaviors = mapRoundAgentBehaviors(agents, agentStates, cognitionLogs);
       const roundEvents = detail.events.filter((ev) => ev.round_no === rno);
 
@@ -849,7 +876,7 @@ export default function ProjectDetailPage() {
       const runs = await api.listSimulations(pid);
       setSimulationRuns(runs);
       if (String(runId) === String(rid) && simulation) {
-        setSimulation({ ...simulation, run: { ...simulation.run, run_name: name } as any });
+        setSimulation({ ...simulation, run: { ...simulation.run, run_name: name } });
       }
       setHistoryEditingId(null);
       setHistoryEditingName("");
@@ -1170,7 +1197,9 @@ export default function ProjectDetailPage() {
                   </CardContent>
                 </Card>
                 <div className="h-[520px]">
-                  <GraphView graph={graph} onTapNode={handleGraphTapNode} />
+                  <Suspense fallback={<GraphViewFallback />}>
+                    <GraphView graph={graph} onTapNode={handleGraphTapNode} />
+                  </Suspense>
                 </div>
                 <div className="text-xs text-muted-foreground mt-3 px-1">
                   提示：点击图谱中的「人物」节点即可提升为 Agent（用于后续运行模拟与逐轮总结）。
@@ -1593,7 +1622,9 @@ export default function ProjectDetailPage() {
 
                           <div className="shrink-0 h-[320px] sm:h-[360px] px-3 py-2 border-b border-border bg-background isolate">
                             <div className="h-full w-full rounded-lg border border-border overflow-hidden bg-card relative">
-                              <GraphView graph={replayGraph} compact />
+                              <Suspense fallback={<GraphViewFallback compact />}>
+                                <GraphView graph={replayGraph} compact />
+                              </Suspense>
                             </div>
                           </div>
 
@@ -1694,7 +1725,9 @@ export default function ProjectDetailPage() {
                     <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.3fr)_minmax(380px,480px)] gap-6">
                       <div className="min-w-0">
                         <div className="h-[640px]">
-                          <GraphView graph={evolutionGraph} onTapNode={handleGraphTapNode} repaintKey={evoGraphRepaintKey} />
+                          <Suspense fallback={<GraphViewFallback />}>
+                            <GraphView graph={evolutionGraph} onTapNode={handleGraphTapNode} repaintKey={evoGraphRepaintKey} />
+                          </Suspense>
                         </div>
                       </div>
 
@@ -1999,11 +2032,13 @@ export default function ProjectDetailPage() {
                                   {REPORT_TYPE_OPTIONS.find((opt) => opt.value === selectedReport?.report_type)?.hint} {getReportSourceMeta(selectedReport).description}
                                 </div>
                                 <div className="rounded-lg border border-border bg-background p-3 text-foreground/90">
-                                  {selectedReport?.content_md ? (
-                                    <ChatMarkdown
-                                      className="text-xs"
-                                      text={(selectedReport?.content_md || "").slice(0, 4000)}
-                                    />
+                                  {selectedReport?.markdown_content ? (
+                                    <Suspense fallback={<MarkdownFallback className="text-xs" />}>
+                                      <ChatMarkdown
+                                        className="text-xs"
+                                        text={selectedReport.markdown_content.slice(0, 4000)}
+                                      />
+                                    </Suspense>
                                   ) : (
                                     <div className="text-xs text-muted-foreground">（该报告暂无 md 内容，可下载 json 查看完整结构）</div>
                                   )}
@@ -2090,7 +2125,9 @@ export default function ProjectDetailPage() {
                                         正在流式输出…
                                       </div>
                                     ) : (
-                                      <ChatMarkdown text={m.content} />
+                                      <Suspense fallback={<MarkdownFallback />}>
+                                        <ChatMarkdown text={m.content} />
+                                      </Suspense>
                                     )}
                                   </div>
                                 </div>
@@ -2207,6 +2244,21 @@ export default function ProjectDetailPage() {
   );
 }
 
+function GraphViewFallback({ compact = false }: { compact?: boolean }) {
+  return (
+    <div className={cn(
+      "flex items-center justify-center rounded-xl border border-dashed border-border bg-muted/20 text-xs text-muted-foreground",
+      compact ? "h-[320px]" : "h-[420px]",
+    )}>
+      图谱加载中...
+    </div>
+  );
+}
+
+function MarkdownFallback({ className }: { className?: string }) {
+  return <div className={cn("text-sm text-muted-foreground", className)}>Markdown 渲染中...</div>;
+}
+
 function StatCard({ label, value }: { label: string; value: number }) {
   return (
     <Card>
@@ -2218,16 +2270,17 @@ function StatCard({ label, value }: { label: string; value: number }) {
   );
 }
 
-function pickFirstText(obj: any, keys: string[]): string | null {
-  if (!obj || typeof obj !== "object") return null;
+function pickFirstText(obj: unknown, keys: string[]): string | null {
+  const record = asRecord(obj);
+  if (!record) return null;
   for (const k of keys) {
-    const v = obj[k];
+    const v = record[k];
     if (typeof v === "string" && v.trim()) return v.trim();
   }
   return null;
 }
 
-function safeJson(val: any): string {
+function safeJson(val: unknown): string {
   try {
     if (typeof val === "string") return val;
     return JSON.stringify(val, null, 2);
@@ -2237,13 +2290,13 @@ function safeJson(val: any): string {
 }
 
 function getReportSourceMethod(report: ReportItem | null | undefined): string {
-  const content = report?.content_json ?? {};
+  const content = report?.report_json ?? report?.content_json ?? {};
   const meta = report?.meta_json ?? {};
+  const generationMetrics = asRecord(content.generation_metrics);
   const direct =
     (typeof content.report_source_method === "string" && content.report_source_method) ||
     (typeof meta.report_source_method === "string" && meta.report_source_method) ||
-    (typeof (content.generation_metrics as Record<string, unknown> | undefined)?.source_method === "string" &&
-      (content.generation_metrics as Record<string, unknown>).source_method) ||
+    (typeof generationMetrics?.source_method === "string" && generationMetrics.source_method) ||
     "";
   return String(direct || "").trim();
 }
@@ -2281,33 +2334,38 @@ function formatEdgeDisplay(edge: GraphEdge, labelMap: Record<string, string>) {
   return `${sourceLabel} → ${targetLabel} · ${edgeLabel}`;
 }
 
-function buildDialogueText(transcript: any): string {
+function buildDialogueText(transcript: unknown): string {
   if (!Array.isArray(transcript) || transcript.length === 0) return "无对话内容";
   const lines: string[] = [];
   for (const item of transcript.slice(0, 6)) {
-    if (!item || typeof item !== "object") {
+    const record = asRecord(item);
+    if (!record) {
       lines.push(String(item));
       continue;
     }
-    const speaker = pickFirstText(item, ["speaker", "role", "from", "author", "name"]) ?? "agent";
-    const msg = pickFirstText(item, ["message", "content", "text", "utterance", "msg"]) ?? safeJson(item);
+    const speaker = pickFirstText(record, ["speaker", "role", "from", "author", "name"]) ?? "agent";
+    const msg = pickFirstText(record, ["message", "content", "text", "utterance", "msg"]) ?? safeJson(record);
     lines.push(`${speaker}: ${msg}`);
   }
   if (transcript.length > 6) lines.push(`...（省略 ${transcript.length - 6} 条）`);
   return lines.join("\n");
 }
 
-function buildAgentRoundText(agentId: string, meta: AgentItem | undefined, agentState: any, cognitionLog: any): string {
+function buildAgentRoundText(agentId: string, meta: AgentItem | undefined, agentState: unknown, cognitionLog: unknown): string {
   const role = meta?.role_type ?? "agent";
   const header = `角色：${role}\nAgentId：${agentId}`;
 
   const lines: string[] = [header];
+  const agentStateRecord = asRecord(agentState);
+  const cognitionLogRecord = asRecord(cognitionLog);
 
-  if (agentState && typeof agentState === "object") {
-    const selected = pickFirstText(agentState, ["selected_action", "selectedAction", "action", "final_action"]);
-    const lastActions = agentState.last_actions ?? agentState.lastActions ?? [];
-    const pressure = agentState.pressure_level ?? agentState.pressureLevel;
-    const knowledge = agentState.knowledge_score ?? agentState.knowledgeScore;
+  if (agentStateRecord) {
+    const selected = pickFirstText(agentStateRecord, ["selected_action", "selectedAction", "action", "final_action"]);
+    const lastActions = Array.isArray(agentStateRecord.last_actions ?? agentStateRecord.lastActions)
+      ? (agentStateRecord.last_actions ?? agentStateRecord.lastActions)
+      : [];
+    const pressure = agentStateRecord.pressure_level ?? agentStateRecord.pressureLevel;
+    const knowledge = agentStateRecord.knowledge_score ?? agentStateRecord.knowledgeScore;
 
     lines.push("决策状态：");
     lines.push(`- selected_action: ${selected ?? "—"}`);
@@ -2320,18 +2378,18 @@ function buildAgentRoundText(agentId: string, meta: AgentItem | undefined, agent
     lines.push(`- knowledge_score: ${knowledge ?? "—"}`);
   }
 
-  if (cognitionLog && typeof cognitionLog === "object") {
+  if (cognitionLogRecord) {
     lines.push("");
     lines.push("认知与对话（文本化）：");
 
-    const sessionKey = cognitionLog.session_key ?? cognitionLog.sessionKey ?? null;
+    const sessionKey = cognitionLogRecord.session_key ?? cognitionLogRecord.sessionKey ?? null;
     if (sessionKey) lines.push(`- session_key: ${String(sessionKey)}`);
 
-    const observationSummary = cognitionLog.observation_summary;
-    const beliefUpdates = cognitionLog.belief_updates;
-    const finalDecision = cognitionLog.final_decision;
-    const reflectionNotes = cognitionLog.reflection_notes;
-    const dialogueTranscript = cognitionLog.dialogue_transcript;
+    const observationSummary = cognitionLogRecord.observation_summary;
+    const beliefUpdates = cognitionLogRecord.belief_updates;
+    const finalDecision = cognitionLogRecord.final_decision;
+    const reflectionNotes = cognitionLogRecord.reflection_notes;
+    const dialogueTranscript = cognitionLogRecord.dialogue_transcript;
 
     const decisionText =
       pickFirstText(finalDecision, ["summary", "decision", "action", "selected_action", "content", "text", "message"]) ??
@@ -2360,17 +2418,20 @@ function buildAgentRoundText(agentId: string, meta: AgentItem | undefined, agent
   return lines.join("\n");
 }
 
-function formatAgentBehaviorBlock(agentId: string, meta: AgentItem | undefined, agentState: any): string {
+function formatAgentBehaviorBlock(agentId: string, meta: AgentItem | undefined, agentState: unknown): string {
   const role = meta?.role_type ?? "agent";
   const header = `【${role}】AgentId：${agentId}`;
-  if (!agentState || typeof agentState !== "object") {
+  const agentStateRecord = asRecord(agentState);
+  if (!agentStateRecord) {
     return `${header}\n本轮快照中暂无决策状态。`;
   }
   const lines: string[] = [header, "决策状态："];
-  const selected = pickFirstText(agentState, ["selected_action", "selectedAction", "action", "final_action"]);
-  const lastActions = agentState.last_actions ?? agentState.lastActions ?? [];
-  const pressure = agentState.pressure_level ?? agentState.pressureLevel;
-  const knowledge = agentState.knowledge_score ?? agentState.knowledgeScore;
+  const selected = pickFirstText(agentStateRecord, ["selected_action", "selectedAction", "action", "final_action"]);
+  const lastActions = Array.isArray(agentStateRecord.last_actions ?? agentStateRecord.lastActions)
+    ? (agentStateRecord.last_actions ?? agentStateRecord.lastActions)
+    : [];
+  const pressure = agentStateRecord.pressure_level ?? agentStateRecord.pressureLevel;
+  const knowledge = agentStateRecord.knowledge_score ?? agentStateRecord.knowledgeScore;
   lines.push(`- selected_action: ${selected ?? "—"}`);
   if (Array.isArray(lastActions) && lastActions.length > 0) {
     lines.push(`- last_actions: ${lastActions.slice(0, 5).map(String).join(" | ")}${lastActions.length > 5 ? " | ..." : ""}`);
@@ -2382,18 +2443,19 @@ function formatAgentBehaviorBlock(agentId: string, meta: AgentItem | undefined, 
   return lines.join("\n");
 }
 
-function formatAgentCognitionBlock(agentId: string, cognitionLog: any): string {
-  if (!cognitionLog || typeof cognitionLog !== "object") {
+function formatAgentCognitionBlock(agentId: string, cognitionLog: unknown): string {
+  const cognitionLogRecord = asRecord(cognitionLog);
+  if (!cognitionLogRecord) {
     return `AgentId：${agentId}\n本轮暂无认知与对话日志。`;
   }
   const lines: string[] = [`AgentId：${agentId}`, "认知与对话（文本化）："];
-  const sessionKey = cognitionLog.session_key ?? cognitionLog.sessionKey ?? null;
+  const sessionKey = cognitionLogRecord.session_key ?? cognitionLogRecord.sessionKey ?? null;
   if (sessionKey) lines.push(`- session_key: ${String(sessionKey)}`);
-  const observationSummary = cognitionLog.observation_summary;
-  const beliefUpdates = cognitionLog.belief_updates;
-  const finalDecision = cognitionLog.final_decision;
-  const reflectionNotes = cognitionLog.reflection_notes;
-  const dialogueTranscript = cognitionLog.dialogue_transcript;
+  const observationSummary = cognitionLogRecord.observation_summary;
+  const beliefUpdates = cognitionLogRecord.belief_updates;
+  const finalDecision = cognitionLogRecord.final_decision;
+  const reflectionNotes = cognitionLogRecord.reflection_notes;
+  const dialogueTranscript = cognitionLogRecord.dialogue_transcript;
   const decisionText =
     pickFirstText(finalDecision, ["summary", "decision", "action", "selected_action", "content", "text", "message"]) ??
     (finalDecision != null ? safeJson(finalDecision) : null);
@@ -2412,19 +2474,19 @@ function formatAgentCognitionBlock(agentId: string, cognitionLog: any): string {
 
 function mapRoundAgentBehaviors(
   agentsList: AgentItem[],
-  agentStates: any[],
-  cognitionLogs: any[],
+  agentStates: JsonRecord[],
+  cognitionLogs: JsonRecord[],
 ): EvolutionAgentBehavior[] {
   const ids = Array.from(
     new Set([
-      ...agentStates.map((x: any) => String(x?.agent_id ?? x?.id ?? "")).filter(Boolean),
-      ...cognitionLogs.map((x: any) => String(x?.agent_id ?? x?.id ?? "")).filter(Boolean),
+      ...agentStates.map((x) => getAgentishId(x)).filter((id): id is string => Boolean(id)),
+      ...cognitionLogs.map((x) => getAgentishId(x)).filter((id): id is string => Boolean(id)),
     ]),
   );
   return ids.map((aid) => {
     const meta = agentsList.find((a) => a.id === aid);
-    const aState = agentStates.find((x: any) => String(x?.agent_id ?? x?.id) === aid);
-    const cLog = [...cognitionLogs].reverse().find((x: any) => String(x?.agent_id ?? x?.id) === aid);
+    const aState = agentStates.find((x) => getAgentishId(x) === aid);
+    const cLog = [...cognitionLogs].reverse().find((x) => getAgentishId(x) === aid);
     return {
       agentId: aid,
       roleType: meta?.role_type ?? "agent",

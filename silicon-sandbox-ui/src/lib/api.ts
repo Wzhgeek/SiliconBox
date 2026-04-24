@@ -2,6 +2,21 @@ const API_BASE = import.meta.env.VITE_API_BASE || "/api/v1";
 
 interface ApiResponse<T> { code: number; message: string; data: T }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function pickFirstStringField(value: unknown, keys: string[]): string | null {
+  if (!isRecord(value)) return null;
+  for (const key of keys) {
+    const candidate = value[key];
+    if (typeof candidate === "string" && candidate.trim()) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     headers: { "Content-Type": "application/json", ...init?.headers },
@@ -125,8 +140,10 @@ export interface InterventionItem {
 export interface ReportItem {
   id: string; project_id: string; run_id?: string; scenario_id?: string;
   report_type: "simple" | "detailed"; title: string; status: string;
+  report_json: Record<string, unknown>;
+  markdown_content: string | null;
   content_md: string | null; content_json: Record<string, unknown>;
-  meta_json: Record<string, unknown>; created_at: string;
+  meta_json: Record<string, unknown>; created_at: string; updated_at: string;
 }
 
 export interface ReportChatResponse {
@@ -525,8 +542,14 @@ export const api = {
   createReport: (pid: string, d: { run_id?: string; scenario_id?: string; report_type?: "simple" | "detailed"; title?: string; mode?: LLMMode }) =>
     request<{ report_id: string; status: string }>(`/projects/${pid}/reports`, {
       method: "POST", body: JSON.stringify(d) }),
-  listReports: (pid: string) => request<ReportItem[]>(`/projects/${pid}/reports`),
-  getReport: (pid: string, rid: string) => request<ReportItem>(`/projects/${pid}/reports/${rid}`),
+  listReports: async (pid: string) => {
+    const items = await request<unknown[]>(`/projects/${pid}/reports`);
+    return items.map((item) => normalizeReportItem(item));
+  },
+  getReport: async (pid: string, rid: string) => {
+    const item = await request<unknown>(`/projects/${pid}/reports/${rid}`);
+    return normalizeReportItem(item);
+  },
 
   downloadReport: async (pid: string, rid: string, format: string = "md") => {
     const res = await fetch(
@@ -556,11 +579,9 @@ export const api = {
       const j = await res.json().catch(() => null);
       // 后端可能直接返回字符串，也可能是 {content: "..."} / {data: "..."} 等
       if (typeof j === "string") downloadText = j;
-      else if (j && typeof j === "object") {
+      else if (isRecord(j)) {
         downloadText =
-          (typeof (j as any).content === "string" && (j as any).content) ||
-          (typeof (j as any).data === "string" && (j as any).data) ||
-          (typeof (j as any).content_md === "string" && (j as any).content_md) ||
+          pickFirstStringField(j, ["content", "data", "content_md", "markdown_content"]) ||
           JSON.stringify(j, null, 2);
       } else {
         downloadText = String(j);
@@ -886,3 +907,34 @@ export const api = {
   // Jobs
   getJob: (id: string) => request<JobItem>(`/jobs/${id}`),
 };
+
+function normalizeReportItem(value: unknown): ReportItem {
+  const item = isRecord(value) ? value : {};
+  const reportJson = isRecord(item.report_json)
+    ? item.report_json
+    : isRecord(item.content_json)
+      ? item.content_json
+      : {};
+  const markdownContent =
+    (typeof item.markdown_content === "string" && item.markdown_content) ||
+    (typeof item.content_md === "string" && item.content_md) ||
+    null;
+  const metaJson = isRecord(item.meta_json) ? item.meta_json : {};
+
+  return {
+    id: String(item.id ?? ""),
+    project_id: String(item.project_id ?? ""),
+    run_id: item.run_id ? String(item.run_id) : undefined,
+    scenario_id: item.scenario_id ? String(item.scenario_id) : undefined,
+    report_type: item.report_type === "detailed" ? "detailed" : "simple",
+    title: String(item.title ?? ""),
+    status: String(item.status ?? ""),
+    report_json: reportJson,
+    markdown_content: markdownContent,
+    content_md: markdownContent,
+    content_json: reportJson,
+    meta_json: metaJson,
+    created_at: String(item.created_at ?? ""),
+    updated_at: String(item.updated_at ?? item.created_at ?? ""),
+  };
+}

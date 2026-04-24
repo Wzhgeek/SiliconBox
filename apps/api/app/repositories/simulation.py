@@ -58,11 +58,13 @@ def create_simulation_run(
     max_rounds: int,
     config_json: dict,
     summary_json: dict,
-    status: str = "success",
+    status: str = "queued",
     current_round: int = 0,
     stop_reason: str | None = None,
     parent_run_id: uuid.UUID | None = None,
     based_on_branch_id: uuid.UUID | None = None,
+    started_at: datetime | None = None,
+    finished_at: datetime | None = None,
     commit: bool = True,
 ) -> SimulationRun:
     run = SimulationRun(
@@ -80,8 +82,8 @@ def create_simulation_run(
         stop_reason=stop_reason,
         config_json=config_json,
         summary_json=summary_json,
-        started_at=datetime.utcnow(),
-        finished_at=datetime.utcnow(),
+        started_at=started_at,
+        finished_at=finished_at,
     )
     db.add(run)
     if commit:

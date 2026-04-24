@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     postgres_db: str = "silicon_sandbox"
     postgres_user: str = "silicon"
     postgres_password: str = "silicon_local_pwd"
+    db_bootstrap_schema: bool | None = None
+    db_apply_schema_patches: bool | None = None
 
     neo4j_host: str = "localhost"
     neo4j_bolt_port: int = 7687
@@ -74,6 +76,18 @@ class Settings(BaseSettings):
             f"postgresql+psycopg://{self.postgres_user}:{self.postgres_password}"
             f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
         )
+
+    @property
+    def should_bootstrap_schema(self) -> bool:
+        if self.db_bootstrap_schema is not None:
+            return self.db_bootstrap_schema
+        return self.app_env.lower() == "local"
+
+    @property
+    def should_apply_schema_patches(self) -> bool:
+        if self.db_apply_schema_patches is not None:
+            return self.db_apply_schema_patches
+        return self.app_env.lower() == "local"
 
     @property
     def neo4j_uri(self) -> str:

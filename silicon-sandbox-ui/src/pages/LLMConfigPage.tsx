@@ -87,6 +87,13 @@ const PROVIDER_TRANSPORT_PRESET: Record<string, { provider_kind: string; endpoin
   },
 };
 
+const ROUTING_MODE_PRESETS = [
+  { mode: "fast", label: "Fast" },
+  { mode: "long_context", label: "Long context" },
+  { mode: "balanced", label: "Balanced" },
+  { mode: "default", label: "Default" },
+] as const;
+
 export default function LLMConfigPage() {
   const [providers, setProviders] = useState<LLMProviderItem[]>([]);
   const [models, setModels] = useState<LLMModelItem[]>([]);
@@ -96,6 +103,13 @@ export default function LLMConfigPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
+  const fetchConfigData = async () => Promise.all([
+    api.listProviders(),
+    api.listModels(),
+    api.listRoutingPolicies(),
+    api.listRoutingCandidates(),
+  ]);
+
   const load = async (opts?: { silent?: boolean }) => {
     if (opts?.silent) {
       setRefreshing(true);
@@ -103,12 +117,7 @@ export default function LLMConfigPage() {
       setLoading(true);
     }
     try {
-      const [p, m, r, c] = await Promise.all([
-        api.listProviders(),
-        api.listModels(),
-        api.listRoutingPolicies(),
-        api.listRoutingCandidates(),
-      ]);
+      const [p, m, r, c] = await fetchConfigData();
       setProviders(p); setModels(m); setPolicies(r); setRoutingCandidates(c);
     } catch (e) { console.error(e); }
     if (opts?.silent) {
@@ -118,7 +127,28 @@ export default function LLMConfigPage() {
     }
   };
 
-  useEffect(() => { void load(); }, []);
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [p, m, r, c] = await fetchConfigData();
+        if (cancelled) return;
+        setProviders(p);
+        setModels(m);
+        setPolicies(r);
+        setRoutingCandidates(c);
+      } catch (e) {
+        console.error(e);
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   if (loading && providers.length === 0 && models.length === 0 && policies.length === 0) {
     return <div className="flex justify-center py-20"><Loader2 className="w-6 h-6 animate-spin text-emerald-500" /></div>;
@@ -748,10 +778,6 @@ function ModelEndpointFields({
 }) {
   const [base, setBase] = useState(model.base_url ?? "");
   const [key, setKey] = useState("");
-  useEffect(() => {
-    setBase(model.base_url ?? "");
-    setKey("");
-  }, [model.id, model.base_url, model.updated_at]);
 
   const save = async () => {
     const p: { base_url: string | null; api_key?: string | null } = {
@@ -1111,7 +1137,7 @@ function ModelSection({
                   </div>
                 </div>
 
-                <ModelEndpointFields model={m} onSaved={onRefresh} disabled={!!parentOff} />
+                <ModelEndpointFields key={`${m.id}:${m.updated_at}`} model={m} onSaved={onRefresh} disabled={parentOff} />
 
                 {conn && (
                   <div
@@ -1178,13 +1204,6 @@ function PolicySection({
   onRefresh: () => Promise<void>;
   variant?: "workflow" | "registry";
 }) {
-  const MODE_PRESETS = [
-    { mode: "fast", label: "Fast" },
-    { mode: "long_context", label: "Long context" },
-    { mode: "balanced", label: "Balanced" },
-    { mode: "default", label: "Default" },
-  ] as const;
-
   const INHERIT_VALUE = "__inherit__";
   const DENY_VALUE = "__deny__";
 
@@ -1291,7 +1310,7 @@ function PolicySection({
     const next: Record<string, Record<string, string>> = {};
     for (const tt of taskTypes) {
       next[tt] = {};
-      for (const preset of MODE_PRESETS) {
+      for (const preset of ROUTING_MODE_PRESETS) {
         next[tt][preset.mode] = selectionFromPolicy(policyIndex.get(`${tt}||${preset.mode}`));
       }
     }
@@ -1301,7 +1320,7 @@ function PolicySection({
   const dirtyCount = useMemo(() => {
     let count = 0;
     for (const tt of taskTypes) {
-      for (const preset of MODE_PRESETS) {
+      for (const preset of ROUTING_MODE_PRESETS) {
         const key = `${tt}||${preset.mode}`;
         const saved = selectionFromPolicy(policyIndex.get(key));
         const current = draft[tt]?.[preset.mode] ?? INHERIT_VALUE;
@@ -1334,7 +1353,7 @@ function PolicySection({
 
   useEffect(() => {
     void loadPreview(previewTask, previewMode);
-  }, [previewTask, previewMode, policies, candidates]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [previewTask, previewMode, policies, candidates]);
 
   const openCandidateDialog = (policyId: string) => {
     const existing = candidatesByPolicy.get(policyId) ?? [];
@@ -1376,7 +1395,7 @@ function PolicySection({
 
   const handleSaveAll = async () => {
     for (const tt of taskTypes) {
-      for (const preset of MODE_PRESETS) {
+      for (const preset of ROUTING_MODE_PRESETS) {
         const selected = draft[tt]?.[preset.mode] ?? INHERIT_VALUE;
         const key = `${tt}||${preset.mode}`;
         const existing = policyIndex.get(key);
@@ -1509,7 +1528,7 @@ function PolicySection({
     await onRefresh();
   };
 
-  const renderModeCell = (tt: string, preset: (typeof MODE_PRESETS)[number]) => {
+  const renderModeCell = (tt: string, preset: (typeof ROUTING_MODE_PRESETS)[number]) => {
     const value = draft[tt]?.[preset.mode] ?? INHERIT_VALUE;
     return (
       <Select
@@ -1789,7 +1808,7 @@ function PolicySection({
                 <SelectValue placeholder="模式" />
               </SelectTrigger>
               <SelectContent>
-                {MODE_PRESETS.map((pr) => (
+                {ROUTING_MODE_PRESETS.map((pr) => (
                   <SelectItem key={pr.mode} value={pr.mode}>{pr.label}</SelectItem>
                 ))}
               </SelectContent>
@@ -1852,8 +1871,8 @@ function PolicySection({
                           {String(c.provider_code || "-")} / {String(c.model_code || "-")}
                         </span>
                         <span className="text-muted-foreground">source={String(c.source || "-")}</span>
-                        <Badge variant={Boolean(c.usable) ? "default" : "outline"} className="text-[10px]">
-                          {Boolean(c.usable) ? "usable" : "unusable"}
+                        <Badge variant={c.usable ? "default" : "outline"} className="text-[10px]">
+                          {c.usable ? "usable" : "unusable"}
                         </Badge>
                       </div>
                     </div>
@@ -1884,7 +1903,7 @@ function PolicySection({
               <CardContent className="pt-5 pb-5">
                 <div className="grid gap-2 text-[11px] text-muted-foreground mb-3" style={{ gridTemplateColumns: gridCols }}>
                   <div>任务</div>
-                  {MODE_PRESETS.map((pr) => (
+                  {ROUTING_MODE_PRESETS.map((pr) => (
                     <div key={pr.mode} className="hidden sm:block">
                       {pr.label}
                     </div>
@@ -1900,7 +1919,7 @@ function PolicySection({
                         <div className="text-xs text-muted-foreground break-words leading-snug hidden sm:block">
                           {taskLabel(tt)}
                         </div>
-                        {MODE_PRESETS.map((preset) => (
+                        {ROUTING_MODE_PRESETS.map((preset) => (
                           <div key={preset.mode} className="min-w-0">
                             <div className="text-[10px] text-muted-foreground mb-1 sm:hidden">{preset.label}</div>
                             {renderModeCell(tt, preset)}

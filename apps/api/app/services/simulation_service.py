@@ -2,9 +2,10 @@ import uuid
 from collections import defaultdict
 from collections import OrderedDict
 from collections.abc import Callable
+from datetime import datetime
+from datetime import timezone
 from time import perf_counter
 
-from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.models.scenario import SimulationRunMetric
@@ -24,7 +25,6 @@ from app.repositories.simulation import list_run_timeline_events
 from app.repositories.simulation import list_world_states
 from app.simulation.orchestrator import SimulationOrchestrator
 from app.simulation.schemas import SimulationRunConfig
-from app.simulation.scenario_templates import get_scenario_template
 from app.services.scenario_registry_service import ScenarioRegistryService
 
 
@@ -82,6 +82,8 @@ class SimulationService:
             if not branch_source:
                 raise ValueError("based_on_branch_id not found")
 
+        started_at = datetime.now(timezone.utc)
+
         run = create_simulation_run(
             self.db,
             project_id=project.id,
@@ -111,10 +113,13 @@ class SimulationService:
                 },
             },
             summary_json={},
+            status="running",
             current_round=0,
             stop_reason=None,
             parent_run_id=parent_run_id,
             based_on_branch_id=based_on_branch_id,
+            started_at=started_at,
+            finished_at=None,
             commit=False,
         )
         config = SimulationRunConfig(
@@ -133,16 +138,34 @@ class SimulationService:
         )
         orchestrator = SimulationOrchestrator()
         started = perf_counter()
-        states, events, branches, summary = orchestrator.run(
-            project_id=project.id,
-            run_id=run.id,
-            config=config,
-            agents=agents,
-            entities=entities,
-            relationships=relationships,
-            llm_mode=llm_mode,
-            event_callback=event_callback,
-        )
+        try:
+            states, events, branches, summary = orchestrator.run(
+                project_id=project.id,
+                run_id=run.id,
+                config=config,
+                agents=agents,
+                entities=entities,
+                relationships=relationships,
+                llm_mode=llm_mode,
+                event_callback=event_callback,
+            )
+        except Exception as exc:
+            run.status = "failed"
+            run.stop_reason = "failed"
+            run.finished_at = datetime.now(timezone.utc)
+            run.summary_json = {
+                "error": {
+                    "type": type(exc).__name__,
+                    "message": str(exc),
+                },
+                "provider": provider_mode,
+                "llm_mode": llm_mode,
+            }
+            if autocommit:
+                self.db.commit()
+            else:
+                self.db.flush()
+            raise
         total_elapsed_ms = int((perf_counter() - started) * 1000)
 
         if branch_source:
@@ -155,11 +178,8 @@ class SimulationService:
         run.current_round = int((summary or {}).get("total_rounds", len(states)))
         run.stop_reason = str((summary or {}).get("stop_reason") or "completed")
         run.summary_json = summary
-        if autocommit:
-            self.db.commit()
-            self.db.refresh(run)
-        else:
-            self.db.flush()
+        run.status = "success"
+        run.finished_at = datetime.now(timezone.utc)
         phase_timings = (summary or {}).get("phase_timings_ms", {})
         self.db.add(
             SimulationRunMetric(
@@ -176,8 +196,11 @@ class SimulationService:
                 fallback_counts=(summary or {}).get("fallback_counts", {}),
             )
         )
-        self.db.commit()
-        self.db.refresh(run)
+        if autocommit:
+            self.db.commit()
+            self.db.refresh(run)
+        else:
+            self.db.flush()
         return {
             "run_id": run.id,
             "status": run.status,

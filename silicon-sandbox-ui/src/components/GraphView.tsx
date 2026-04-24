@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { Loader2, Network } from "lucide-react";
 import cytoscape from "cytoscape";
 import type cytoscapeType from "cytoscape";
@@ -70,7 +70,14 @@ export default function GraphView({
   const cyRef = useRef<cytoscapeType.Core | null>(null);
   const positionsRef = useRef<Map<string, cytoscapeType.Position>>(new Map());
   const initializedRef = useRef(false);
-  const [stats, setStats] = useState<{ node_count: number; edge_count: number } | null>(null);
+  const stats = useMemo(() => {
+    if (!graph) return null;
+    const s = graph.stats ?? {};
+    return {
+      node_count: Number((s as Record<string, number>).node_count ?? (s as Record<string, number>).nodes ?? 0),
+      edge_count: Number((s as Record<string, number>).edge_count ?? (s as Record<string, number>).edges ?? 0),
+    };
+  }, [graph]);
 
   const elements = useMemo(() => {
     if (!graph) return [];
@@ -165,15 +172,6 @@ export default function GraphView({
   }, []);
 
   useEffect(() => {
-    if (!graph) return;
-    const s = graph.stats ?? {};
-    setStats({
-      node_count: Number((s as Record<string, number>).node_count ?? (s as Record<string, number>).nodes ?? 0),
-      edge_count: Number((s as Record<string, number>).edge_count ?? (s as Record<string, number>).edges ?? 0),
-    });
-  }, [graph]);
-
-  useEffect(() => {
     const cy = cyRef.current;
     if (!cy) return;
     if (!graph) {
@@ -221,7 +219,7 @@ export default function GraphView({
         padding: 40,
         randomize: false,
         fit: true,
-      } as any);
+      });
       layout.run();
       cy.nodes().forEach((n) => {
         positionsRef.current.set(String(n.id()), n.position());
@@ -254,7 +252,12 @@ export default function GraphView({
     const cy = cyRef.current;
     if (!cy || !onTapNode) return;
     const handler = (evt: cytoscapeType.EventObject) => {
-      const data = (evt.target as any).data?.() as any;
+      const data = (evt.target as cytoscapeType.NodeSingular).data() as {
+        id?: string;
+        type?: string;
+        label?: string;
+        attrs?: Record<string, unknown>;
+      };
       if (!data?.id) return;
       onTapNode({
         id: String(data.id),

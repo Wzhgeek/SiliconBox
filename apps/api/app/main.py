@@ -1,3 +1,6 @@
+import logging
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
@@ -35,6 +38,8 @@ from app.models.simulation import WorldState
 from app.models.timeline import TimelineEvent
 from app.services.llm_registry_service import LLMRegistryService
 from app.services.scenario_registry_service import ScenarioRegistryService
+
+logger = logging.getLogger(__name__)
 
 
 def _apply_schema_patches() -> None:
@@ -262,8 +267,15 @@ def run_app_startup_bootstrap() -> None:
         LLMRoutingPolicy,
         LLMRoutingCandidate,
     )
-    Base.metadata.create_all(bind=engine)
-    _apply_schema_patches()
+    if settings.should_bootstrap_schema:
+        Base.metadata.create_all(bind=engine)
+    else:
+        logger.info("Skip schema bootstrap on startup because should_bootstrap_schema=false")
+
+    if settings.should_apply_schema_patches:
+        _apply_schema_patches()
+    else:
+        logger.info("Skip schema patches on startup because should_apply_schema_patches=false")
     db = SessionLocal()
     try:
         LLMRegistryService(db).bootstrap_from_settings()
@@ -272,11 +284,18 @@ def run_app_startup_bootstrap() -> None:
         db.close()
 
 
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    run_app_startup_bootstrap()
+    yield
+
+
 def create_app() -> FastAPI:
     app = FastAPI(
         title=settings.app_name,
         debug=settings.app_debug,
         version="0.0.2",
+        lifespan=lifespan,
     )
     app.add_middleware(
         CORSMiddleware,
@@ -287,9 +306,6 @@ def create_app() -> FastAPI:
     )
     app.include_router(api_router, prefix="/api/v1")
 
-    @app.on_event("startup")
-    def startup_bootstrap() -> None:
-        run_app_startup_bootstrap()
     return app
 
 
