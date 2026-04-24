@@ -53,7 +53,19 @@ docker compose up -d
 
 默认会启动 PostgreSQL 与 Neo4j。
 
-### 3. 启动后端
+### 3. 内置场景模板（案件 / 舆情 / 世界杯叙事 / 审稿 / 三国）
+
+后端在 **首次启动** 时会自动建表并执行 `ScenarioRegistryService.bootstrap_defaults()`，把上述场景写入 `scenario_definitions` 及子资源（与「社会舆情基础模板」同一套机制）。也可在配置好 `.env` 后单独预置：
+
+```bash
+cd apps/api
+pip install -r requirements.txt
+python scripts/bootstrap_scenarios.py
+```
+
+使用仓库根目录 [`start-dev.sh`](start-dev.sh) 时，在 Docker 就绪后会自动重试执行该脚本（可用 `SKIP_SCENARIO_BOOTSTRAP=1` 跳过）。
+
+### 4. 启动后端
 
 ```bash
 cd apps/api
@@ -63,7 +75,7 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 
 服务默认运行在 `http://127.0.0.1:8000`。
 
-### 4. 启动前端
+### 5. 启动前端
 
 ```bash
 cd silicon-sandbox-ui

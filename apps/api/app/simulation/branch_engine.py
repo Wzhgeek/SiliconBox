@@ -43,6 +43,45 @@ class BranchEngine:
                         branch_summary={"attention_level": attention, "event_count": len(events)},
                     )
                 )
+        elif scenario_type == "world_cup_sim":
+            heat = float(metrics.get("broadcast_heat", 0))
+            if heat >= max(2.0, branch_threshold * 8):
+                branches.append(
+                    BranchCandidate(
+                        branch_name="声浪引爆分支",
+                        trigger_type="threshold",
+                        trigger_reason="broadcast_heat crossed narrative threshold",
+                        probability_score=0.6,
+                        risk_score=0.55,
+                        branch_summary={"broadcast_heat": heat, "event_count": len(events)},
+                    )
+                )
+        elif scenario_type == "peer_review":
+            depth = float(metrics.get("review_depth", 0))
+            if depth >= max(2.0, branch_threshold * 6):
+                branches.append(
+                    BranchCandidate(
+                        branch_name="审稿交锋分支",
+                        trigger_type="threshold",
+                        trigger_reason="review_depth reached narrative threshold",
+                        probability_score=0.58,
+                        risk_score=0.5,
+                        branch_summary={"review_depth": depth, "event_count": len(events)},
+                    )
+                )
+        elif scenario_type == "three_kingdoms":
+            pm = float(metrics.get("plot_momentum", 0))
+            if pm >= max(2.0, branch_threshold * 7):
+                branches.append(
+                    BranchCandidate(
+                        branch_name="天下机变分支",
+                        trigger_type="threshold",
+                        trigger_reason="plot_momentum reached narrative threshold",
+                        probability_score=0.61,
+                        risk_score=0.66,
+                        branch_summary={"plot_momentum": pm, "event_count": len(events)},
+                    )
+                )
         else:
             suspicion = float(metrics.get("suspicion_score", 0.0))
             if suspicion >= branch_threshold:

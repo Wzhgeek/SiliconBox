@@ -232,6 +232,46 @@ def _apply_schema_patches() -> None:
             conn.execute(text(stmt))
 
 
+def run_app_startup_bootstrap() -> None:
+    """建表、补丁、LLM 注册与内置场景种子；与 FastAPI startup 共用，也可由 scripts 独立调用。"""
+    _ = (
+        Project,
+        Document,
+        Job,
+        Entity,
+        Relationship,
+        SimulationRun,
+        WorldState,
+        Agent,
+        HypothesisBranch,
+        Intervention,
+        TimelineEvent,
+        Report,
+        ScenarioDefinition,
+        ScenarioRoleTemplate,
+        ScenarioRuleConfig,
+        ScenarioInteractionTemplate,
+        ScenarioGraphPolicy,
+        ScenarioReportTemplate,
+        ScenarioConfigError,
+        LLMCallTrace,
+        SimulationRunMetric,
+        LLMProvider,
+        LLMModel,
+        LLMModelCatalog,
+        LLMRoutingPolicy,
+        LLMRoutingCandidate,
+    )
+    Base.metadata.create_all(bind=engine)
+    _apply_schema_patches()
+    db = SessionLocal()
+    try:
+        LLMRegistryService(db).bootstrap_from_settings()
+        ScenarioRegistryService(db).bootstrap_defaults()
+    finally:
+        db.close()
+
+
 def create_app() -> FastAPI:
     app = FastAPI(
         title=settings.app_name,
@@ -249,43 +289,7 @@ def create_app() -> FastAPI:
 
     @app.on_event("startup")
     def startup_bootstrap() -> None:
-        # Importing model classes above ensures Base metadata knows every table.
-        _ = (
-            Project,
-            Document,
-            Job,
-            Entity,
-            Relationship,
-            SimulationRun,
-            WorldState,
-            Agent,
-            HypothesisBranch,
-            Intervention,
-            TimelineEvent,
-            Report,
-            ScenarioDefinition,
-            ScenarioRoleTemplate,
-            ScenarioRuleConfig,
-            ScenarioInteractionTemplate,
-            ScenarioGraphPolicy,
-            ScenarioReportTemplate,
-            ScenarioConfigError,
-            LLMCallTrace,
-            SimulationRunMetric,
-            LLMProvider,
-            LLMModel,
-            LLMModelCatalog,
-            LLMRoutingPolicy,
-            LLMRoutingCandidate,
-        )
-        Base.metadata.create_all(bind=engine)
-        _apply_schema_patches()
-        db = SessionLocal()
-        try:
-            LLMRegistryService(db).bootstrap_from_settings()
-            ScenarioRegistryService(db).bootstrap_defaults()
-        finally:
-            db.close()
+        run_app_startup_bootstrap()
     return app
 
 

@@ -49,6 +49,18 @@ const STEPS: { key: StepKey; label: string; icon: typeof FileText }[] = [
   { key: "simulate", label: "运行模拟", icon: Play },
 ];
 
+const SCENARIO_TYPE_LABELS: Record<string, string> = {
+  case_reasoning: "案件推理",
+  social_opinion: "舆情推演",
+  world_cup_sim: "世界杯叙事推演",
+  peer_review: "论文审稿推演",
+  three_kingdoms: "三国演义叙事",
+};
+
+function scenarioTypeLabel(t: string): string {
+  return SCENARIO_TYPE_LABELS[t] ?? t;
+}
+
 const MODE_OPTIONS: Array<{ value: LLMMode; label: string; hint: string }> = [
   { value: "fast", label: "极速", hint: "优先速度，适合实时推演与快速试跑" },
   { value: "balanced", label: "平衡", hint: "速度与质量均衡，适合常规分析" },
@@ -975,7 +987,7 @@ export default function ProjectDetailPage() {
         <div className="px-6 py-3 border-b border-border flex items-center gap-3">
           <h1 className="font-semibold">{project.name}</h1>
           <Badge variant="secondary" className="text-[10px]">
-            {project.scenario_type === "case_reasoning" ? "案件推理" : project.scenario_type === "social_opinion" ? "舆情推演" : project.scenario_type}
+            {scenarioTypeLabel(project.scenario_type)}
           </Badge>
           <Badge variant="outline" className="text-[10px]">{project.status}</Badge>
         </div>

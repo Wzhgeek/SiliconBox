@@ -30,22 +30,84 @@ class StateUpdater:
         tension_delta = 0.0
         disclosure_delta = 0.0
         for action in accepted_actions:
-            if action.action_type in {"collect", "verify", "question"}:
-                metrics["investigation_progress"] = metrics.get("investigation_progress", 0) + 1
-                tension_delta += 0.06
-            if action.action_type in {"hide", "deny", "withhold"}:
-                metrics["suspicion_score"] = round(min(1.0, metrics.get("suspicion_score", 0.0) + 0.07), 2)
-                tension_delta += 0.04
-            if action.action_type in {"speak", "clarify", "respond"}:
-                disclosure_delta += 0.12
-            if action.action_type in {"amplify", "spread"}:
-                metrics["attention_level"] = metrics.get("attention_level", 0) + 2
-                metrics["public_sentiment"] = round(min(1.0, metrics.get("public_sentiment", 0.0) + 0.08), 2)
+            at = action.action_type
+            if scenario_type == "case_reasoning":
+                if at in {"collect", "verify", "question"}:
+                    metrics["investigation_progress"] = metrics.get("investigation_progress", 0) + 1
+                    tension_delta += 0.06
+                if at in {"hide", "deny", "withhold"}:
+                    metrics["suspicion_score"] = round(min(1.0, metrics.get("suspicion_score", 0.0) + 0.07), 2)
+                    tension_delta += 0.04
+                if at in {"speak", "clarify", "respond"}:
+                    disclosure_delta += 0.12
+            elif scenario_type == "social_opinion":
+                if at in {"announce", "clarify", "comment", "question", "broadcast", "repost"}:
+                    disclosure_delta += 0.1
+                if at in {"amplify", "spread"}:
+                    metrics["attention_level"] = metrics.get("attention_level", 0) + 2
+                    metrics["public_sentiment"] = round(
+                        min(1.0, metrics.get("public_sentiment", 0.0) + 0.08),
+                        2,
+                    )
+            elif scenario_type == "world_cup_sim":
+                if at in {
+                    "adjust",
+                    "press_conference",
+                    "substitute",
+                    "hype",
+                    "interview",
+                    "headline",
+                    "chant",
+                    "react",
+                    "travel_story",
+                }:
+                    metrics["broadcast_heat"] = int(metrics.get("broadcast_heat", 0)) + 1
+                    metrics["match_tension"] = round(
+                        min(1.0, float(metrics.get("match_tension", 0.2)) + 0.04),
+                        2,
+                    )
+                    tension_delta += 0.05
+            elif scenario_type == "peer_review":
+                if at in {
+                    "revise",
+                    "rebut",
+                    "acknowledge",
+                    "score",
+                    "question_merit",
+                    "suggest_cite",
+                    "synthesize",
+                    "ruling",
+                    "escalate",
+                }:
+                    metrics["review_depth"] = int(metrics.get("review_depth", 0)) + 1
+                    metrics["friction_index"] = round(
+                        min(1.0, float(metrics.get("friction_index", 0.15)) + 0.05),
+                        2,
+                    )
+                    tension_delta += 0.04
+            elif scenario_type == "three_kingdoms":
+                if at in {
+                    "march",
+                    "parley",
+                    "fortify",
+                    "stratagem",
+                    "briefing",
+                    "dissuade",
+                    "alliance",
+                    "truce",
+                    "intelligence",
+                }:
+                    metrics["plot_momentum"] = int(metrics.get("plot_momentum", 0)) + 1
+                    metrics["realm_tension"] = round(
+                        min(1.0, float(metrics.get("realm_tension", 0.2)) + 0.04),
+                        2,
+                    )
+                    tension_delta += 0.06
 
         if scenario_type == "social_opinion":
             metrics["public_sentiment"] = round(min(1.0, metrics.get("public_sentiment", 0.0) + disclosure_delta), 2)
             metrics["attention_level"] = metrics.get("attention_level", 0) + len(events)
-        else:
+        elif scenario_type == "case_reasoning":
             # investigation_progress 已在上方按动作类型累计，避免重复叠加导致“虚假加速”。
             metrics["witness_cooperation"] = round(min(1.0, metrics.get("witness_cooperation", 0.15) + disclosure_delta), 2)
 

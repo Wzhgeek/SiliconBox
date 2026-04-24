@@ -116,6 +116,33 @@ class ScenarioAdapterTests(unittest.TestCase):
             ),
         )
 
+    def test_world_cup_sim_adapter_registered(self) -> None:
+        adapter = get_scenario_adapter("world_cup_sim")
+        self.assertEqual(adapter.scenario_type, "world_cup_sim")
+        t = get_scenario_template("world_cup_sim")
+        self.assertEqual(t["code"], "world_cup_sim_core_v1")
+        self.assertIn("broadcast_heat", t.get("initial_metrics", {}))
+        self.assertEqual(adapter.intent_for_action("headline"), "broadcast")
+        self.assertIn("赛会", adapter.round_narrative(
+            round_no=1, agent_summaries=[], accepted_action_count=0, event_count=0,
+            graph_change_explanation={}, information_gain={},
+        ))
+
+    def test_peer_review_adapter_registered(self) -> None:
+        adapter = get_scenario_adapter("peer_review")
+        self.assertEqual(adapter.scenario_type, "peer_review")
+        t = get_scenario_template("peer_review")
+        self.assertEqual(t.get("termination_rules", {}).get("goal_metric"), "review_depth")
+        self.assertEqual(adapter.graph_relation_type(role_type="reviewer", action_type="score"), "assesses")
+        self.assertEqual(adapter.graph_relation_type(role_type="author", action_type="rebut"), "responds_to")
+
+    def test_three_kingdoms_adapter_registered(self) -> None:
+        adapter = get_scenario_adapter("three_kingdoms")
+        self.assertEqual(adapter.scenario_type, "three_kingdoms")
+        t = get_scenario_template("three_kingdoms")
+        self.assertEqual(t.get("termination_rules", {}).get("goal_metric"), "plot_momentum")
+        self.assertEqual(adapter.actions_for_role("advisor"), ["stratagem", "briefing", "dissuade"])
+
 
 if __name__ == "__main__":
     unittest.main()

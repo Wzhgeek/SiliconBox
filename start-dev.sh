@@ -68,6 +68,22 @@ if [[ "${SKIP_DOCKER:-0}" != "1" ]]; then
   fi
 fi
 
+# 在 API 启动前把内置场景（含案件/舆情/世界杯/审稿/三国）写入 PostgreSQL，首次 clone + compose 后即可在 UI 看到
+if [[ "${SKIP_SCENARIO_BOOTSTRAP:-0}" != "1" ]] && [[ "${SKIP_DOCKER:-0}" != "1" ]]; then
+  echo "预置内置场景模板（连接数据库）..."
+  _bs_ok=0
+  for _i in $(seq 1 45); do
+    if (cd "$ROOT/apps/api" && python scripts/bootstrap_scenarios.py); then
+      _bs_ok=1
+      break
+    fi
+    sleep 1
+  done
+  if [[ "$_bs_ok" != "1" ]]; then
+    echo "提示: 场景预置未成功（数据库未就绪或未配置 .env）；uvicorn 启动时仍会重试写入。" >&2
+  fi
+fi
+
 if [[ ! -d "$ROOT/silicon-sandbox-ui/node_modules" ]]; then
   echo "首次运行：安装前端依赖..."
   (cd "$ROOT/silicon-sandbox-ui" && pnpm install)
