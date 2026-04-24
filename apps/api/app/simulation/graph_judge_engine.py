@@ -54,10 +54,12 @@ class GraphJudgeEngine:
                     parsed=parsed,
                     provider_meta=build_provider_metadata("graph_judge", project_id=project_id, mode=mode),
                 )
-            except Exception:
+            except Exception as exc:
                 logger.warning(
-                    "LLM judgment failed for project_id=%s, falling back to existing graph edges",
+                    "LLM judgment failed for project_id=%s, falling back to existing graph edges: %s: %s",
                     project_id,
+                    type(exc).__name__,
+                    exc,
                 )
 
         existing_edges = {

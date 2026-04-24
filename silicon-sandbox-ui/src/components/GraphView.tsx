@@ -193,6 +193,8 @@ export default function GraphView({
     const existingEdges = cy.edges();
     const existingNodeIds = new Set(existingNodes.map((n) => String(n.id())));
     const existingEdgeIds = new Set(existingEdges.map((e) => String(e.id())));
+    const removedNodeCount = Array.from(existingNodeIds).filter((id) => !newNodeIds.has(id)).length;
+    const removedEdgeCount = Array.from(existingEdgeIds).filter((id) => !newEdgeIds.has(id)).length;
 
     // Remove elements that no longer exist.
     for (const n of existingNodes) {
@@ -269,6 +271,20 @@ export default function GraphView({
           }, i * staggerMs);
         });
       }
+    } else if (removedNodeCount > 0 || removedEdgeCount > 0) {
+      // 回退到更小轮次时，给保留元素一个轻量过渡，避免“硬切”。
+      const remainNodes = cy.nodes();
+      const remainEdges = cy.edges();
+      remainNodes.style({ opacity: 0.18, "border-opacity": 0.2 });
+      remainEdges.style({ opacity: 0.12 });
+      remainNodes.animate(
+        { style: { opacity: 1, "border-opacity": 1 } },
+        { duration: 220, easing: "ease-out" },
+      );
+      remainEdges.animate(
+        { style: { opacity: 1 } },
+        { duration: 220, easing: "ease-out" },
+      );
     }
 
     // Always resize to avoid "black screen" when container was 0-sized.

@@ -129,6 +129,7 @@ export default function ProjectDetailPage() {
                     graphNodeLabelById={ctx.graphNodeLabelById}
                     evoGraphRepaintKey={ctx.evoGraphRepaintKey}
                     onTapNode={ctx.handleGraphTapNode}
+                    onSelectRound={ctx.handleSelectEvolutionRound}
                     onCreateReport={ctx.handleCreateReport}
                   />
                 )}

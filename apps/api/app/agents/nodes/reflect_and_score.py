@@ -95,7 +95,7 @@ def _build_fast_path_decision(state: dict, candidate_actions: list[dict]) -> dic
     top_action = candidate_actions[0]
     second_confidence = candidate_actions[1].get("confidence", 0.0) if len(candidate_actions) > 1 else 0.0
     top_confidence = top_action.get("confidence", 0.0)
-    if len(candidate_actions) == 1 or top_confidence >= 0.9 or (top_confidence - second_confidence) >= 0.22:
+    if len(candidate_actions) == 1 or top_confidence >= 0.85 or (top_confidence - second_confidence) >= 0.18:
         return {
             "reflection_notes": [f"fast_path_selected:{top_action['action_type']}"],
             "llm_raw_reflection": {"provider": "not_used", "reason": "confidence_fast_path"},

@@ -17,6 +17,12 @@ def build_action_reason(role_type: str, action_type: str, round_no: int) -> str:
 
 def build_plan_actions_prompt(agent_context: dict) -> str:
     observation = agent_context.get("observation", {})
+    persona = agent_context.get("persona_json", {})
+    if isinstance(persona, dict):
+        display_name = str(persona.get("display_name") or persona.get("entity_name") or agent_context.get("agent_id", "你") or "").strip()
+    else:
+        display_name = str(agent_context.get("agent_id", "你") or "").strip()
+    role_type = str(agent_context.get("role_type", "角色") or "")
     prompt_context = {
         **agent_context,
         "observation": {
@@ -30,35 +36,38 @@ def build_plan_actions_prompt(agent_context: dict) -> str:
         },
     }
     return (
-        "你是模拟引擎中的单个Agent决策器。"
-        "请只基于给定上下文，从 action_space 中选择最多2个候选动作。"
-        "上下文中的 known_relations、graph_neighbors 和 visible_events 代表当前轮已经演化后的关系图谱和新信息，你必须据此判断下一步行动。"
-        "persona.private_truth 只代表当前角色自己知道的私有事实，其他角色并不知道。你必须利用这部分私有信息做决策，但除非行动本身选择暴露，否则不要直接泄露它。"
-        "你的输出必须包含足够多的自然语言细节（可包含不确定性与假设），以便后续抽取新的实体、关系、动机与证据线索。"
-        "reason 建议 2-5 句，包含：你观察到的关键事实/线索、你对人物关系的推断（可用“可能/倾向于/不排除”），以及下一步你想验证什么。"
-        "utterance/information_share 若可生成，请尽量输出包含真实人名/称谓/关系的自然语言。"
-        "若 local_metrics.exploration_mode=true 或 stagnation_rounds>0，请优先避免重复 memory_trace.selected_action，至少给出一个不同动作并说明新增验证假设。"
-        "不要解释，不要输出 Markdown，不要输出代码块。"
-        "只返回一个 JSON 对象，格式为："
+        f"你是{display_name}，当前处境中的{role_type}。现在局势正在发展，你必须基于自己的身份、目标和掌握的线索做出判断。"
+        f"你不是在执行程序任务——你就是在情境中，需要做出真实可信的抉择。"
+        "请从 action_space 中选择最多2个你认为最合理的候选动作。"
+        "你已经掌握的信息（known_relations、graph_neighbors、visible_events）都是本轮已演化的事实，要充分利用。"
+        "你的 persona.private_truth 是你心底知道的秘密，别人并不知道。你可以用它来指导决策，但除非行动本身需要暴露，否则不要直接说出来。"
+        "reason 请写 2-5 句：先说你注意到了什么关键信息，再分析人物之间的关系（可以用「可能/倾向/不排除」），最后说下一步想验证什么。"
+        "utterance/information_share 如果有，请尽量包含具体人名、关系和细节——越真实越好。"
+        "如果当前局势陷入停滞（exploration_mode=true 或 stagnation_rounds>0），请避免重复上一轮的动作，尝试一个新的方向并说明理由。"
+        "直接输出 JSON，不需要额外解释。格式："
         '{"candidate_actions":[{"action_type":"...","reason":"...","confidence":0.0,"expected_effects":["..."],"preconditions":["..."],"parameters":{},"target_entity_id":null,"target_event_id":null}]}。'
-        "如果你无法稳定生成完整对象，允许退化为字符串数组，但优先返回对象数组。"
-        "candidate_actions 中只能出现 action_space 内的动作，且最多 2 个。confidence 必须是 0 到 1 之间的小数。"
+        "action_type 只从 action_space 中选。最多 2 个。confidence 在 0 到 1 之间。"
         f"\nagent_context={prompt_context}"
     )
 
 
 def build_reflection_prompt(agent_context: dict, candidate_actions: list[dict]) -> str:
+    persona = agent_context.get("persona_json", {})
+    if isinstance(persona, dict):
+        display_name = str(persona.get("display_name") or persona.get("entity_name") or agent_context.get("agent_id", "你") or "").strip()
+    else:
+        display_name = str(agent_context.get("agent_id", "你") or "").strip()
+    role_type = str(agent_context.get("role_type", "角色") or "")
     return (
-        "你是模拟引擎中的动作反思器。"
-        "请根据候选动作选择优先动作，并给出决策理由、优先级评分、风险评分。"
-        "summary/rationale 可以更长（各 2-5 句），允许写出你对人物关系与动机的推断（含不确定性），并点出可能的新实体/关系线索。"
-        "utterance 必须是自然语言台词，尽量包含具体人名/称谓/组织/地点/物品等可抽取信息；information_share 输出 3-8 条短句（允许假设与置信度）。"
-        "如果 persona.private_truth 存在，你需要把它视为角色的私有真实动机来源，但不要在输出中直接泄露隐藏事实。"
-        "若 local_metrics.exploration_mode=true 或 stagnation_rounds>0，优先选择与上一轮不同的动作，并在 rationale 中显式说明这次尝试要验证的新增线索。"
-        "不要解释，不要输出 Markdown，不要输出代码块。"
-        "只返回一个 JSON 对象，格式为："
+        f"你是{display_name}，{role_type}。请从候选动作中选出最符合你当前立场的行动，并给出你的思考过程。"
+        "summary 写一句你的整体判断。rationale 写 2-5 句：你对当前局势的理解、对其他角色的推测、以及为什么要选这个行动。"
+        "utterance 请用第一人称写你会说的话——自然、具体，像是你真的在对某人说话。可以包含具体人名、关系、事实引用。"
+        "information_share 输出 3-8 条你会主动分享的信息点。可以包含推测，用 confidence 表示确定程度。"
+        "如果你有私有信息（persona.private_truth），用它来塑造你的动机，但不要在 utterance 中直接泄露不该说的秘密。"
+        "如果局势陷入停滞（exploration_mode=true 或 stagnation_rounds>0），优先选与上一轮不同的动作，并在 rationale 中写明这次要验证什么新线索。"
+        "直接输出 JSON，不需要额外解释。格式："
         '{"summary":"...","selected_action_type":"...","rationale":"...","priority_score":0.0,"risk_score":0.0,"confidence":0.0,"utterance":"...","information_share":["..."],"notes":["..."]}。'
-        "selected_action_type 必须来自 candidate_actions。priority_score、risk_score、confidence 都必须是 0 到 1 之间的小数。"
+        "selected_action_type 必须来自 candidate_actions。priority_score、risk_score、confidence 都必须在 0 到 1 之间。"
         f"\nagent_context={agent_context}"
         f"\ncandidate_actions={candidate_actions}"
     )
@@ -66,6 +75,12 @@ def build_reflection_prompt(agent_context: dict, candidate_actions: list[dict]) 
 
 def build_combined_decision_prompt(agent_context: dict) -> str:
     observation = agent_context.get("observation", {})
+    persona = agent_context.get("persona_json", {})
+    if isinstance(persona, dict):
+        display_name = str(persona.get("display_name") or persona.get("entity_name") or agent_context.get("agent_id", "你") or "").strip()
+    else:
+        display_name = str(agent_context.get("agent_id", "你") or "").strip()
+    role_type = str(agent_context.get("role_type", "角色") or "")
     prompt_context = {
         **agent_context,
         "observation": {
@@ -79,18 +94,18 @@ def build_combined_decision_prompt(agent_context: dict) -> str:
         },
     }
     return (
-        "你是模拟引擎中的单个Agent决策器。"
-        "请在一次输出中完成候选动作生成和优先动作选择。"
-        "你必须只从 action_space 中选择最多2个候选动作，并基于当前演化后的关系图谱、最近事件、记忆和角色目标决定优先动作。"
-        "persona.private_truth 只属于当前角色自己。你必须据此建模角色行为，但除非动作本身要求暴露，否则不要直接公开隐藏事实。"
-        "同时请给出一句适合本轮交流场景的发言 utterance（尽量具体、包含人名/关系/事实点），以及本轮会主动分享的信息点 information_share（3-8 条，允许包含假设与置信度表述）。"
-        "你的输出必须包含足够多的自然语言细节（可包含不确定性与假设），以便后续抽取新的实体、关系、动机与证据线索。"
-        "若 local_metrics.exploration_mode=true 或 stagnation_rounds>0，请避免重复 memory_trace.selected_action，至少输出一个探索型动作并写清要验证的新假设。"
-        "不要输出 Markdown，不要输出代码块。"
-        "只返回一个 JSON 对象，格式为："
+        f"你是{display_name}，{role_type}。请在一步之内完成两件事：先考虑你的候选行动，再从其中选出你最终要做的行动。"
+        f"你不是在执行程序——你就在情境中，请像真实人物一样思考。"
+        "从 action_space 中选择最多2个候选动作。然后基于当前局势、图谱关系和最新事件，决定优先执行哪个。"
+        "persona.private_truth 是你的秘密，用它来塑造动机，但不要公开发泄。"
+        "utterance 请用第一人称写一句你会说的话——自然、具体，包含人名或关系更好。"
+        "information_share 输出 3-8 条你本轮会分享的信息点。可以包含推测，用 confidence 表达确定程度。"
+        "reason/rationale 建议各 2-5 句，写出你的观察、推理和不确定之处。这有助于后续抽取新线索。"
+        "如果局势陷入停滞（exploration_mode=true 或 stagnation_rounds>0），避免重复上一轮动作，尝试探索型行动。"
+        "直接输出 JSON，不需要额外解释。格式："
         '{"candidate_actions":[{"action_type":"...","reason":"...","confidence":0.0,"expected_effects":["..."],"preconditions":["..."],"parameters":{},"target_entity_id":null,"target_event_id":null}],'
         '"summary":"...","selected_action_type":"...","rationale":"...","priority_score":0.0,"risk_score":0.0,"confidence":0.0,"utterance":"...","information_share":["..."],"notes":["..."]}。'
-        "selected_action_type 必须来自 candidate_actions，所有评分必须在 0 到 1 之间。"
+        "selected_action_type 必须来自 candidate_actions，所有评分在 0 到 1 之间。"
         f"\nagent_context={prompt_context}"
     )
 
@@ -105,17 +120,16 @@ def build_graph_judge_prompt(graph_snapshot: dict, accepted_actions: list[dict],
         "events": events[:14],
     }
     return (
-        "你是多智能体模拟中的客观图谱裁决器。"
-        "你的职责不是扮演角色，而是根据本轮已经发生的动作和事件，判断是否应该客观地新增节点、新增边或更新已有边。"
-        "只有在信息足够时才允许形成图谱更新；证据不足时应写入 rejected_updates。"
-        "edge_type 应尽量使用自然语言关系类型（例如：同学/上司/债主/同伙/亲属/上下级/交易/债务/雇佣/合作/冲突/包庇/威胁/提供证词/掌握把柄）。"
-        "new_nodes 的 label 应尽量是可读的实体/线索名（例如：林某、张某、赵某、某公司、某地点、某证据），避免生成类似 collect_round_xxx 这样的机械标签。"
-        "如果是推测关系，请在 attrs 中写入 hypothesis=true 和置信度（confidence 0-1），并在 notes 说明依据来自哪条事件/对话。"
-        "不要输出 Markdown，不要解释，不要输出代码块。"
-        "只返回一个 JSON 对象，格式为："
+        "你是一个敏锐的观察者，审视这场多智能体模拟中发生的事件和互动。"
+        "请判断：基于本轮已经发生的动作和事件，图谱中应该新增哪些节点、边，或者更新哪些已有的边？"
+        "edge_type 尽量用自然的人类语言来描述关系（例如：同学/上司/债主/同伙/亲属/交易/合作/冲突/包庇/威胁/提供证词/掌握把柄）。"
+        "new_nodes 的 label 要像人能读懂的名字（例如「林某的账本」「张某的不在场证明」「匿名举报信」），不要用 collect_round_xxx 这样的机械名。"
+        "如果是推测性的关系，请在 attrs 中写 hypothesis=true 并用 confidence 0-1 标注置信度。"
+        "只有在信息足够时才形成图谱更新；证据不足时写入 rejected_updates 说明原因。"
+        "直接输出 JSON，不需要额外解释。格式："
         '{"new_nodes":[{"label":"...","node_type":"...","attrs":{}}],"new_edges":[{"source":"...","target":"...","edge_type":"...","weight":0.0,"attrs":{}}],"updated_edges":[{"source":"...","target":"...","edge_type":"...","weight":0.0,"attrs":{}}],"rejected_updates":[{"reason":"...","action_type":"..."}],"notes":["..."]}。'
         "如果不应新增或更新图谱，也必须返回空数组而不是省略字段。"
-        "new_edges 和 updated_edges 的 source/target 必须引用已有节点 id，或者引用本次 new_nodes 中将被创建的新节点。"
+        "new_edges 和 updated_edges 的 source/target 必须引用已有节点 id，或者引用本次 new_nodes 中创建的新节点 id。"
         f"\njudge_context={prompt_context}"
     )
 
@@ -143,20 +157,18 @@ def build_extraction_prompt(
         else "本批次不要输出时间线事件：timeline_events 必须为 []。"
     )
     return (
-        "你是结构化信息抽取器。"
-        "请基于输入文档，为模拟系统抽取实体、关系和时间线事件。"
-        "优先抽取对因果与人物网络最关键的信息；输出务必精炼以控制长度。"
-        "entity_type 必须全小写，且只能是：person、org、place、event、evidence、resource（禁止 Person、PERSON 等）。人物一律 person，机构 org，地点 place，案件节点事件 event，物证/线索 evidence，其它实体 resource。"
-        "relation_type 必须全小写，且只能从以下九选一：knows、supports、opposes、participates_in、located_at、caused_by、owns、suggests、conflicts_with。"
+        "请从以下文档中抽取出对理解人物关系和事件发展最关键的信息。"
+        "重点关注：谁（人物）、在哪里（地点）、发生了什么（事件）、有什么关联（关系），以及关键物证或线索（证据/资源）。"
+        "entity_type 用小写英文：person、org、place、event、evidence、resource。"
+        "relation_type 用小写英文（可以不限于预设列表，选择最能描述实际关系的词，如 knows、supports、opposes、participates_in、located_at、caused_by、owns、suggests、conflicts_with、collaborates_with 等）。"
         f"【硬性上限·本批次】entities 至多 {batch_max_entities} 条；relationships 至多 {batch_max_relationships} 条。{tl_note}"
-        "同名实体合并为一条；关系两端 name 必须对应你已输出的实体 name。"
-        "不要输出 Markdown，不要输出代码块。"
-        "只返回一个 JSON 对象，格式为："
+        "同名实体合并为一条；关系两端的 name 必须对应你已输出的实体 name。"
+        "summary 写一句概括性描述，description 可以更详细。"
+        "直接输出 JSON。格式："
         '{"entities":[{"entity_type":"...","name":"...","summary":"...","description":"...","attrs_json":{},"confidence_score":0.0}],'
         '"relationships":[{"from_name":"...","to_name":"...","relation_type":"...","weight":0.0,"attrs_json":{}}],'
         '"timeline_events":[{"event_type":"...","title":"...","description":"...","happened_at_label":"...","importance_score":0.0,"related_entity_names":["..."],"payload_json":{}}],'
         '"meta":{"provider":"llm"}}。'
-        "实体名、关系和事件必须来自文本，不要编造。confidence_score、weight、importance_score 必须在 0 到 1 之间。"
         f"\nscenario_type={scenario_type}"
         f"\ndocuments={prompt_docs}"
     )

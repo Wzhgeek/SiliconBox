@@ -21,13 +21,14 @@ interface EvolutionTabProps {
   graphNodeLabelById: Record<string, string>;
   evoGraphRepaintKey: number;
   onTapNode: (node: { id: string; type: string; label: string }) => void;
+  onSelectRound: (roundNo: number) => void;
   onCreateReport: () => Promise<void>;
 }
 
 export function EvolutionTab({
   evolutionGraph, evolutionEntries, evolutionRunning, evolutionCurrentRound,
   steps, simMode, graphNodeLabelById, evoGraphRepaintKey,
-  onTapNode, onCreateReport,
+  onTapNode, onSelectRound, onCreateReport,
 }: EvolutionTabProps) {
   if (!evolutionRunning && evolutionGraph == null && evolutionEntries.length === 0 && steps.simulate.status !== "loading") {
     return (
@@ -92,9 +93,17 @@ export function EvolutionTab({
               <div className="space-y-2">
                 {evolutionEntries.map((entry) => (
                   <details key={entry.round_no} open={entry.round_no === evolutionCurrentRound}
-                    className={cn("rounded-xl border bg-card p-3", entry.round_no === evolutionCurrentRound ? "border-emerald-500/40" : "border-border")}
+                    className={cn(
+                      "rounded-xl border bg-card p-3 transition-colors",
+                      entry.round_no === evolutionCurrentRound
+                        ? "border-emerald-500/60 ring-1 ring-emerald-500/30"
+                        : "border-border hover:border-emerald-500/30",
+                    )}
                   >
-                    <summary className="cursor-pointer flex items-center justify-between gap-3">
+                    <summary
+                      className="cursor-pointer flex items-center justify-between gap-3"
+                      onClick={() => onSelectRound(entry.round_no)}
+                    >
                       <span className="font-mono text-sm">{entry.kind === "initial" ? (entry.title || "初始化图谱") : `Round ${entry.round_no}`}</span>
                       <span className="text-xs text-muted-foreground">
                         {entry.kind === "initial" ? "基线世界状态" : `${entry.events.length} 事件 · +${entry.nodesAdded.length} 节点 · +${entry.edgesAdded.length} 关系`}

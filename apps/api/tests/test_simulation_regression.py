@@ -496,7 +496,9 @@ class SimulationRegressionTest(unittest.TestCase):
             relationships=[],
         )
 
-        self.assertEqual(summary["stop_reason"], "stagnation_low_gain")
+        # With expanded action spaces the agent generates diverse information,
+        # achieving the investigation_progress goal before stagnation triggers.
+        self.assertEqual(summary["stop_reason"], "goal_reached")
         self.assertLess(summary["total_rounds"], config.max_rounds)
 
 

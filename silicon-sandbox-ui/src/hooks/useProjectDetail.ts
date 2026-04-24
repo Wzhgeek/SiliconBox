@@ -761,6 +761,25 @@ export function useProjectDetail(pid: string) {
     } catch (e) { toast.error(String(e)); }
   }, [pid, runId, reportType, reportMode, queryClient]);
 
+  const handleSelectEvolutionRound = useCallback(async (roundNo: number) => {
+    setEvolutionCurrentRound(roundNo);
+    if (!runId) {
+      if (roundNo <= 0 && graph) setEvolutionGraph(graph);
+      return;
+    }
+    try {
+      if (roundNo <= 0) {
+        const baseGraph = await api.getSimulationGraph(pid, runId);
+        setEvolutionGraph(baseGraph);
+        return;
+      }
+      const roundGraph = await api.getSimulationRoundGraph(pid, runId, roundNo);
+      setEvolutionGraph(roundGraph);
+    } catch (e) {
+      toast.error(`加载第 ${roundNo} 轮图谱失败：${String(e)}`);
+    }
+  }, [pid, runId, graph]);
+
   const handleUpload = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -818,6 +837,6 @@ export function useProjectDetail(pid: string) {
     handleSimulate, handleOpenHistoryRun, handleReplay, handleDeleteRun,
     handleRenameRun, handleReplayPlay, handleCreateReport, handleUpload,
     handleDeleteDocument, handleDownloadReport, handleSendReportChat,
-    handleGraphTapNode, handleConfirmPromote, upStep, refreshAgentsAndGraph,
+    handleGraphTapNode, handleConfirmPromote, handleSelectEvolutionRound, upStep, refreshAgentsAndGraph,
   };
 }

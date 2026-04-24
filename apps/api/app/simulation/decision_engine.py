@@ -100,72 +100,108 @@ class DecisionEngine:
         return self._build_decision_result(context=context, graph_result=graph_result)
 
     def _invoke_combined_decision(self, agent_context: dict, *, project_id=None, mode: str = "balanced") -> dict | None:
-        try:
-            llm_result = invoke_structured_json_with_raw(
-                CombinedDecisionOutput,
-                build_combined_decision_prompt(agent_context),
-                task="simulation_decision",
-                project_id=project_id,
-                mode=mode,
-            )
-            parsed = llm_result.parsed
-            return {
-                "observation_summary": {
-                    "round_no": agent_context["observation"]["round_no"],
-                    "visible_event_count": len(agent_context["observation"].get("visible_event_ids", [])),
-                    "known_entity_count": len(agent_context["observation"].get("known_entities", [])),
-                    "known_relation_count": len(agent_context["observation"].get("known_relations", [])),
-                    "graph_neighbor_count": len(agent_context["observation"].get("graph_neighbors", [])),
-                    "active_metrics": agent_context["observation"].get("local_metrics", {}),
-                },
-                "belief_updates": {"beliefs": list(agent_context.get("beliefs", []))},
-                "candidate_actions": [
-                    {
-                        "actor_agent_id": agent_context["agent_id"],
-                        "actor_entity_id": agent_context["entity_id"],
-                        "action_type": item if isinstance(item, str) else item.action_type,
-                        "decision_source": "llm_deepseek",
-                        "target_entity_id": None if isinstance(item, str) else item.target_entity_id,
-                        "target_event_id": None if isinstance(item, str) else item.target_event_id,
-                        "parameters": {"round_no": agent_context["observation"]["round_no"]} if isinstance(item, str) else {**(item.parameters or {}), "round_no": agent_context["observation"]["round_no"]},
-                        "reason": (
-                            item.reason
-                            if not isinstance(item, str)
-                            else f"基于当前图谱与上下文优先执行 {item}"
-                        ),
-                        "confidence": 0.74 if isinstance(item, str) else item.confidence,
-                        "llm_error": None,
-                        "preconditions": [] if isinstance(item, str) else item.preconditions,
-                        "expected_effects": [f"llm_selected_{item}"] if isinstance(item, str) else (item.expected_effects or []),
-                    }
-                    for item in parsed.candidate_actions
-                ],
-                "reflection_notes": list(parsed.notes or []),
-                "llm_raw_plan": {
-                    **_resolved_invoke_metadata("simulation_decision", project_id=project_id, mode=mode),
-                    "raw_content": llm_result.raw_content,
-                    "raw_json_text": llm_result.raw_json_text,
-                    "parsed": parsed.model_dump(),
-                },
-                "llm_raw_reflection": {
-                    **_resolved_invoke_metadata("simulation_decision", project_id=project_id, mode=mode),
-                    "raw_content": llm_result.raw_content,
-                    "raw_json_text": llm_result.raw_json_text,
-                    "parsed": parsed.model_dump(),
-                },
-                "final_decision": {
-                    "summary": parsed.summary,
-                    "selected_action_type": parsed.selected_action_type,
-                    "rationale": parsed.rationale,
-                    "priority_score": parsed.priority_score,
-                    "risk_score": parsed.risk_score,
-                    "confidence": parsed.confidence,
-                    "utterance": parsed.utterance,
-                    "information_share": list(parsed.information_share or []),
-                },
-            }
-        except Exception:
-            return None
+        # Try full prompt first, then retry once with simplified context on failure.
+        attempts = [
+            ("full", lambda: build_combined_decision_prompt(agent_context)),
+            ("retry", lambda: self._build_combined_retry_prompt(agent_context)),
+        ]
+        for attempt_name, build_prompt in attempts:
+            try:
+                llm_result = invoke_structured_json_with_raw(
+                    CombinedDecisionOutput,
+                    build_prompt(),
+                    task="simulation_decision",
+                    project_id=project_id,
+                    mode=mode,
+                )
+                parsed = llm_result.parsed
+                if not parsed.candidate_actions:
+                    continue
+                return self._format_combined_result(agent_context, llm_result, parsed, project_id, mode)
+            except Exception:
+                if attempt_name == "retry":
+                    return None
+                continue
+        return None
+
+    def _format_combined_result(self, agent_context: dict, llm_result, parsed, project_id, mode: str) -> dict:
+        return {
+            "observation_summary": {
+                "round_no": agent_context["observation"]["round_no"],
+                "visible_event_count": len(agent_context["observation"].get("visible_event_ids", [])),
+                "known_entity_count": len(agent_context["observation"].get("known_entities", [])),
+                "known_relation_count": len(agent_context["observation"].get("known_relations", [])),
+                "graph_neighbor_count": len(agent_context["observation"].get("graph_neighbors", [])),
+                "active_metrics": agent_context["observation"].get("local_metrics", {}),
+            },
+            "belief_updates": {"beliefs": list(agent_context.get("beliefs", []))},
+            "candidate_actions": [
+                {
+                    "actor_agent_id": agent_context["agent_id"],
+                    "actor_entity_id": agent_context["entity_id"],
+                    "action_type": item if isinstance(item, str) else item.action_type,
+                    "decision_source": "llm_deepseek",
+                    "target_entity_id": None if isinstance(item, str) else item.target_entity_id,
+                    "target_event_id": None if isinstance(item, str) else item.target_event_id,
+                    "parameters": {"round_no": agent_context["observation"]["round_no"]} if isinstance(item, str) else {**(item.parameters or {}), "round_no": agent_context["observation"]["round_no"]},
+                    "reason": (
+                        item.reason
+                        if not isinstance(item, str)
+                        else f"基于当前图谱与上下文优先执行 {item}"
+                    ),
+                    "confidence": 0.74 if isinstance(item, str) else item.confidence,
+                    "llm_error": None,
+                    "preconditions": [] if isinstance(item, str) else item.preconditions,
+                    "expected_effects": [f"llm_selected_{item}"] if isinstance(item, str) else (item.expected_effects or []),
+                }
+                for item in parsed.candidate_actions
+            ],
+            "reflection_notes": list(parsed.notes or []),
+            "llm_raw_plan": {
+                **_resolved_invoke_metadata("simulation_decision", project_id=project_id, mode=mode),
+                "raw_content": llm_result.raw_content,
+                "raw_json_text": llm_result.raw_json_text,
+                "parsed": parsed.model_dump(),
+            },
+            "llm_raw_reflection": {
+                **_resolved_invoke_metadata("simulation_decision", project_id=project_id, mode=mode),
+                "raw_content": llm_result.raw_content,
+                "raw_json_text": llm_result.raw_json_text,
+                "parsed": parsed.model_dump(),
+            },
+            "final_decision": {
+                "summary": parsed.summary,
+                "selected_action_type": parsed.selected_action_type,
+                "rationale": parsed.rationale,
+                "priority_score": parsed.priority_score,
+                "risk_score": parsed.risk_score,
+                "confidence": parsed.confidence,
+                "utterance": parsed.utterance,
+                "information_share": list(parsed.information_share or []),
+            },
+        }
+
+    def _build_combined_retry_prompt(self, agent_context: dict) -> str:
+        """简化版 retry prompt——减少 context 长度，聚焦核心信息，提高成功率。"""
+        obs = agent_context.get("observation", {})
+        local_metrics = obs.get("local_metrics", {})
+        action_space = list(agent_context.get("action_space", []))
+        recent_events = [e.get("title", "") for e in (obs.get("visible_events", []) or [])[-2:]]
+        known_entities = [e for e in (obs.get("known_entities", []) or [])[:4]]
+        persona = agent_context.get("persona_json", {})
+        if isinstance(persona, dict):
+            display = str(persona.get("display_name") or persona.get("entity_name") or agent_context.get("agent_id", "") or "")
+        else:
+            display = ""
+        return (
+            f"你是{display or agent_context.get('role_type', '角色')}，{agent_context.get('role_type', '')}。"
+            f"action_space={action_space}  "
+            f"已知实体={known_entities}  "
+            f"最近事件={recent_events}  "
+            f"探索模式={'是' if local_metrics.get('exploration_mode') else '否'}"
+            f"\n请从 action_space 选最多2个候选动作，再选一个优先执行。直接输出 JSON。格式："
+            '{"candidate_actions":[{"action_type":"...","reason":"...","confidence":0.0}],"summary":"...","selected_action_type":"...","rationale":"...","priority_score":0.0,"risk_score":0.0,"confidence":0.0,"utterance":"...","information_share":["..."]}。'
+        )
 
     def _build_decision_result(self, *, context, graph_result: dict) -> DecisionResult:
         actions = [

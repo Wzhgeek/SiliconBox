@@ -80,11 +80,11 @@ class BaseScenarioAdapter:
 
     def fallback_line(self, role_type: str, action_type: str, info_bits: list[str]) -> str:
         if info_bits:
-            return f"{role_type} 表示：{'；'.join(info_bits[:2])}"
-        return f"{role_type} 正在根据当前局势推进 {action_type}。"
+            return f"{role_type} 透露：{'；'.join(info_bits[:2])}"
+        return f"{role_type} 面对当前局势，选择采取「{action_type}」来推进自己的立场。"
 
     def response_line(self, role_type: str, action_type: str) -> str:
-        return f"{role_type} 对当前交流做出了即时回应。"
+        return f"{role_type} 听完后略微沉吟，给出了自己的回应。"
 
     def intent_for_action(self, action_type: str) -> str:
         return "inform"
@@ -296,9 +296,9 @@ class CaseReasoningAdapter(BaseScenarioAdapter):
 
     def actions_for_role(self, role_type: str) -> list[str]:
         mapping = {
-            "investigator": ["collect", "verify", "question"],
-            "witness": ["speak", "withhold", "clarify"],
-            "suspect": ["hide", "deny", "contact"],
+            "investigator": ["collect", "verify", "question", "cross_examine", "surveil"],
+            "witness": ["speak", "withhold", "clarify", "corroborate", "deflect"],
+            "suspect": ["hide", "deny", "contact", "counter_claim", "mislead"],
         }
         return mapping.get(role_type, [])
 
@@ -335,12 +335,18 @@ class CaseReasoningAdapter(BaseScenarioAdapter):
             "collect": "我需要继续收集线索，暂时不下结论。",
             "verify": "这些细节还需要进一步核验。",
             "question": "你的说法里还有关键点没有解释清楚。",
+            "cross_examine": "等一下，你刚才说的和之前对不上——你能再解释一遍吗？",
+            "surveil": "让我先观察一下情况，不急于表态。",
             "speak": "我可以补充一些目前看到的信息。",
             "clarify": "我需要澄清刚才那段信息的上下文。",
+            "corroborate": "我这边也有类似的信息可以佐证这个说法。",
             "respond": "我会对当前问题做出回应，但有所保留。",
             "hide": "这件事我现在不方便展开。",
             "deny": "我不认可这个指向和判断。",
             "withhold": "我暂时只说到这里。",
+            "deflect": "你提到的这些和当前讨论似乎关系不大吧？",
+            "mislead": "这件事其实没那么简单——我看到的版本不太一样。",
+            "counter_claim": "你的判断我不同意，我有相反的证据链可以说明问题。",
             "contact": "我需要先与相关人沟通后再回应。",
             "coordinate": "我们需要统一一下当前的应对方式。",
         }
@@ -349,10 +355,16 @@ class CaseReasoningAdapter(BaseScenarioAdapter):
     def response_line(self, role_type: str, action_type: str) -> str:
         mapping = {
             "question": f"{role_type} 回应得很谨慎，只透露了部分细节。",
+            "cross_examine": f"{role_type} 被追问后面露难色，停顿了一会儿才开口。",
+            "surveil": f"{role_type} 没有直接回应，而是先观察四周。",
             "collect": f"{role_type} 对被持续关注表现出明显戒备。",
             "verify": f"{role_type} 试图重述先前的事实链。",
             "hide": f"{role_type} 的态度变得更封闭。",
             "deny": f"{role_type} 继续否认相关指控。",
+            "deflect": f"{role_type} 试图把话题引向别的方向。",
+            "mislead": f"{role_type} 的回应听起来有些矛盾，似乎有所保留。",
+            "counter_claim": f"{role_type} 提出了一个完全不同的解释。",
+            "corroborate": f"{role_type} 点头表示认同，并补充了一些细节。",
         }
         return mapping.get(action_type, super().response_line(role_type, action_type))
 
@@ -361,12 +373,18 @@ class CaseReasoningAdapter(BaseScenarioAdapter):
             "collect": "probe",
             "verify": "probe",
             "question": "probe",
+            "cross_examine": "probe",
+            "surveil": "probe",
             "speak": "inform",
             "clarify": "clarify",
+            "corroborate": "inform",
             "respond": "respond",
             "hide": "conceal",
             "deny": "defend",
             "withhold": "conceal",
+            "deflect": "conceal",
+            "mislead": "deceive",
+            "counter_claim": "defend",
             "contact": "coordinate",
             "coordinate": "coordinate",
         }
@@ -374,7 +392,8 @@ class CaseReasoningAdapter(BaseScenarioAdapter):
 
     def hidden_intent_for_role(self, role_type: str, action_type: str) -> str | None:
         if role_type == "suspect":
-            return "protect_self" if action_type in {"hide", "deny", "withhold"} else "shape_narrative"
+            hidden_actions = {"hide", "deny", "withhold", "deflect", "mislead", "counter_claim"}
+            return "protect_self" if action_type in hidden_actions else "shape_narrative"
         if role_type == "investigator":
             return "surface_inconsistency"
         if role_type == "witness":
@@ -382,22 +401,22 @@ class CaseReasoningAdapter(BaseScenarioAdapter):
         return None
 
     def graph_relation_type(self, *, role_type: str, action_type: str) -> str | None:
-        if action_type in {"speak", "clarify", "respond"}:
+        if action_type in {"speak", "clarify", "respond", "corroborate"}:
             return "informs"
-        if action_type in {"collect", "verify", "question"}:
+        if action_type in {"collect", "verify", "question", "cross_examine", "surveil"}:
             return "investigates"
-        if action_type in {"hide", "deny", "withhold"}:
+        if action_type in {"hide", "deny", "withhold", "deflect", "mislead", "counter_claim"}:
             return "withholds_from" if role_type in {"suspect", "witness"} else "pressure_up"
         if action_type in {"contact", "coordinate"}:
             return "contacts"
         return None
 
     def graph_weight_delta(self, action_type: str) -> float:
-        if action_type in {"collect", "verify", "question"}:
+        if action_type in {"collect", "verify", "question", "cross_examine", "surveil"}:
             return 0.2
-        if action_type in {"speak", "clarify", "respond"}:
+        if action_type in {"speak", "clarify", "respond", "corroborate"}:
             return 0.18
-        if action_type in {"hide", "deny", "withhold"}:
+        if action_type in {"hide", "deny", "withhold", "deflect", "mislead", "counter_claim"}:
             return 0.14
         return 0.12
 
