@@ -15,6 +15,7 @@ from app.repositories.simulation import get_simulation_run
 from app.repositories.simulation import list_run_timeline_events
 from app.repositories.simulation import list_world_states
 from app.schemas.extraction import GraphEdge
+from app.simulation.snapshot_utils import ensure_snapshots_reconstructed
 from app.schemas.extraction import GraphNode
 from app.schemas.extraction import GraphResponse
 
@@ -54,6 +55,7 @@ class SimulationGraphService:
         agent_entity_map = {str(agent.id): str(agent.entity_id) for agent in agents}
 
         all_states = list_world_states(self.db, run_id)
+        ensure_snapshots_reconstructed(all_states)
         all_events = list_run_timeline_events(self.db, run_id)
         states = [item for item in all_states if round_no is None or item.round_no <= round_no]
         events = [item for item in all_events if round_no is None or (item.round_no or 0) <= round_no]
@@ -223,3 +225,59 @@ class SimulationGraphService:
         while len(_GRAPH_RESPONSE_CACHE) > _GRAPH_RESPONSE_CACHE_LIMIT:
             _GRAPH_RESPONSE_CACHE.popitem(last=False)
         return response
+
+    def get_graph_diff(
+        self,
+        project_id: uuid.UUID,
+        run_id: uuid.UUID,
+        from_round: int,
+        to_round: int,
+    ) -> dict:
+        from_graph = self._build_graph(project_id=project_id, run_id=run_id, round_no=from_round)
+        to_graph = self._build_graph(project_id=project_id, run_id=run_id, round_no=to_round)
+
+        from_node_ids = {n.id for n in from_graph.nodes}
+        to_node_ids = {n.id for n in to_graph.nodes}
+        from_edge_ids = {e.id for e in from_graph.edges}
+        to_edge_ids = {e.id for e in to_graph.edges}
+
+        from_node_map = {n.id: n for n in from_graph.nodes}
+        to_node_map = {n.id: n for n in to_graph.nodes}
+        from_edge_map = {e.id: e for e in from_graph.edges}
+        to_edge_map = {e.id: e for e in to_graph.edges}
+
+        added_nodes = [n.model_dump() for n in to_graph.nodes if n.id not in from_node_ids]
+        removed_nodes = [n.model_dump() for n in from_graph.nodes if n.id not in to_node_ids]
+        added_edges = [e.model_dump() for e in to_graph.edges if e.id not in from_edge_ids]
+        removed_edges = [e.model_dump() for e in from_graph.edges if e.id not in to_edge_ids]
+
+        changed_nodes = []
+        for nid in from_node_ids & to_node_ids:
+            fn = from_node_map[nid]
+            tn = to_node_map[nid]
+            if fn.label != tn.label or fn.attrs != tn.attrs:
+                changed_nodes.append({"id": nid, "from": fn.model_dump(), "to": tn.model_dump()})
+
+        changed_edges = []
+        for eid in from_edge_ids & to_edge_ids:
+            fe = from_edge_map[eid]
+            te = to_edge_map[eid]
+            if fe.weight != te.weight or fe.attrs != te.attrs:
+                changed_edges.append({"id": eid, "from": fe.model_dump(), "to": te.model_dump()})
+
+        return {
+            "from_round": from_round,
+            "to_round": to_round,
+            "added_nodes": added_nodes,
+            "removed_nodes": removed_nodes,
+            "added_edges": added_edges,
+            "removed_edges": removed_edges,
+            "changed_nodes": changed_nodes,
+            "changed_edges": changed_edges,
+            "metadata": {
+                "from_node_count": len(from_graph.nodes),
+                "from_edge_count": len(from_graph.edges),
+                "to_node_count": len(to_graph.nodes),
+                "to_edge_count": len(to_graph.edges),
+            },
+        }

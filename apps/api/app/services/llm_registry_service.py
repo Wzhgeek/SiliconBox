@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import uuid
 from dataclasses import dataclass
 
@@ -45,6 +46,7 @@ from app.services.llm_adapters import AdapterRouteConfig
 from app.services.llm_adapters import DiscoveredModel
 from app.services.llm_adapters import get_adapter_for_transport
 
+logger = logging.getLogger(__name__)
 
 DEFAULT_MODE = "balanced"
 ACTION_ROUTE = "route"
@@ -598,7 +600,7 @@ class LLMRegistryService:
             if item.provider_code == "deepseek" and item.enabled and not was_enabled:
                 self._ensure_deepseek_models(provider_id=item.id)
         except Exception:
-            pass
+            logger.warning("Failed to bootstrap DeepSeek models for provider_id=%s", item.id)
         # Do not auto-discover models on provider edit:
         # many gateway providers (e.g. endpoint-per-model setups) cannot be inferred by /models.
         if item.enabled and not (item.health_status or "").strip():

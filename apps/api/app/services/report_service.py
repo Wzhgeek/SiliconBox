@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from collections import OrderedDict
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -42,6 +43,8 @@ from app.repositories.report import list_reports
 from app.services.simulation_graph_service import SimulationGraphService
 from app.services.simulation_service import SimulationService
 from app.simulation.scenario_adapters import get_scenario_adapter
+
+logger = logging.getLogger(__name__)
 
 try:
     from reportlab.lib.pagesizes import A4
@@ -193,7 +196,10 @@ class ReportService:
                 self._remember_chat(cache_key, result)
                 return result
             except Exception:
-                pass
+                logger.warning(
+                    "LLM report chat failed for report_id=%s, falling back to rule-based chat",
+                    report.id,
+                )
         result = {
             "answer": self._fallback_answer(report.report_json, message),
             "citations": self._fallback_citations(report.report_json),
@@ -222,7 +228,10 @@ class ReportService:
                 }
                 return
             except Exception:
-                pass
+                logger.warning(
+                    "LLM report chat stream failed for report_id=%s, falling back to rule-based stream",
+                    report.id,
+                )
         text = self._fallback_answer(report.report_json, message)
         for ch in text:
             yield {"type": "token", "text": ch}

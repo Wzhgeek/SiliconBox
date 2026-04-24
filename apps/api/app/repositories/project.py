@@ -2,6 +2,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import func
+from sqlalchemy import or_
 from sqlalchemy import select
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -9,11 +10,55 @@ from sqlalchemy.orm import Session
 from app.models.project import Document
 from app.models.project import Job
 from app.models.project import Project
+from app.repositories.pagination import decode_cursor
 
 
-def list_projects(db: Session) -> list[Project]:
+def list_projects(
+    db: Session,
+    *,
+    cursor: str | None = None,
+    limit: int = 50,
+) -> tuple[list[Project], bool, str | None]:
+    """List projects with optional cursor-based pagination.
+
+    Returns (items, has_more, next_cursor).
+    When cursor is None, returns all items with has_more=False (backwards compatible).
+    """
     stmt = select(Project).order_by(Project.created_at.desc())
-    return list(db.scalars(stmt).all())
+
+    if cursor is not None:
+        decoded = decode_cursor(cursor)
+        if decoded:
+            last_created_at = decoded.get("last_created_at")
+            last_id = decoded.get("last_id")
+            if last_created_at and last_id:
+                stmt = stmt.where(
+                    or_(
+                        Project.created_at < last_created_at,
+                        (Project.created_at == last_created_at) & (Project.id < last_id),
+                    )
+                )
+        stmt = stmt.limit(limit + 1)
+    # When cursor is None, no limit is applied — returns all rows (backwards compatible).
+
+    rows = list(db.scalars(stmt).all())
+
+    if cursor is None:
+        return rows, False, None
+
+    has_more = len(rows) > limit
+    items = rows[:limit]
+    next_cursor: str | None = None
+
+    if has_more:
+        from app.repositories.pagination import encode_cursor
+        last = items[-1]
+        next_cursor = encode_cursor({
+            "last_created_at": last.created_at.isoformat(),
+            "last_id": str(last.id),
+        })
+
+    return items, has_more, next_cursor
 
 
 def get_project(db: Session, project_id: uuid.UUID) -> Project | None:

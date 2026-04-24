@@ -8,7 +8,7 @@ router = APIRouter()
 
 
 @router.get("/health", response_model=HealthResponse)
-def health_check() -> HealthResponse:
+async def health_check() -> HealthResponse:
     postgres_ok, postgres_message = check_postgres_health()
     neo4j_ok, neo4j_message = check_neo4j_health()
     status = "ok" if postgres_ok and neo4j_ok else "degraded"

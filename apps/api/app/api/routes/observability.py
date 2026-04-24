@@ -16,13 +16,13 @@ router = APIRouter(prefix="/observability")
 
 
 @router.get("/llm-calls", response_model=ApiResponse[list[LLMCallTraceItem]])
-def list_llm_calls_endpoint(limit: int = 100, db: Session = Depends(get_db)) -> ApiResponse[list[LLMCallTraceItem]]:
+async def list_llm_calls_endpoint(limit: int = 100, db: Session = Depends(get_db)) -> ApiResponse[list[LLMCallTraceItem]]:
     items = ObservabilityService(db).list_llm_calls(limit=limit)
     return ApiResponse(data=[LLMCallTraceItem.model_validate(item) for item in items])
 
 
 @router.get("/llm-calls/{trace_id}", response_model=ApiResponse[LLMCallTraceItem])
-def get_llm_call_endpoint(trace_id: uuid.UUID, db: Session = Depends(get_db)) -> ApiResponse[LLMCallTraceItem]:
+async def get_llm_call_endpoint(trace_id: uuid.UUID, db: Session = Depends(get_db)) -> ApiResponse[LLMCallTraceItem]:
     try:
         item = ObservabilityService(db).get_llm_call(trace_id)
     except ValueError as exc:
@@ -31,7 +31,7 @@ def get_llm_call_endpoint(trace_id: uuid.UUID, db: Session = Depends(get_db)) ->
 
 
 @router.get("/simulations/{run_id}/metrics", response_model=ApiResponse[SimulationRunMetricItem])
-def get_simulation_metrics_endpoint(run_id: uuid.UUID, db: Session = Depends(get_db)) -> ApiResponse[SimulationRunMetricItem]:
+async def get_simulation_metrics_endpoint(run_id: uuid.UUID, db: Session = Depends(get_db)) -> ApiResponse[SimulationRunMetricItem]:
     try:
         item = ObservabilityService(db).get_simulation_metrics(run_id)
     except ValueError as exc:
@@ -40,6 +40,6 @@ def get_simulation_metrics_endpoint(run_id: uuid.UUID, db: Session = Depends(get
 
 
 @router.get("/scenario-errors", response_model=ApiResponse[list[ScenarioConfigErrorItem]])
-def list_scenario_errors_endpoint(limit: int = 100, db: Session = Depends(get_db)) -> ApiResponse[list[ScenarioConfigErrorItem]]:
+async def list_scenario_errors_endpoint(limit: int = 100, db: Session = Depends(get_db)) -> ApiResponse[list[ScenarioConfigErrorItem]]:
     items = ObservabilityService(db).list_scenario_errors(limit=limit)
     return ApiResponse(data=[ScenarioConfigErrorItem.model_validate(item) for item in items])

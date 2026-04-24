@@ -19,8 +19,8 @@ function pickFirstStringField(value: unknown, keys: string[]): string | null {
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
-    headers: { "Content-Type": "application/json", ...init?.headers },
     ...init,
+    headers: { "Content-Type": "application/json", ...init?.headers },
   });
   if (!res.ok) {
     const txt = await res.text().catch(() => "unknown");
@@ -69,6 +69,9 @@ export interface GraphData { nodes: GraphNode[]; edges: GraphEdge[]; stats: Reco
 
 export type ExtractStreamEvent =
   | { type: "progress"; batch_index: number; total_batches: number; graph: GraphData }
+  | { type: "node_added"; node: GraphNode }
+  | { type: "edge_added"; edge: GraphEdge }
+  | { type: "batch_complete"; batch_index: number; total_batches: number; nodes_added: number; edges_added: number }
   | {
       type: "done";
       job_id: string;

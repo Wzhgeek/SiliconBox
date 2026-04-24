@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Plus, Briefcase, Loader2, Trash2 } from "lucide-react";
-import { api, type Project, type ScenarioItem } from "@/lib/api";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "@/lib/api";
 import { formatDate } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -12,26 +13,19 @@ import { Badge } from "@/components/ui/badge";
 
 export default function ProjectsPage() {
   const nav = useNavigate();
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [scenarios, setScenarios] = useState<ScenarioItem[]>([]);
+  const queryClient = useQueryClient();
+  const { data: projects = [], isLoading } = useQuery({
+    queryKey: ["projects"],
+    queryFn: () => api.listProjects(),
+  });
+  const { data: scenarios = [] } = useQuery({
+    queryKey: ["scenarios"],
+    queryFn: () => api.listScenarios(),
+  });
   const [selectedProjectIds, setSelectedProjectIds] = useState<string[]>([]);
   const [batchDeleting, setBatchDeleting] = useState(false);
-  const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ name: "", scenario_type: "", description: "" });
-
-  const load = () => {
-    setLoading(true);
-    Promise.all([api.listProjects(), api.listScenarios()])
-      .then(([projectItems, scenarioItems]) => {
-        setProjects(projectItems);
-        setScenarios(scenarioItems);
-      })
-      .catch(console.error)
-      .finally(() => setLoading(false));
-  };
-
-  useEffect(load, []);
 
   const scenarioOptions = scenarios
     .filter((item) => item.enabled)
@@ -49,7 +43,7 @@ export default function ProjectsPage() {
     await api.createProject(form);
     setOpen(false);
     setForm((prev) => ({ name: "", scenario_type: prev.scenario_type, description: "" }));
-    load();
+    queryClient.invalidateQueries({ queryKey: ["projects"] });
   };
 
   const handleDelete = async (e: React.MouseEvent, id: string) => {
@@ -57,7 +51,7 @@ export default function ProjectsPage() {
     if (!confirm("确认删除？")) return;
     await api.deleteProject(id);
     setSelectedProjectIds((prev) => prev.filter((item) => item !== id));
-    load();
+    queryClient.invalidateQueries({ queryKey: ["projects"] });
   };
 
   const allSelected = projects.length > 0 && projects.every((p) => selectedProjectIds.includes(p.id));
@@ -86,7 +80,7 @@ export default function ProjectsPage() {
         await api.deleteProject(id);
       }
       setSelectedProjectIds([]);
-      load();
+      queryClient.invalidateQueries({ queryKey: ["projects"] });
     } finally {
       setBatchDeleting(false);
     }
@@ -154,7 +148,7 @@ export default function ProjectsPage() {
         </div>
       </div>
 
-      {loading ? (
+      {isLoading ? (
         <div className="flex justify-center py-20">
           <Loader2 className="w-6 h-6 animate-spin text-emerald-500" />
         </div>

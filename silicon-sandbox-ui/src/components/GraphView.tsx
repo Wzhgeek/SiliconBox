@@ -3,7 +3,10 @@
 import { useEffect, useMemo, useRef } from "react";
 import { Loader2, Network } from "lucide-react";
 import cytoscape from "cytoscape";
+import coseBilkent from "cytoscape-cose-bilkent";
 import type cytoscapeType from "cytoscape";
+
+cytoscape.use(coseBilkent);
 import { type GraphData, type GraphNode, type GraphEdge } from "@/lib/api";
 import { cn, truncateText } from "@/lib/utils";
 
@@ -58,6 +61,7 @@ export default function GraphView({
   onTapNode,
   compact = false,
   repaintKey,
+  staggerMs = 0,
 }: {
   graph: GraphData | null;
   onTapNode?: (node: TappedNode) => void;
@@ -65,6 +69,8 @@ export default function GraphView({
   compact?: boolean;
   /** Tab 切换等场景下容器曾不可见时，递增以触发 cy.resize + fit */
   repaintKey?: number;
+  /** >0 时新节点逐个淡入动画（毫秒间隔），0 表示一次性全部出现 */
+  staggerMs?: number;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const cyRef = useRef<cytoscapeType.Core | null>(null);
@@ -210,20 +216,59 @@ export default function GraphView({
 
     const first = !initializedRef.current;
     const hasNewNodes = nodesToAdd.length > 0;
-    if (first || hasNewNodes) {
+    const totalNodes = cy.nodes().length;
+
+    // Large graphs (>200 nodes): suppress auto-layout, only position new nodes incrementally
+    if (totalNodes > 200) {
+      if (hasNewNodes) {
+        initializedRef.current = true;
+        const layout = cy.layout({
+          name: "cose-bilkent",
+          idealEdgeLength: 80,
+          nodeRepulsion: 6000,
+          gravity: 0.3,
+          numIter: 500,
+          tile: false,
+          fit: true,
+        } as cytoscapeType.LayoutOptions);
+        layout.run();
+        cy.nodes().forEach((n) => {
+          positionsRef.current.set(String(n.id()), n.position());
+        });
+      }
+    } else if (first || hasNewNodes) {
       initializedRef.current = true;
-      // Deterministic-ish layout: disable randomization so same data won't "jump" each render.
+      // cose-bilkent provides better layout quality than cose
       const layout = cy.layout({
-        name: "cose",
-        animate: false,
-        padding: 40,
-        randomize: false,
+        name: "cose-bilkent",
+        idealEdgeLength: 100,
+        nodeRepulsion: 4500,
+        gravity: 0.25,
+        numIter: 2500,
+        tile: true,
         fit: true,
-      });
+      } as cytoscapeType.LayoutOptions);
       layout.run();
       cy.nodes().forEach((n) => {
         positionsRef.current.set(String(n.id()), n.position());
       });
+
+      /* ── 逐节点淡入动画 ── */
+      if (staggerMs > 0 && (nodesToAdd.length > 1 || (nodesToAdd.length === 1 && edgesToAdd.length > 0))) {
+        const newNodes = nodesToAdd.map((n) => cy.getElementById(n.data.id)).filter((n) => n.length > 0);
+        newNodes.forEach((n) => n.style({ opacity: 0, "border-opacity": 0 }));
+        const newEdges = edgesToAdd.map((e) => cy.getElementById(e.data.id)).filter((e) => e.length > 0);
+        newEdges.forEach((e) => e.style({ opacity: 0 }));
+        const allItems = [...newNodes, ...newEdges];
+        allItems.forEach((item, i) => {
+          setTimeout(() => {
+            item.animate(
+              { style: { opacity: 1, "border-opacity": 1 } },
+              { duration: 250, easing: "ease-out" },
+            );
+          }, i * staggerMs);
+        });
+      }
     }
 
     // Always resize to avoid "black screen" when container was 0-sized.

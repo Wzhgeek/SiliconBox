@@ -7,44 +7,96 @@ from sqlalchemy.orm import Session
 from app.models.simulation import SimulationRun
 from app.models.simulation import WorldState
 from app.models.timeline import TimelineEvent
+from app.repositories.pagination import decode_cursor
+from app.repositories.pagination import encode_cursor
 
 
-def list_simulation_runs(db: Session, *, project_id: uuid.UUID, limit: int = 50) -> list[SimulationRun]:
+def _row_to_simulation_run(row) -> SimulationRun:
+    return SimulationRun(
+        id=row["id"],
+        project_id=row["project_id"],
+        parent_run_id=row["parent_run_id"],
+        based_on_branch_id=row["based_on_branch_id"],
+        run_name=row["run_name"],
+        scenario_type=row["scenario_type"],
+        scenario_id=row["scenario_id"],
+        scenario_version_no=row["scenario_version_no"],
+        status=row["status"],
+        max_rounds=row["max_rounds"],
+        current_round=row["current_round"],
+        stop_reason=row["stop_reason"],
+        config_json=row["config_json"],
+        summary_json=row["summary_json"],
+        created_at=row["created_at"],
+        started_at=row["started_at"],
+        finished_at=row["finished_at"],
+    )
+
+
+def list_simulation_runs(
+    db: Session,
+    *,
+    project_id: uuid.UUID,
+    cursor: str | None = None,
+    limit: int = 50,
+) -> tuple[list[SimulationRun], bool, str | None]:
+    """List simulation runs with optional cursor-based pagination.
+
+    Returns (items, has_more, next_cursor).
+    When cursor is None, returns all items with has_more=False (backwards compatible).
+    """
+    params: dict = {"project_id": str(project_id)}
+    where_extra = ""
+    limit_clause = ""
+    effective_limit = limit
+
+    if cursor is not None:
+        decoded = decode_cursor(cursor)
+        if decoded:
+            last_created_at = decoded.get("last_created_at")
+            last_id = decoded.get("last_id")
+            if last_created_at and last_id:
+                where_extra = (
+                    "  AND (created_at < :last_created_at"
+                    "       OR (created_at = :last_created_at AND id < :last_id))"
+                )
+                params["last_created_at"] = last_created_at
+                params["last_id"] = last_id
+        effective_limit = limit + 1
+        limit_clause = "LIMIT :limit"
+        params["limit"] = effective_limit
+
     stmt = text(
-        """
+        f"""
         SELECT
           id, project_id, parent_run_id, based_on_branch_id, run_name, scenario_type, scenario_id,
           scenario_version_no, status,
           max_rounds, current_round, stop_reason, config_json, summary_json, created_at, started_at, finished_at
         FROM simulation_runs
         WHERE project_id = :project_id
+        {where_extra}
         ORDER BY created_at DESC
-        LIMIT :limit
+        {limit_clause}
         """
     )
-    rows = db.execute(stmt, {"project_id": str(project_id), "limit": int(limit)}).mappings().all()
-    return [
-        SimulationRun(
-            id=row["id"],
-            project_id=row["project_id"],
-            parent_run_id=row["parent_run_id"],
-            based_on_branch_id=row["based_on_branch_id"],
-            run_name=row["run_name"],
-            scenario_type=row["scenario_type"],
-            scenario_id=row["scenario_id"],
-            scenario_version_no=row["scenario_version_no"],
-            status=row["status"],
-            max_rounds=row["max_rounds"],
-            current_round=row["current_round"],
-            stop_reason=row["stop_reason"],
-            config_json=row["config_json"],
-            summary_json=row["summary_json"],
-            created_at=row["created_at"],
-            started_at=row["started_at"],
-            finished_at=row["finished_at"],
-        )
-        for row in rows
-    ]
+    rows = db.execute(stmt, params).mappings().all()
+
+    if cursor is None:
+        return [_row_to_simulation_run(row) for row in rows], False, None
+
+    has_more = len(rows) > limit
+    items = rows[:limit]
+    next_cursor: str | None = None
+
+    if has_more:
+        last_row = items[-1]
+        next_cursor = encode_cursor({
+            "last_created_at": last_row["created_at"].isoformat(),
+            "last_id": str(last_row["id"]),
+        })
+
+    runs = [_row_to_simulation_run(row) for row in items]
+    return runs, has_more, next_cursor
 
 
 def create_simulation_run(

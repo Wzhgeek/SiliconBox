@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
+import { toast } from "sonner";
 import { createPortal } from "react-dom";
 import {
   Layers,
@@ -266,7 +267,7 @@ export default function ScenariosPage() {
       setGraphPolicies(graphItems);
       setReportTemplates(reportItems);
     } catch (error) {
-      alert(String(error));
+      toast.error(String(error));
     } finally {
       if (!refetching) {
         setResourceLoading(false);
@@ -292,13 +293,13 @@ export default function ScenariosPage() {
     try {
       const r = await api.validateScenario(id);
       if (r.valid) {
-        alert("验证通过");
+        toast.success("验证通过");
         return;
       }
       const lines = r.field_errors.map((e) => [e.field, e.message].filter(Boolean).join(": ") || JSON.stringify(e));
-      alert(`验证失败:\n${lines.join("\n")}`);
+      toast.error(`验证失败:\n${lines.join("\n")}`);
     } catch (e) {
-      alert(String(e));
+      toast.error(String(e));
     }
   };
 
@@ -307,7 +308,7 @@ export default function ScenariosPage() {
       await api.publishScenario(id);
       load();
     } catch (e) {
-      alert(String(e));
+      toast.error(String(e));
     }
   };
 
@@ -375,7 +376,7 @@ export default function ScenariosPage() {
   const handleCreateRole = async () => {
     if (!activeScenario) return;
     if (!roleForm.role_type.trim() || !roleForm.display_name.trim()) {
-      alert("请填写 role_type 与 display_name");
+      toast.error("请填写 role_type 与 display_name");
       return;
     }
     try {
@@ -388,7 +389,7 @@ export default function ScenariosPage() {
       setRoleForm(initialRoleForm());
       await refreshEditorData();
     } catch (error) {
-      alert(String(error));
+      toast.error(String(error));
     }
   };
 
@@ -446,7 +447,7 @@ export default function ScenariosPage() {
     if (!activeScenario || !subEditId || !subEditKind) return;
     if (subEditKind === "role" || subEditKind === "interaction" || subEditKind === "graph" || subEditKind === "report") {
       if (!dDisplayName.trim()) {
-        alert("请填写显示名");
+        toast.error("请填写显示名");
         return;
       }
     }
@@ -489,7 +490,7 @@ export default function ScenariosPage() {
       await refreshEditorData();
       dismissSubEdit();
     } catch (error) {
-      alert(String(error));
+      toast.error(String(error));
     } finally {
       setSubEditBusy(false);
     }
@@ -512,7 +513,7 @@ export default function ScenariosPage() {
       await refreshEditorData();
       scrollToSubresourceListItem(`subresource-rule-${created.id}`);
     } catch (error) {
-      alert(String(error));
+      toast.error(String(error));
     }
   };
 
@@ -526,7 +527,7 @@ export default function ScenariosPage() {
   const handleCreateInteraction = async () => {
     if (!activeScenario) return;
     if (!interactionForm.template_code.trim() || !interactionForm.display_name.trim()) {
-      alert("请填写 template_code 与 display_name");
+      toast.error("请填写 template_code 与 display_name");
       return;
     }
     setInteractionCreateBusy(true);
@@ -540,7 +541,7 @@ export default function ScenariosPage() {
       await refreshEditorData();
       scrollToSubresourceListItem(`subresource-interaction-${created.id}`);
     } catch (error) {
-      alert(String(error));
+      toast.error(String(error));
     } finally {
       setInteractionCreateBusy(false);
     }
@@ -556,7 +557,7 @@ export default function ScenariosPage() {
   const handleCreateGraphPolicy = async () => {
     if (!activeScenario) return;
     if (!graphPolicyForm.policy_code.trim() || !graphPolicyForm.display_name.trim()) {
-      alert("请填写 policy_code 与 display_name");
+      toast.error("请填写 policy_code 与 display_name");
       return;
     }
     setGraphCreateBusy(true);
@@ -570,7 +571,7 @@ export default function ScenariosPage() {
       await refreshEditorData();
       scrollToSubresourceListItem(`subresource-graph-${created.id}`);
     } catch (error) {
-      alert(String(error));
+      toast.error(String(error));
     } finally {
       setGraphCreateBusy(false);
     }
@@ -586,7 +587,7 @@ export default function ScenariosPage() {
   const handleCreateReportTemplate = async () => {
     if (!activeScenario) return;
     if (!reportTemplateForm.template_code.trim() || !reportTemplateForm.display_name.trim()) {
-      alert("请填写 template_code 与 display_name");
+      toast.error("请填写 template_code 与 display_name");
       return;
     }
     setReportCreateBusy(true);
@@ -600,7 +601,7 @@ export default function ScenariosPage() {
       await refreshEditorData();
       scrollToSubresourceListItem(`subresource-report-${created.id}`);
     } catch (error) {
-      alert(String(error));
+      toast.error(String(error));
     } finally {
       setReportCreateBusy(false);
     }

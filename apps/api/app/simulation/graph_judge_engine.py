@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import uuid
 
 from app.agents.contracts import GraphJudgeOutput
@@ -11,6 +12,8 @@ from app.simulation.scenario_adapters import get_scenario_adapter
 from app.simulation.schemas import GraphNodeProposal
 from app.simulation.schemas import GraphEdgeProposal
 from app.simulation.schemas import GraphJudgeResult
+
+logger = logging.getLogger(__name__)
 
 
 class GraphJudgeEngine:
@@ -50,7 +53,10 @@ class GraphJudgeEngine:
                     provider_meta=build_provider_metadata("graph_judge", project_id=project_id, mode=mode),
                 )
             except Exception:
-                pass
+                logger.warning(
+                    "LLM judgment failed for project_id=%s, falling back to existing graph edges",
+                    project_id,
+                )
 
         existing_edges = {
             (edge.get("source"), edge.get("target"), edge.get("type")): edge

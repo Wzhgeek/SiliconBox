@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
 import { Plus, Loader2, Trash2, AlertTriangle, Pencil, Cable, Wifi, Boxes, Route, Globe2 } from "lucide-react";
 import {
   api,
@@ -1113,7 +1114,7 @@ function ModelSection({
                           await api.updateModel(m.id, { enabled: v });
                           onRefresh();
                         } catch (e) {
-                          alert(String(e));
+                          toast.error(String(e));
                         }
                       }}
                     />

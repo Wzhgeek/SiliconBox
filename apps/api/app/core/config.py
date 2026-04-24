@@ -62,6 +62,9 @@ class Settings(BaseSettings):
     llm_providers_json: dict[str, dict[str, Any]] = {}
     llm_task_provider_map_json: dict[str, str] = {}
     cors_allow_origins: list[str] = ["http://127.0.0.1:3000", "http://localhost:3000"]
+    app_api_key: str | None = None
+
+    sim_incremental_snapshot: bool = True
 
     model_config = SettingsConfigDict(
         env_file=ROOT_ENV_FILE,

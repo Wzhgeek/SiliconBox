@@ -4,6 +4,8 @@ import uuid
 
 from sqlalchemy.orm import Session
 
+from app.db.neo4j import neo4j_batch_upsert_edges
+from app.db.neo4j import neo4j_batch_upsert_nodes
 from app.db.neo4j import neo4j_clear_project_graph
 from app.db.neo4j import neo4j_delete_edge
 from app.db.neo4j import neo4j_delete_node
@@ -67,36 +69,40 @@ class GraphService:
         try:
             neo4j_clear_project_graph(str(project_id))
 
+            node_batch = []
             for entity in entity_rows:
-                neo4j_upsert_node(
-                    project_id=str(project_id),
-                    node_id=str(entity.id),
-                    label=entity.name,
-                    node_type=entity.entity_type,
-                    attrs={
+                node_batch.append({
+                    "project_id": str(project_id),
+                    "node_id": str(entity.id),
+                    "label": entity.name,
+                    "type": entity.entity_type,
+                    "attrs": {
                         **(entity.attrs_json or {}),
                         "entity_code": entity.entity_code,
                         "summary": entity.summary,
                         "description": entity.description,
                         "source_type": "extraction",
                     },
-                )
+                })
+            neo4j_batch_upsert_nodes(node_batch)
 
+            edge_batch = []
             for relationship in relationship_rows:
-                neo4j_upsert_edge(
-                    project_id=str(project_id),
-                    edge_id=str(relationship.id),
-                    source=str(relationship.from_entity_id),
-                    target=str(relationship.to_entity_id),
-                    edge_type=relationship.relation_type,
-                    weight=relationship.weight,
-                    attrs={
+                edge_batch.append({
+                    "project_id": str(project_id),
+                    "edge_id": str(relationship.id),
+                    "source": str(relationship.from_entity_id),
+                    "target": str(relationship.to_entity_id),
+                    "type": relationship.relation_type,
+                    "weight": relationship.weight,
+                    "attrs": {
                         **(relationship.attrs_json or {}),
                         "relation_code": relationship.relation_code,
                         "confidence_score": relationship.confidence_score,
                         "source_type": "extraction",
                     },
-                )
+                })
+            neo4j_batch_upsert_edges(edge_batch)
             return self.get_graph(project_id)
         except Exception as exc:
             return self._build_postgres_graph(project_id, storage="postgres_fallback", sync_error=type(exc).__name__)

@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from copy import deepcopy
-
 from app.simulation.schemas import WorldStateSnapshot
 
 
@@ -244,10 +242,11 @@ class StateUpdater:
         relationship_deltas: list[dict],
         graph_updates,
     ) -> dict:
-        graph_snapshot = deepcopy(current_state.graph_snapshot or {"nodes": [], "edges": [], "metadata": {}})
-        nodes = graph_snapshot.setdefault("nodes", [])
-        edges = graph_snapshot.setdefault("edges", [])
-        metadata = graph_snapshot.setdefault("metadata", {})
+        source = current_state.graph_snapshot or {"nodes": [], "edges": [], "metadata": {}}
+        nodes = list(source.get("nodes") or [])
+        edges = list(source.get("edges") or [])
+        metadata = dict(source.get("metadata") or {})
+        graph_snapshot = {"nodes": nodes, "edges": edges, "metadata": metadata}
 
         node_map = {item["id"]: item for item in nodes if item.get("id")}
         for entity_state in entity_states:

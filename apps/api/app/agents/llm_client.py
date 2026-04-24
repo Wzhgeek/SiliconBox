@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import json
 import re
 from collections import OrderedDict
@@ -26,6 +27,8 @@ from app.services.llm_adapters import get_adapter_for_transport
 from app.services.llm_registry_service import ACTION_DENY
 from app.services.llm_registry_service import DEFAULT_MODE
 from app.services.llm_registry_service import LLMRegistryService
+
+logger = logging.getLogger(__name__)
 
 T = TypeVar("T", bound=BaseModel)
 LLMTask = Literal[
@@ -746,7 +749,12 @@ def _record_llm_trace(
             ),
         )
     except Exception:
-        pass
+        logger.error(
+            "Failed to record LLM call trace for call_id=%s provider_id=%s model_code=%s",
+            call_id,
+            provider_id,
+            model_code,
+        )
     finally:
         db.close()
 

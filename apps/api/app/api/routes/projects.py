@@ -1,9 +1,9 @@
+import asyncio
+import logging
 import shutil
 import uuid
 import json
 from pathlib import Path
-from queue import Queue
-from threading import Thread
 from urllib.parse import quote
 
 from fastapi import APIRouter
@@ -61,6 +61,7 @@ from app.repositories.agent import delete_agent
 from app.repositories.agent import get_agent
 from app.repositories.agent import list_agents
 from app.repositories.agent import update_agent
+from app.repositories.simulation import get_simulation_run
 from app.models.agent import Agent
 from app.schemas.agent import AgentCreateRequest
 from app.schemas.agent import AgentDetailResponse
@@ -103,6 +104,8 @@ from app.services.document_parse_service import DocumentParseService
 from app.services.report_service import ReportService
 from app.services.scenario_registry_service import ScenarioRegistryService
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/projects")
 _SUPPORTED_UPLOAD_FILE_TYPES = frozenset({"pdf", "docx", "txt", "md", "json", "csv"})
 _TEXT_PREVIEW_FILE_TYPES = frozenset({"txt", "md", "json", "csv"})
@@ -138,7 +141,7 @@ def _content_disposition(disposition: str, filename: str) -> str:
 
 
 @router.post("", response_model=ApiResponse[ProjectItem])
-def create_project_endpoint(
+async def create_project_endpoint(
     payload: ProjectCreateRequest,
     db: Session = Depends(get_db),
 ) -> ApiResponse[ProjectItem]:
@@ -160,13 +163,18 @@ def create_project_endpoint(
 
 
 @router.get("", response_model=ApiResponse[list[ProjectItem]])
-def list_projects_endpoint(db: Session = Depends(get_db)) -> ApiResponse[list[ProjectItem]]:
-    projects = [ProjectItem.model_validate(item) for item in list_projects(db)]
+async def list_projects_endpoint(
+    cursor: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    db: Session = Depends(get_db),
+) -> ApiResponse[list[ProjectItem]]:
+    items, _has_more, _next_cursor = list_projects(db, cursor=cursor, limit=limit)
+    projects = [ProjectItem.model_validate(item) for item in items]
     return ApiResponse(data=projects)
 
 
 @router.get("/{project_id}", response_model=ApiResponse[ProjectDetail])
-def get_project_endpoint(project_id: uuid.UUID, db: Session = Depends(get_db)) -> ApiResponse[ProjectDetail]:
+async def get_project_endpoint(project_id: uuid.UUID, db: Session = Depends(get_db)) -> ApiResponse[ProjectDetail]:
     project = get_project(db, project_id)
     if not project:
         raise HTTPException(status_code=404, detail="project not found")
@@ -183,7 +191,7 @@ def get_project_endpoint(project_id: uuid.UUID, db: Session = Depends(get_db)) -
 
 
 @router.get("/{project_id}/dashboard", response_model=ApiResponse[ProjectDashboard])
-def get_project_dashboard_endpoint(
+async def get_project_dashboard_endpoint(
     project_id: uuid.UUID,
     db: Session = Depends(get_db),
 ) -> ApiResponse[ProjectDashboard]:
@@ -206,7 +214,7 @@ def get_project_dashboard_endpoint(
 
 
 @router.patch("/{project_id}", response_model=ApiResponse[ProjectItem])
-def update_project_endpoint(
+async def update_project_endpoint(
     project_id: uuid.UUID,
     payload: ProjectUpdateRequest,
     db: Session = Depends(get_db),
@@ -226,7 +234,7 @@ def update_project_endpoint(
 
 
 @router.delete("/{project_id}", response_model=ApiResponse[dict[str, str]])
-def delete_project_endpoint(
+async def delete_project_endpoint(
     project_id: uuid.UUID,
     db: Session = Depends(get_db),
 ) -> ApiResponse[dict[str, str]]:
@@ -237,7 +245,7 @@ def delete_project_endpoint(
     try:
         neo4j_clear_project_graph(str(project_id))
     except Exception:
-        pass
+        logger.warning("Failed to clear Neo4j graph for project_id=%s", project_id)
     delete_project(db, project)
     if storage_dir.exists():
         shutil.rmtree(storage_dir, ignore_errors=True)
@@ -245,7 +253,7 @@ def delete_project_endpoint(
 
 
 @router.post("/{project_id}/documents", response_model=ApiResponse[DocumentCreateResponse])
-def upload_document_endpoint(
+async def upload_document_endpoint(
     project_id: uuid.UUID,
     file: UploadFile = File(...),
     source_type: str = Form(default="upload"),
@@ -315,7 +323,7 @@ def upload_document_endpoint(
 
 
 @router.get("/{project_id}/documents/{document_id}/download")
-def download_document_endpoint(
+async def download_document_endpoint(
     project_id: uuid.UUID,
     document_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -341,7 +349,7 @@ def download_document_endpoint(
 
 
 @router.get("/{project_id}/documents/{document_id}/preview")
-def preview_document_endpoint(
+async def preview_document_endpoint(
     project_id: uuid.UUID,
     document_id: uuid.UUID,
     mode: str = Query(default="inline"),
@@ -367,7 +375,7 @@ def preview_document_endpoint(
 
 
 @router.delete("/{project_id}/documents/{document_id}", response_model=ApiResponse[dict[str, str]])
-def delete_document_endpoint(
+async def delete_document_endpoint(
     project_id: uuid.UUID,
     document_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -381,12 +389,12 @@ def delete_document_endpoint(
         if path.exists():
             path.unlink(missing_ok=True)
     except Exception:
-        pass
+        logger.warning("Failed to unlink document file for document_id=%s path=%s", document_id, path)
     return ApiResponse(data={"document_id": str(document_id), "status": "deleted"})
 
 
 @router.post("/{project_id}/extract", response_model=ApiResponse[ExtractResponse])
-def extract_project_endpoint(
+async def extract_project_endpoint(
     project_id: uuid.UUID,
     payload: ExtractRequest,
     db: Session = Depends(get_db),
@@ -414,14 +422,14 @@ def extract_project_endpoint(
 
 
 @router.post("/{project_id}/extract/stream")
-def extract_project_stream_endpoint(
+async def extract_project_stream_endpoint(
     project_id: uuid.UUID,
     payload: ExtractRequest,
     db: Session = Depends(get_db),
 ) -> StreamingResponse:
     """SSE：按 LLM 批次推送当前合并图谱，结束后写库并发送 done。"""
 
-    def event_source():
+    async def event_source():
         service = ExtractionService(db)
         try:
             for chunk in service.iter_extract_stream(
@@ -453,7 +461,7 @@ def extract_project_stream_endpoint(
 
 
 @router.get("/{project_id}/entities", response_model=ApiResponse[list[EntityItem]])
-def list_entities_endpoint(
+async def list_entities_endpoint(
     project_id: uuid.UUID,
     entity_type: str | None = None,
     db: Session = Depends(get_db),
@@ -466,7 +474,7 @@ def list_entities_endpoint(
 
 
 @router.get("/{project_id}/graph", response_model=ApiResponse[GraphResponse])
-def get_graph_endpoint(
+async def get_graph_endpoint(
     project_id: uuid.UUID,
     db: Session = Depends(get_db),
 ) -> ApiResponse[GraphResponse]:
@@ -479,7 +487,7 @@ def get_graph_endpoint(
 
 
 @router.post("/{project_id}/graph/sync", response_model=ApiResponse[GraphResponse])
-def sync_graph_endpoint(
+async def sync_graph_endpoint(
     project_id: uuid.UUID,
     db: Session = Depends(get_db),
 ) -> ApiResponse[GraphResponse]:
@@ -492,7 +500,7 @@ def sync_graph_endpoint(
 
 
 @router.post("/{project_id}/graph/nodes", response_model=ApiResponse[GraphNode])
-def create_graph_node_endpoint(
+async def create_graph_node_endpoint(
     project_id: uuid.UUID,
     payload: GraphNodeCreateRequest,
     db: Session = Depends(get_db),
@@ -506,7 +514,7 @@ def create_graph_node_endpoint(
 
 
 @router.patch("/{project_id}/graph/nodes/{node_id}", response_model=ApiResponse[GraphNode])
-def update_graph_node_endpoint(
+async def update_graph_node_endpoint(
     project_id: uuid.UUID,
     node_id: str,
     payload: GraphNodeUpdateRequest,
@@ -521,7 +529,7 @@ def update_graph_node_endpoint(
 
 
 @router.delete("/{project_id}/graph/nodes/{node_id}", response_model=ApiResponse[dict[str, str]])
-def delete_graph_node_endpoint(
+async def delete_graph_node_endpoint(
     project_id: uuid.UUID,
     node_id: str,
     db: Session = Depends(get_db),
@@ -535,7 +543,7 @@ def delete_graph_node_endpoint(
 
 
 @router.post("/{project_id}/graph/edges", response_model=ApiResponse[GraphEdge])
-def create_graph_edge_endpoint(
+async def create_graph_edge_endpoint(
     project_id: uuid.UUID,
     payload: GraphEdgeCreateRequest,
     db: Session = Depends(get_db),
@@ -549,7 +557,7 @@ def create_graph_edge_endpoint(
 
 
 @router.patch("/{project_id}/graph/edges/{edge_id}", response_model=ApiResponse[GraphEdge])
-def update_graph_edge_endpoint(
+async def update_graph_edge_endpoint(
     project_id: uuid.UUID,
     edge_id: str,
     payload: GraphEdgeUpdateRequest,
@@ -564,7 +572,7 @@ def update_graph_edge_endpoint(
 
 
 @router.delete("/{project_id}/graph/edges/{edge_id}", response_model=ApiResponse[dict[str, str]])
-def delete_graph_edge_endpoint(
+async def delete_graph_edge_endpoint(
     project_id: uuid.UUID,
     edge_id: str,
     db: Session = Depends(get_db),
@@ -578,7 +586,7 @@ def delete_graph_edge_endpoint(
 
 
 @router.get("/{project_id}/simulations/{run_id}/graph", response_model=ApiResponse[GraphResponse])
-def get_simulation_graph_endpoint(
+async def get_simulation_graph_endpoint(
     project_id: uuid.UUID,
     run_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -595,7 +603,7 @@ def get_simulation_graph_endpoint(
 
 
 @router.get("/{project_id}/simulations/{run_id}/graph/rounds/{round_no}", response_model=ApiResponse[GraphResponse])
-def get_simulation_round_graph_endpoint(
+async def get_simulation_round_graph_endpoint(
     project_id: uuid.UUID,
     run_id: uuid.UUID,
     round_no: int,
@@ -612,8 +620,32 @@ def get_simulation_round_graph_endpoint(
     return ApiResponse(data=graph)
 
 
+@router.get("/{project_id}/simulations/{run_id}/graph/diff", response_model=ApiResponse[dict])
+async def get_simulation_graph_diff_endpoint(
+    project_id: uuid.UUID,
+    run_id: uuid.UUID,
+    from_round: int = Query(ge=0),
+    to_round: int = Query(ge=0),
+    db: Session = Depends(get_db),
+) -> ApiResponse[dict]:
+    if from_round >= to_round:
+        raise HTTPException(status_code=400, detail="from_round must be less than to_round")
+    project = get_project(db, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="project not found")
+    run = get_simulation_run(db, run_id)
+    if not run or run.project_id != project_id:
+        raise HTTPException(status_code=404, detail="simulation run not found")
+    service = SimulationGraphService(db)
+    try:
+        diff = service.get_graph_diff(project_id, run_id, from_round, to_round)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return ApiResponse(data=diff)
+
+
 @router.get("/{project_id}/timeline", response_model=ApiResponse[list[TimelineEventItem]])
-def get_timeline_endpoint(
+async def get_timeline_endpoint(
     project_id: uuid.UUID,
     db: Session = Depends(get_db),
 ) -> ApiResponse[list[TimelineEventItem]]:
@@ -625,7 +657,7 @@ def get_timeline_endpoint(
 
 
 @router.post("/{project_id}/agents/init", response_model=ApiResponse[AgentInitResponse])
-def init_agents_endpoint(
+async def init_agents_endpoint(
     project_id: uuid.UUID,
     payload: AgentInitRequest,
     db: Session = Depends(get_db),
@@ -649,7 +681,7 @@ def init_agents_endpoint(
 
 
 @router.get("/{project_id}/agents", response_model=ApiResponse[list[AgentItem]])
-def list_agents_endpoint(
+async def list_agents_endpoint(
     project_id: uuid.UUID,
     db: Session = Depends(get_db),
 ) -> ApiResponse[list[AgentItem]]:
@@ -661,7 +693,7 @@ def list_agents_endpoint(
 
 
 @router.get("/{project_id}/agents/{agent_id}", response_model=ApiResponse[AgentDetailResponse])
-def get_agent_detail_endpoint(
+async def get_agent_detail_endpoint(
     project_id: uuid.UUID,
     agent_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -687,7 +719,7 @@ def get_agent_detail_endpoint(
 
 
 @router.get("/{project_id}/agents/{agent_id}/memory", response_model=ApiResponse[AgentMemoryResponse])
-def get_agent_memory_endpoint(
+async def get_agent_memory_endpoint(
     project_id: uuid.UUID,
     agent_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -704,7 +736,7 @@ def get_agent_memory_endpoint(
 
 
 @router.get("/{project_id}/agents/{agent_id}/sessions", response_model=ApiResponse[AgentSessionsResponse])
-def get_agent_sessions_endpoint(
+async def get_agent_sessions_endpoint(
     project_id: uuid.UUID,
     agent_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -721,7 +753,7 @@ def get_agent_sessions_endpoint(
 
 
 @router.post("/{project_id}/graph/nodes/{node_id}/promote-to-agent", response_model=ApiResponse[AgentItem])
-def promote_graph_node_to_agent_endpoint(
+async def promote_graph_node_to_agent_endpoint(
     project_id: uuid.UUID,
     node_id: str,
     payload: AgentCreateRequest,
@@ -736,7 +768,7 @@ def promote_graph_node_to_agent_endpoint(
 
 
 @router.post("/{project_id}/agents", response_model=ApiResponse[AgentItem])
-def create_agent_endpoint(
+async def create_agent_endpoint(
     project_id: uuid.UUID,
     payload: AgentCreateRequest,
     db: Session = Depends(get_db),
@@ -764,7 +796,7 @@ def create_agent_endpoint(
 
 
 @router.patch("/{project_id}/agents/{agent_id}", response_model=ApiResponse[AgentItem])
-def update_agent_endpoint(
+async def update_agent_endpoint(
     project_id: uuid.UUID,
     agent_id: uuid.UUID,
     payload: AgentUpdateRequest,
@@ -792,7 +824,7 @@ def update_agent_endpoint(
 
 
 @router.delete("/{project_id}/agents/{agent_id}", response_model=ApiResponse[dict[str, str]])
-def delete_agent_endpoint(
+async def delete_agent_endpoint(
     project_id: uuid.UUID,
     agent_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -805,7 +837,7 @@ def delete_agent_endpoint(
 
 
 @router.post("/{project_id}/simulations", response_model=ApiResponse[SimulationCreateResponse])
-def create_simulation_endpoint(
+async def create_simulation_endpoint(
     project_id: uuid.UUID,
     payload: SimulationCreateRequest,
     db: Session = Depends(get_db),
@@ -832,8 +864,9 @@ def create_simulation_endpoint(
 
 
 @router.get("/{project_id}/simulations", response_model=ApiResponse[list[SimulationRunItem]])
-def list_simulations_endpoint(
+async def list_simulations_endpoint(
     project_id: uuid.UUID,
+    cursor: str | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
     db: Session = Depends(get_db),
 ) -> ApiResponse[list[SimulationRunItem]]:
@@ -841,12 +874,12 @@ def list_simulations_endpoint(
     if not project:
         raise HTTPException(status_code=404, detail="project not found")
     service = SimulationService(db)
-    runs = service.list_runs(project_id, limit=limit)
+    runs, _has_more, _next_cursor = service.list_runs(project_id, cursor=cursor, limit=limit)
     return ApiResponse(data=[SimulationRunItem.model_validate(r) for r in runs])
 
 
 @router.patch("/{project_id}/simulations/{run_id}", response_model=ApiResponse[SimulationRunItem])
-def update_simulation_endpoint(
+async def update_simulation_endpoint(
     project_id: uuid.UUID,
     run_id: uuid.UUID,
     payload: SimulationRunUpdateRequest,
@@ -861,7 +894,7 @@ def update_simulation_endpoint(
 
 
 @router.delete("/{project_id}/simulations/{run_id}", response_model=ApiResponse[dict[str, str]])
-def delete_simulation_endpoint(
+async def delete_simulation_endpoint(
     project_id: uuid.UUID,
     run_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -875,7 +908,7 @@ def delete_simulation_endpoint(
 
 
 @router.get("/{project_id}/simulations/{run_id}", response_model=ApiResponse[SimulationDetailResponse])
-def get_simulation_endpoint(
+async def get_simulation_endpoint(
     project_id: uuid.UUID,
     run_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -900,7 +933,7 @@ def get_simulation_endpoint(
 
 
 @router.get("/{project_id}/simulations/{run_id}/rounds", response_model=ApiResponse[SimulationRoundsResponse])
-def list_simulation_rounds_endpoint(
+async def list_simulation_rounds_endpoint(
     project_id: uuid.UUID,
     run_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -933,7 +966,7 @@ def list_simulation_rounds_endpoint(
     "/{project_id}/simulations/{run_id}/rounds/{round_no}",
     response_model=ApiResponse[SimulationRoundDetailResponse],
 )
-def get_simulation_round_endpoint(
+async def get_simulation_round_endpoint(
     project_id: uuid.UUID,
     run_id: uuid.UUID,
     round_no: int,
@@ -969,7 +1002,7 @@ def get_simulation_round_endpoint(
 
 
 @router.get("/{project_id}/simulations/{run_id}/agent-interactions", response_model=ApiResponse[AgentInteractionsResponse])
-def get_agent_interactions_endpoint(
+async def get_agent_interactions_endpoint(
     project_id: uuid.UUID,
     run_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -986,7 +1019,7 @@ def get_agent_interactions_endpoint(
 
 
 @router.post("/{project_id}/simulations/stream")
-def stream_simulation_endpoint(
+async def stream_simulation_endpoint(
     project_id: uuid.UUID,
     payload: SimulationCreateRequest,
     db: Session = Depends(get_db),
@@ -995,37 +1028,52 @@ def stream_simulation_endpoint(
     if not project:
         raise HTTPException(status_code=404, detail="project not found")
 
-    queue: Queue[dict | None] = Queue()
+    import queue as queue_mod
+    import threading
 
-    def worker() -> None:
+    result_queue: queue_mod.Queue = queue_mod.Queue()
+
+    def _worker() -> None:
         worker_db = SessionLocal()
         try:
             service = SimulationService(worker_db)
-            queue.put({"type": "simulation_started", "project_id": str(project_id)})
+            result_queue.put({"type": "simulation_started", "project_id": str(project_id)})
             result = service.run(
                 project_id=project_id,
                 run_name=payload.run_name,
                 max_rounds=payload.max_rounds,
                 provider=payload.provider,
                 mode=payload.mode,
-                event_callback=queue.put,
+                event_callback=lambda msg: result_queue.put(msg),
             )
-            queue.put({"type": "simulation_result", "result": {"run_id": str(result["run_id"]), **{k: v for k, v in result.items() if k != "run_id"}}})
+            result_queue.put(
+                {
+                    "type": "simulation_result",
+                    "result": {
+                        "run_id": str(result["run_id"]),
+                        **{k: v for k, v in result.items() if k != "run_id"},
+                    },
+                }
+            )
         except NotImplementedError as exc:
-            queue.put({"type": "error", "detail": str(exc), "status_code": 501})
+            result_queue.put({"type": "error", "detail": str(exc), "status_code": 501})
         except ValueError as exc:
-            queue.put({"type": "error", "detail": str(exc), "status_code": 400})
+            result_queue.put({"type": "error", "detail": str(exc), "status_code": 400})
         except Exception as exc:  # pragma: no cover
-            queue.put({"type": "error", "detail": f"{type(exc).__name__}: {exc}", "status_code": 500})
+            result_queue.put(
+                {"type": "error", "detail": f"{type(exc).__name__}: {exc}", "status_code": 500}
+            )
         finally:
             worker_db.close()
-            queue.put(None)
+            result_queue.put(None)
 
-    Thread(target=worker, daemon=True).start()
+    loop = asyncio.get_running_loop()
+    thread = threading.Thread(target=_worker, daemon=True)
+    thread.start()
 
-    def event_stream():
+    async def event_stream():
         while True:
-            item = queue.get()
+            item = await loop.run_in_executor(None, result_queue.get)
             if item is None:
                 yield "event: end\ndata: {}\n\n"
                 break
@@ -1036,7 +1084,7 @@ def stream_simulation_endpoint(
 
 
 @router.post("/{project_id}/interventions", response_model=ApiResponse[InterventionCreateResponse])
-def create_intervention_endpoint(
+async def create_intervention_endpoint(
     project_id: uuid.UUID,
     payload: InterventionCreateRequest,
     db: Session = Depends(get_db),
@@ -1050,7 +1098,7 @@ def create_intervention_endpoint(
 
 
 @router.get("/{project_id}/interventions", response_model=ApiResponse[list[InterventionItem]])
-def list_interventions_endpoint(
+async def list_interventions_endpoint(
     project_id: uuid.UUID,
     db: Session = Depends(get_db),
 ) -> ApiResponse[list[InterventionItem]]:
@@ -1066,7 +1114,7 @@ def list_interventions_endpoint(
     "/{project_id}/interventions/{intervention_id}/apply",
     response_model=ApiResponse[InterventionApplyResponse],
 )
-def apply_intervention_endpoint(
+async def apply_intervention_endpoint(
     project_id: uuid.UUID,
     intervention_id: uuid.UUID,
     payload: InterventionApplyRequest,
@@ -1085,7 +1133,7 @@ def apply_intervention_endpoint(
 
 
 @router.get("/{project_id}/branches", response_model=ApiResponse[list[BranchItem]])
-def list_branches_endpoint(
+async def list_branches_endpoint(
     project_id: uuid.UUID,
     run_id: uuid.UUID | None = None,
     db: Session = Depends(get_db),
@@ -1099,7 +1147,7 @@ def list_branches_endpoint(
 
 
 @router.get("/{project_id}/documents", response_model=ApiResponse[list[DocumentItem]])
-def list_documents_endpoint(
+async def list_documents_endpoint(
     project_id: uuid.UUID,
     db: Session = Depends(get_db),
 ) -> ApiResponse[list[DocumentItem]]:
@@ -1111,7 +1159,7 @@ def list_documents_endpoint(
 
 
 @router.get("/{project_id}/documents/{document_id}", response_model=ApiResponse[DocumentItem])
-def get_document_endpoint(
+async def get_document_endpoint(
     project_id: uuid.UUID,
     document_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -1123,7 +1171,7 @@ def get_document_endpoint(
 
 
 @router.post("/{project_id}/documents/import-demo", response_model=ApiResponse[DocumentCreateResponse])
-def import_demo_document_endpoint(
+async def import_demo_document_endpoint(
     project_id: uuid.UUID,
     db: Session = Depends(get_db),
 ) -> ApiResponse[DocumentCreateResponse]:
@@ -1167,7 +1215,7 @@ def import_demo_document_endpoint(
 
 
 @router.post("/{project_id}/reports", response_model=ApiResponse[ReportCreateResponse])
-def create_report_endpoint(
+async def create_report_endpoint(
     project_id: uuid.UUID,
     payload: ReportCreateRequest,
     db: Session = Depends(get_db),
@@ -1183,7 +1231,7 @@ def create_report_endpoint(
 
 
 @router.get("/{project_id}/reports", response_model=ApiResponse[list[ReportItem]])
-def list_reports_endpoint(
+async def list_reports_endpoint(
     project_id: uuid.UUID,
     db: Session = Depends(get_db),
 ) -> ApiResponse[list[ReportItem]]:
@@ -1196,7 +1244,7 @@ def list_reports_endpoint(
 
 
 @router.get("/{project_id}/reports/{report_id}", response_model=ApiResponse[ReportItem])
-def get_report_endpoint(
+async def get_report_endpoint(
     project_id: uuid.UUID,
     report_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -1210,7 +1258,7 @@ def get_report_endpoint(
 
 
 @router.get("/{project_id}/reports/{report_id}/download")
-def download_report_endpoint(
+async def download_report_endpoint(
     project_id: uuid.UUID,
     report_id: uuid.UUID,
     format: str = Query(default="md"),
@@ -1245,7 +1293,7 @@ def download_report_endpoint(
 
 
 @router.post("/{project_id}/reports/{report_id}/chat", response_model=ApiResponse[ReportChatResponse])
-def chat_report_endpoint(
+async def chat_report_endpoint(
     project_id: uuid.UUID,
     report_id: uuid.UUID,
     payload: ReportChatRequest,
@@ -1260,7 +1308,7 @@ def chat_report_endpoint(
 
 
 @router.post("/{project_id}/reports/{report_id}/chat/stream")
-def chat_report_stream_endpoint(
+async def chat_report_stream_endpoint(
     project_id: uuid.UUID,
     report_id: uuid.UUID,
     payload: ReportChatRequest,
@@ -1268,7 +1316,7 @@ def chat_report_stream_endpoint(
 ) -> StreamingResponse:
     """SSE：`token` 增量输出回答文本，`done` 携带 citations（与同步 chat 对齐）。"""
 
-    def event_source():
+    async def event_source():
         service = ReportService(db)
         try:
             for chunk in service.iter_chat_stream(
