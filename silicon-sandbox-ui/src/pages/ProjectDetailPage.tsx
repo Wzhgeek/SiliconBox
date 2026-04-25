@@ -130,7 +130,7 @@ export default function ProjectDetailPage() {
                     evoGraphRepaintKey={ctx.evoGraphRepaintKey}
                     onTapNode={ctx.handleGraphTapNode}
                     onSelectRound={ctx.handleSelectEvolutionRound}
-                    onCreateReport={ctx.handleCreateReport}
+                    onGoCreateReport={() => ctx.setActiveTab("reports")}
                   />
                 )}
 
@@ -156,6 +156,7 @@ export default function ProjectDetailPage() {
                     onSetChatAnswer={ctx.setChatAnswer}
                     onDownloadReport={ctx.handleDownloadReport}
                     onSendReportChat={ctx.handleSendReportChat}
+                    onCreateReport={ctx.handleCreateReport}
                   />
                 )}
 

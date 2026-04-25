@@ -22,13 +22,13 @@ interface EvolutionTabProps {
   evoGraphRepaintKey: number;
   onTapNode: (node: { id: string; type: string; label: string }) => void;
   onSelectRound: (roundNo: number) => void;
-  onCreateReport: () => Promise<void>;
+  onGoCreateReport: () => void;
 }
 
 export function EvolutionTab({
   evolutionGraph, evolutionEntries, evolutionRunning, evolutionCurrentRound,
   steps, simMode, graphNodeLabelById, evoGraphRepaintKey,
-  onTapNode, onSelectRound, onCreateReport,
+  onTapNode, onSelectRound, onGoCreateReport,
 }: EvolutionTabProps) {
   if (!evolutionRunning && evolutionGraph == null && evolutionEntries.length === 0 && steps.simulate.status !== "loading") {
     return (
@@ -51,8 +51,8 @@ export function EvolutionTab({
         </div>
         <div className="flex flex-wrap items-center gap-2 justify-end">
           {steps.simulate.status === "done" && (
-            <Button type="button" size="sm" onClick={onCreateReport} className="h-8 bg-emerald-600 text-white hover:bg-emerald-500">
-              <BarChart3 className="w-4 h-4" />生成报告
+            <Button type="button" size="sm" onClick={onGoCreateReport} className="h-8 bg-emerald-600 text-white hover:bg-emerald-500">
+              <BarChart3 className="w-4 h-4" />去生成报告
             </Button>
           )}
           <Badge variant="outline" className="text-[11px]">初始化图谱已加载</Badge>

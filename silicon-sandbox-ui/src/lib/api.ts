@@ -38,6 +38,64 @@ async function upload<T>(path: string, form: FormData): Promise<T> {
   return json.data;
 }
 
+/* ── SSE streaming helpers (POST-based) ── */
+
+export function graphSnapshotToGraphData(snapshot: Record<string, unknown>): GraphData {
+  const nodes = (snapshot.nodes as GraphNode[]) || [];
+  const edges = (snapshot.edges as GraphEdge[]) || [];
+  return { nodes, edges, stats: { node_count: nodes.length, edge_count: edges.length } };
+}
+
+async function* streamSimulationSSE(
+  pid: string,
+  body: Record<string, unknown>,
+  isAborted: () => boolean,
+): AsyncGenerator<Record<string, unknown>> {
+  const response = await fetch(`${API_BASE}/projects/${pid}/simulations/stream`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const txt = await response.text().catch(() => "unknown");
+    throw new Error(`Simulation SSE ${response.status}: ${txt}`);
+  }
+  const reader = response.body!.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+
+  try {
+    while (true) {
+      if (isAborted()) { reader.cancel(); break; }
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      const parts = buffer.split("\n\n");
+      buffer = parts.pop() || "";
+
+      for (const part of parts) {
+        if (!part.trim()) continue;
+        const lines = part.split("\n");
+        let eventType = "message";
+        let dataStr = "";
+        for (const line of lines) {
+          if (line.startsWith("event: ")) eventType = line.slice(7);
+          else if (line.startsWith("data: ")) dataStr = line.slice(6);
+        }
+        if (dataStr) {
+          try {
+            const parsed = JSON.parse(dataStr) as Record<string, unknown>;
+            yield { ...parsed, _event_type: eventType };
+          } catch { /* skip malformed SSE data */ }
+        }
+      }
+    }
+  } finally {
+    reader.cancel().catch(() => {});
+  }
+}
+
 /* ── Types ── */
 
 export interface Project {
@@ -529,6 +587,18 @@ export const api = {
   getSimulationGraph: (pid: string, rid: string) => request<GraphData>(`/projects/${pid}/simulations/${rid}/graph`),
   getSimulationRoundGraph: (pid: string, rid: string, roundNo: number) =>
     request<GraphData>(`/projects/${pid}/simulations/${rid}/graph/rounds/${roundNo}`),
+
+  // SSE streaming simulation — replaces blocking createSimulation + polling
+  streamSimulation: (
+    pid: string,
+    d: { run_name?: string; max_rounds?: number; provider?: string; mode?: LLMMode },
+  ) => {
+    let aborted = false;
+    const abort = () => { aborted = true; };
+    const gen = streamSimulationSSE(pid, d, () => aborted);
+    (gen as typeof gen & { abort: () => void }).abort = abort;
+    return gen;
+  },
 
   // Interventions & Branches
   createIntervention: (pid: string, d: { run_id: string; target_round_no?: number; intervention_type: string; title: string; raw_input: string }) =>

@@ -20,6 +20,7 @@ from fastapi.responses import Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.db.session import SessionLocal
 from app.db.session import get_db
 from app.db.neo4j import neo4j_clear_project_graph
@@ -116,6 +117,14 @@ def _build_project_code(name: str) -> str:
     normalized = "-".join(part for part in normalized.split("-") if part)
     normalized = normalized[:40] or "project"
     return f"{normalized}-{uuid.uuid4().hex[:8]}"
+
+
+def _validated_rounds(max_rounds: int) -> int:
+    if max_rounds < 1:
+        raise ValueError("max_rounds must be >= 1")
+    if max_rounds > settings.sim_max_rounds:
+        raise ValueError(f"max_rounds exceeds configured upper bound ({settings.sim_max_rounds})")
+    return max_rounds
 
 
 def _project_storage_dir(project_code: str) -> Path:
@@ -847,10 +856,11 @@ async def create_simulation_endpoint(
         raise HTTPException(status_code=404, detail="project not found")
     service = SimulationService(db)
     try:
+        validated_rounds = _validated_rounds(payload.max_rounds)
         result = service.run(
             project_id=project_id,
             run_name=payload.run_name,
-            max_rounds=payload.max_rounds,
+            max_rounds=validated_rounds,
             provider=payload.provider,
             mode=payload.mode,
         )
@@ -1037,11 +1047,12 @@ async def stream_simulation_endpoint(
         worker_db = SessionLocal()
         try:
             service = SimulationService(worker_db)
+            validated_rounds = _validated_rounds(payload.max_rounds)
             result_queue.put({"type": "simulation_started", "project_id": str(project_id)})
             result = service.run(
                 project_id=project_id,
                 run_name=payload.run_name,
-                max_rounds=payload.max_rounds,
+                max_rounds=validated_rounds,
                 provider=payload.provider,
                 mode=payload.mode,
                 event_callback=lambda msg: result_queue.put(msg),

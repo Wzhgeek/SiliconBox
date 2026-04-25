@@ -431,7 +431,7 @@ export function useProjectDetail(pid: string) {
       }
 
       const parsed = parseInt((simRoundsInput || "2").replace(/\D/g, "") || "2", 10);
-      const rounds = Math.max(1, Math.min(10, Number.isFinite(parsed) ? parsed : 2));
+      const rounds = Math.max(1, Number.isFinite(parsed) ? parsed : 2);
       const name = simNarrative.trim() || `模拟_${new Date().toLocaleString()}`;
       const initialGraph = graph ?? null;
       if (initialGraph) {
@@ -444,12 +444,7 @@ export function useProjectDetail(pid: string) {
         setEvolutionCurrentRound(0);
       }
 
-      const r = await api.createSimulation(pid, {
-        run_name: name, max_rounds: rounds, provider: "llm", mode: simMode,
-      });
-      setRunId(r.run_id);
-      const rid = r.run_id;
-      const simEng = stepEngineFromProvider(r.provider ?? undefined);
+      const simEng = stepEngineFromProvider("llm");
       upStep("simulate", { status: "loading", message: "仿真进行中…", ...(simEng ? { engine: simEng } : {}) });
 
       setEvolutionRunning(true);
@@ -463,10 +458,15 @@ export function useProjectDetail(pid: string) {
       setSelectedRound(null);
       setActiveTab("evolution");
 
-      let sim: SimulationDetailResponse | null = null;
+      const stream = api.streamSimulation(pid, {
+        run_name: name, max_rounds: rounds, provider: "llm", mode: simMode,
+      });
+
+      let rid: string | null = null;
       let processedRound = 0;
+      let totalRounds = 0;
+      let totalEvents = 0;
       let prevRoundGraph: GraphData | null = null;
-      let lastUiRound = -1;
       const entries: EvolutionEntry[] = initialGraph
         ? [{ kind: "initial", title: "初始化图谱",
             summary: `已载入 ${initialGraph.stats?.node_count ?? initialGraph.nodes.length} 个节点与 ${initialGraph.stats?.edge_count ?? initialGraph.edges.length} 条关系，等待第 1 轮交互开始。`,
@@ -475,53 +475,52 @@ export function useProjectDetail(pid: string) {
         : [];
       prevRoundGraph = initialGraph;
 
-      for (let attempt = 0; attempt < 120; attempt++) {
-        try {
-          sim = await api.getSimulation(pid, rid);
-        } catch (err) {
-          throw new Error(`获取仿真详情失败: ${String(err)}`);
-        }
+      for await (const event of stream) {
+        const eventType = (event._event_type || event.type) as string;
 
-        const progressRound = inferLastCompletedRoundNo(sim);
-        const st = String(sim.run.status || "").toLowerCase();
-        const done =
-          st.includes("complete") || st.includes("done") || st.includes("finished") ||
-          st.includes("success") || st.includes("failed") ||
-          (typeof sim.run.max_rounds === "number" && progressRound >= sim.run.max_rounds);
+        if (eventType === "round_completed") {
+          const roundNo = event.round_no as number;
+          const state = (event.state || {}) as Record<string, unknown>;
+          const graphData = graphSnapshotToGraphData(
+            (state.graph_snapshot || {}) as Record<string, unknown>,
+          );
 
-        if (progressRound !== lastUiRound) {
-          lastUiRound = progressRound;
-          upStep("simulate", { status: "loading", message: `仿真进行中... 当前轮 ${progressRound}`, ...(simEng ? { engine: simEng } : {}) });
-        }
-
-        for (let rno = processedRound + 1; rno <= progressRound; rno++) {
-          const rg = await api.getSimulationRoundGraph(pid, rid, rno);
           const prevNodeIds = new Set((prevRoundGraph?.nodes ?? []).map((n) => n.id));
           const prevEdgeIds = new Set((prevRoundGraph?.edges ?? []).map((e) => e.id));
-          const nodesAdded = rg.nodes.filter((n) => !prevNodeIds.has(n.id));
-          const edgesAdded = rg.edges.filter((e) => !prevEdgeIds.has(e.id));
-          const state = sim.states.find((s) => s.round_no === rno);
-          const snapshot = state?.snapshot_json ?? {};
-          const agentStates = getObjectArrayField(snapshot, "agent_states");
-          const cognitionLogs = getObjectArrayField(snapshot, "agent_cognition_logs");
-          const agentBehaviors = mapRoundAgentBehaviors(agentsForSim, agentStates, cognitionLogs);
-          const roundEvents = sim.events.filter((ev) => ev.round_no === rno);
-          entries.push({ kind: "round", round_no: rno, events: roundEvents, agentBehaviors, nodesAdded, edgesAdded });
-          prevRoundGraph = rg;
-          processedRound = rno;
-          setEvolutionGraph(rg);
-          setEvolutionCurrentRound(rno);
-          setEvolutionEntries([...entries]);
-          setSelectedRound(rno);
-        }
+          const nodesAdded = graphData.nodes.filter((n) => !prevNodeIds.has(n.id));
+          const edgesAdded = graphData.edges.filter((e) => !prevEdgeIds.has(e.id));
 
-        setSimulation(sim);
-        if (done) break;
-        await new Promise((res) => setTimeout(res, 1500));
+          const agentStates = (state.agent_states ?? []) as Record<string, unknown>[];
+          const cognitionLogs = (state.agent_cognition_logs ?? []) as Record<string, unknown>[];
+          const agentBehaviors = mapRoundAgentBehaviors(agentsForSim, agentStates, cognitionLogs);
+          const roundEvents = (event.events ?? []) as EvolutionEntry["events"];
+
+          entries.push({ kind: "round", round_no: roundNo, events: roundEvents, agentBehaviors, nodesAdded, edgesAdded });
+          prevRoundGraph = graphData;
+          processedRound = roundNo;
+          totalRounds = roundNo;
+
+          setEvolutionGraph(graphData);
+          setEvolutionCurrentRound(roundNo);
+          setEvolutionEntries([...entries]);
+          setSelectedRound(roundNo);
+          upStep("simulate", { status: "loading", message: `仿真进行中... 当前轮 ${roundNo}`, ...(simEng ? { engine: simEng } : {}) });
+        } else if (eventType === "simulation_result") {
+          const result = (event.result || {}) as Record<string, unknown>;
+          rid = (result.run_id as string) || null;
+          totalEvents = (result.total_events as number) || 0;
+          if (rid) setRunId(rid);
+        } else if (eventType === "error") {
+          throw new Error(event.detail ? String(event.detail) : String(event));
+        }
       }
 
-      if (!sim) throw new Error("仿真轮询被中断（未能获取仿真详情）");
-      upStep("simulate", { status: "done", message: `${inferLastCompletedRoundNo(sim)} 轮 · ${sim.events.length} 事件`, ...(simEng ? { engine: simEng } : {}) });
+      if (!rid) throw new Error("仿真 SSE 流结束但未收到 run_id");
+
+      const sim = await api.getSimulation(pid, rid);
+      const finalRounds = inferLastCompletedRoundNo(sim);
+      upStep("simulate", { status: "done", message: `${finalRounds || totalRounds} 轮 · ${sim.events.length || totalEvents} 事件`, ...(simEng ? { engine: simEng } : {}) });
+      setSimulation(sim);
       try {
         const runs = await api.listSimulations(pid);
         queryClient.setQueryData(["simulationRuns", pid], runs as SimulationRun[]);

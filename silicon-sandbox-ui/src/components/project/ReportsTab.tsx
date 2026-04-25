@@ -32,6 +32,7 @@ interface ReportsTabProps {
   onSetChatAnswer: (v: string | null) => void;
   onDownloadReport: (rid: string, format?: string) => Promise<void>;
   onSendReportChat: () => Promise<void>;
+  onCreateReport: () => Promise<void>;
 }
 
 export function ReportsTab({
@@ -39,7 +40,7 @@ export function ReportsTab({
   chatMessage, chatLoading, chatHistory, chatCitations,
   onSetSelectedReportId, onSetReportType, onSetReportMode, onSetChatMode,
   onSetChatMessage, onSetChatCitations, onSetChatHistory, onSetChatAnswer,
-  onDownloadReport, onSendReportChat,
+  onDownloadReport, onSendReportChat, onCreateReport,
 }: ReportsTabProps) {
   return (
     <>
@@ -53,6 +54,10 @@ export function ReportsTab({
           </div>
         </div>
         <div className="flex items-center gap-2">
+          <Button size="sm" onClick={() => void onCreateReport()} className="h-8 bg-emerald-600 text-white hover:bg-emerald-500">
+            <BarChart3 className="w-3.5 h-3.5 mr-1.5" />
+            生成报告
+          </Button>
           <div className="w-28">
             <Select value={reportType} onValueChange={(v) => onSetReportType(v as "simple" | "detailed")}>
               <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>

@@ -65,6 +65,7 @@ class Settings(BaseSettings):
     app_api_key: str | None = None
 
     sim_incremental_snapshot: bool = True
+    sim_max_rounds: int = 200
 
     model_config = SettingsConfigDict(
         env_file=ROOT_ENV_FILE,

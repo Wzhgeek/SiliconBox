@@ -73,9 +73,9 @@ export function AgentsTab({
               <Input className="h-9 text-xs" value={simNarrative} onChange={(e) => onSetSimNarrative(e.target.value)} placeholder="例如：围绕某个目标的推演论述..." />
             </div>
             <div className="space-y-1 min-w-0">
-              <Label className="text-[10px] text-muted-foreground">轮数（1–10）</Label>
-              <Input className="h-9 text-xs" value={simRoundsInput} onChange={(e) => onSetSimRoundsInput(e.target.value.replace(/\D/g, "").slice(0, 2))}
-                onBlur={() => { const n = Math.max(1, Math.min(10, parseInt(simRoundsInput || "2", 10) || 2)); onSetSimRoundsInput(String(n)); }}
+              <Label className="text-[10px] text-muted-foreground">轮数（最少 1）</Label>
+              <Input className="h-9 text-xs" value={simRoundsInput} onChange={(e) => onSetSimRoundsInput(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                onBlur={() => { const n = Math.max(1, parseInt(simRoundsInput || "2", 10) || 2); onSetSimRoundsInput(String(n)); }}
                 inputMode="numeric" placeholder="2"
               />
             </div>
