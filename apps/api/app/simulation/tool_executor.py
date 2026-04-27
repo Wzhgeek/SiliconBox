@@ -386,6 +386,8 @@ class ToolExecutor:
 
         matched = []
         for state in self._agent_states:
+            if not isinstance(state, dict):
+                continue
             if agent_id and state.get("agent_id") != agent_id:
                 continue
             matched.append({

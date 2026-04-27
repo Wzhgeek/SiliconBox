@@ -1,0 +1,430 @@
+INFO:     Will watch for changes in these directories: ['/Volumes/WorkFile/AIDriver/apps/api']
+INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+INFO:     Started reloader process [87681] using WatchFiles
+INFO:     Started server process [87686]
+INFO:     Waiting for application startup.
+{"timestamp": "2026-04-28 00:12:58,846", "level": "INFO", "request_id": null, "module": "app.main", "message": "Alembic upgrade completed"}
+{"timestamp": "2026-04-28 00:12:58,854", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` has no effect.} {description: `RANGE INDEX index_642a77d5 FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR (n:ProjectGraphNode) ON (n.project_id, n.node_id)'"}
+{"timestamp": "2026-04-28 00:12:58,855", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` has no effect.} {description: `RANGE INDEX index_ac8e1de0 FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR ()-[r:PROJECT_GRAPH_EDGE]-() ON (r.project_id)'"}
+{"timestamp": "2026-04-28 00:12:58,856", "level": "INFO", "request_id": null, "module": "app.db.neo4j", "message": "Neo4j indexes verified/created"}
+INFO:     Application startup complete.
+INFO:     127.0.0.1:51192 - "GET /api/v1/health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51225 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51226 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/documents HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51227 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/entities HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51228 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/agents HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51229 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/graph HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51230 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/timeline HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51240 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations?limit=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51241 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/reports HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51265 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/timeline HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51267 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/graph HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51271 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/entities HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51272 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/agents HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51274 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51275 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/documents HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51280 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/reports HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51282 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations?limit=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51316 - "GET /api/v1/llm/providers HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51317 - "GET /api/v1/llm/models HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51319 - "GET /api/v1/llm/routing-policies HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51320 - "GET /api/v1/llm/routing-candidates HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51322 - "GET /api/v1/llm/providers HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51330 - "GET /api/v1/llm/routing-policies HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51329 - "GET /api/v1/llm/models HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51332 - "GET /api/v1/llm/routing-candidates HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51336 - "POST /api/v1/llm/resolve-preview HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51340 - "POST /api/v1/llm/resolve-preview HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51345 - "POST /api/v1/llm/resolve-preview HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51349 - "POST /api/v1/llm/resolve-preview HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51631 - "GET /api/v1/llm/models HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51632 - "GET /api/v1/llm/providers HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51633 - "GET /api/v1/llm/routing-candidates HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51634 - "GET /api/v1/llm/routing-policies HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51639 - "GET /api/v1/llm/models HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51645 - "GET /api/v1/llm/routing-policies HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51647 - "GET /api/v1/llm/providers HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51656 - "GET /api/v1/llm/routing-candidates HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51667 - "POST /api/v1/llm/resolve-preview HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51666 - "POST /api/v1/llm/resolve-preview HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51671 - "GET /api/v1/observability/llm-calls?limit=400 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51674 - "GET /api/v1/observability/scenario-errors?limit=100 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51678 - "GET /api/v1/llm/routing-candidates HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51685 - "GET /api/v1/llm/models HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51684 - "GET /api/v1/llm/providers HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51688 - "GET /api/v1/llm/routing-policies HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51705 - "GET /api/v1/llm/models HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51710 - "GET /api/v1/observability/scenario-errors?limit=100 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51708 - "GET /api/v1/llm/routing-candidates HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51709 - "GET /api/v1/observability/llm-calls?limit=400 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51717 - "GET /api/v1/llm/providers HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51718 - "GET /api/v1/llm/routing-policies HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51732 - "POST /api/v1/llm/resolve-preview HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51734 - "POST /api/v1/llm/resolve-preview HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51761 - "POST /api/v1/llm/models/d913e787-11c4-41d2-b376-3d70250eccf1/connectivity-test HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51798 - "POST /api/v1/llm/models/ae44eed4-f6b8-47a9-837d-4d0c8306b002/connectivity-test HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51834 - "GET /api/v1/scenarios HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51836 - "GET /api/v1/scenarios HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51863 - "GET /api/v1/scenarios HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51862 - "GET /api/v1/projects HTTP/1.1" 200 OK
+WARNING:  WatchFiles detected changes in 'app/core/config.py'. Reloading...
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [87686]
+INFO:     Started server process [93027]
+INFO:     Waiting for application startup.
+{"timestamp": "2026-04-28 00:19:36,646", "level": "INFO", "request_id": null, "module": "app.main", "message": "Alembic upgrade completed"}
+{"timestamp": "2026-04-28 00:19:36,685", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` has no effect.} {description: `RANGE INDEX index_642a77d5 FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR (n:ProjectGraphNode) ON (n.project_id, n.node_id)'"}
+{"timestamp": "2026-04-28 00:19:36,686", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` has no effect.} {description: `RANGE INDEX index_ac8e1de0 FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR ()-[r:PROJECT_GRAPH_EDGE]-() ON (r.project_id)'"}
+{"timestamp": "2026-04-28 00:19:36,688", "level": "INFO", "request_id": null, "module": "app.db.neo4j", "message": "Neo4j indexes verified/created"}
+INFO:     Application startup complete.
+WARNING:  WatchFiles detected changes in 'app/agents/llm_client.py'. Reloading...
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [93027]
+INFO:     Started server process [93110]
+INFO:     Waiting for application startup.
+{"timestamp": "2026-04-28 00:19:42,443", "level": "INFO", "request_id": null, "module": "app.main", "message": "Alembic upgrade completed"}
+{"timestamp": "2026-04-28 00:19:42,478", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` has no effect.} {description: `RANGE INDEX index_642a77d5 FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR (n:ProjectGraphNode) ON (n.project_id, n.node_id)'"}
+{"timestamp": "2026-04-28 00:19:42,480", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` has no effect.} {description: `RANGE INDEX index_ac8e1de0 FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR ()-[r:PROJECT_GRAPH_EDGE]-() ON (r.project_id)'"}
+{"timestamp": "2026-04-28 00:19:42,482", "level": "INFO", "request_id": null, "module": "app.db.neo4j", "message": "Neo4j indexes verified/created"}
+INFO:     Application startup complete.
+WARNING:  WatchFiles detected changes in 'app/agents/llm_client.py'. Reloading...
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [93110]
+INFO:     Started server process [93483]
+INFO:     Waiting for application startup.
+{"timestamp": "2026-04-28 00:20:10,619", "level": "INFO", "request_id": null, "module": "app.main", "message": "Alembic upgrade completed"}
+{"timestamp": "2026-04-28 00:20:10,656", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` has no effect.} {description: `RANGE INDEX index_642a77d5 FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR (n:ProjectGraphNode) ON (n.project_id, n.node_id)'"}
+{"timestamp": "2026-04-28 00:20:10,657", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` has no effect.} {description: `RANGE INDEX index_ac8e1de0 FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR ()-[r:PROJECT_GRAPH_EDGE]-() ON (r.project_id)'"}
+{"timestamp": "2026-04-28 00:20:10,658", "level": "INFO", "request_id": null, "module": "app.db.neo4j", "message": "Neo4j indexes verified/created"}
+INFO:     Application startup complete.
+WARNING:  WatchFiles detected changes in 'tests/test_2round_verification.py'. Reloading...
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [93483]
+INFO:     Started server process [95394]
+INFO:     Waiting for application startup.
+{"timestamp": "2026-04-28 00:22:33,858", "level": "INFO", "request_id": null, "module": "app.main", "message": "Alembic upgrade completed"}
+{"timestamp": "2026-04-28 00:22:33,896", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` has no effect.} {description: `RANGE INDEX index_642a77d5 FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR (n:ProjectGraphNode) ON (n.project_id, n.node_id)'"}
+{"timestamp": "2026-04-28 00:22:33,898", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` has no effect.} {description: `RANGE INDEX index_ac8e1de0 FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR ()-[r:PROJECT_GRAPH_EDGE]-() ON (r.project_id)'"}
+{"timestamp": "2026-04-28 00:22:33,900", "level": "INFO", "request_id": null, "module": "app.db.neo4j", "message": "Neo4j indexes verified/created"}
+INFO:     Application startup complete.
+WARNING:  WatchFiles detected changes in 'tests/test_2round_verification.py'. Reloading...
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [95394]
+INFO:     Started server process [95662]
+INFO:     Waiting for application startup.
+{"timestamp": "2026-04-28 00:22:51,306", "level": "INFO", "request_id": null, "module": "app.main", "message": "Alembic upgrade completed"}
+{"timestamp": "2026-04-28 00:22:51,430", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` has no effect.} {description: `RANGE INDEX index_642a77d5 FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR (n:ProjectGraphNode) ON (n.project_id, n.node_id)'"}
+{"timestamp": "2026-04-28 00:22:51,434", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` has no effect.} {description: `RANGE INDEX index_ac8e1de0 FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR ()-[r:PROJECT_GRAPH_EDGE]-() ON (r.project_id)'"}
+{"timestamp": "2026-04-28 00:22:51,438", "level": "INFO", "request_id": null, "module": "app.db.neo4j", "message": "Neo4j indexes verified/created"}
+INFO:     Application startup complete.
+WARNING:  WatchFiles detected changes in 'tests/test_2round_verification.py'. Reloading...
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [95662]
+INFO:     Started server process [95964]
+INFO:     Waiting for application startup.
+{"timestamp": "2026-04-28 00:23:12,582", "level": "INFO", "request_id": null, "module": "app.main", "message": "Alembic upgrade completed"}
+{"timestamp": "2026-04-28 00:23:12,638", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` has no effect.} {description: `RANGE INDEX index_642a77d5 FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR (n:ProjectGraphNode) ON (n.project_id, n.node_id)'"}
+{"timestamp": "2026-04-28 00:23:12,649", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` has no effect.} {description: `RANGE INDEX index_ac8e1de0 FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR ()-[r:PROJECT_GRAPH_EDGE]-() ON (r.project_id)'"}
+{"timestamp": "2026-04-28 00:23:12,653", "level": "INFO", "request_id": null, "module": "app.db.neo4j", "message": "Neo4j indexes verified/created"}
+INFO:     Application startup complete.
+INFO:     127.0.0.1:53143 - "GET /api/v1/scenarios HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53141 - "GET /api/v1/projects HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53158 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53162 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/documents HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53163 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/entities HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53166 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/agents HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53167 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/graph HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53168 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/timeline HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53176 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations?limit=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53178 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/reports HTTP/1.1" 200 OK
+WARNING:  WatchFiles detected changes in 'app/agents/context_builder.py'. Reloading...
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [95964]
+INFO:     Started server process [4395]
+INFO:     Waiting for application startup.
+{"timestamp": "2026-04-28 00:32:58,990", "level": "INFO", "request_id": null, "module": "app.main", "message": "Alembic upgrade completed"}
+{"timestamp": "2026-04-28 00:32:59,025", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` has no effect.} {description: `RANGE INDEX index_642a77d5 FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR (n:ProjectGraphNode) ON (n.project_id, n.node_id)'"}
+{"timestamp": "2026-04-28 00:32:59,026", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` has no effect.} {description: `RANGE INDEX index_ac8e1de0 FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR ()-[r:PROJECT_GRAPH_EDGE]-() ON (r.project_id)'"}
+{"timestamp": "2026-04-28 00:32:59,028", "level": "INFO", "request_id": null, "module": "app.db.neo4j", "message": "Neo4j indexes verified/created"}
+INFO:     Application startup complete.
+WARNING:  WatchFiles detected changes in 'app/simulation/state_updater.py'. Reloading...
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [4395]
+INFO:     Started server process [4592]
+INFO:     Waiting for application startup.
+{"timestamp": "2026-04-28 00:33:12,877", "level": "INFO", "request_id": null, "module": "app.main", "message": "Alembic upgrade completed"}
+{"timestamp": "2026-04-28 00:33:12,905", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` has no effect.} {description: `RANGE INDEX index_642a77d5 FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR (n:ProjectGraphNode) ON (n.project_id, n.node_id)'"}
+{"timestamp": "2026-04-28 00:33:12,906", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` has no effect.} {description: `RANGE INDEX index_ac8e1de0 FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR ()-[r:PROJECT_GRAPH_EDGE]-() ON (r.project_id)'"}
+{"timestamp": "2026-04-28 00:33:12,907", "level": "INFO", "request_id": null, "module": "app.db.neo4j", "message": "Neo4j indexes verified/created"}
+INFO:     Application startup complete.
+WARNING:  WatchFiles detected changes in 'app/simulation/state_updater.py'. Reloading...
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [4592]
+INFO:     Started server process [4644]
+INFO:     Waiting for application startup.
+{"timestamp": "2026-04-28 00:33:15,798", "level": "INFO", "request_id": null, "module": "app.main", "message": "Alembic upgrade completed"}
+{"timestamp": "2026-04-28 00:33:15,810", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` has no effect.} {description: `RANGE INDEX index_642a77d5 FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR (n:ProjectGraphNode) ON (n.project_id, n.node_id)'"}
+{"timestamp": "2026-04-28 00:33:15,813", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` has no effect.} {description: `RANGE INDEX index_ac8e1de0 FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR ()-[r:PROJECT_GRAPH_EDGE]-() ON (r.project_id)'"}
+{"timestamp": "2026-04-28 00:33:15,816", "level": "INFO", "request_id": null, "module": "app.db.neo4j", "message": "Neo4j indexes verified/created"}
+INFO:     Application startup complete.
+WARNING:  WatchFiles detected changes in 'app/simulation/state_updater.py'. Reloading...
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [4644]
+INFO:     Started server process [4695]
+INFO:     Waiting for application startup.
+{"timestamp": "2026-04-28 00:33:19,410", "level": "INFO", "request_id": null, "module": "app.main", "message": "Alembic upgrade completed"}
+{"timestamp": "2026-04-28 00:33:19,422", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` has no effect.} {description: `RANGE INDEX index_642a77d5 FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR (n:ProjectGraphNode) ON (n.project_id, n.node_id)'"}
+{"timestamp": "2026-04-28 00:33:19,424", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` has no effect.} {description: `RANGE INDEX index_ac8e1de0 FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR ()-[r:PROJECT_GRAPH_EDGE]-() ON (r.project_id)'"}
+{"timestamp": "2026-04-28 00:33:19,426", "level": "INFO", "request_id": null, "module": "app.db.neo4j", "message": "Neo4j indexes verified/created"}
+INFO:     Application startup complete.
+WARNING:  WatchFiles detected changes in 'app/services/report_service.py'. Reloading...
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [4695]
+INFO:     Started server process [4822]
+INFO:     Waiting for application startup.
+{"timestamp": "2026-04-28 00:33:28,731", "level": "INFO", "request_id": null, "module": "app.main", "message": "Alembic upgrade completed"}
+{"timestamp": "2026-04-28 00:33:28,758", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` has no effect.} {description: `RANGE INDEX index_642a77d5 FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR (n:ProjectGraphNode) ON (n.project_id, n.node_id)'"}
+{"timestamp": "2026-04-28 00:33:28,761", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` has no effect.} {description: `RANGE INDEX index_ac8e1de0 FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR ()-[r:PROJECT_GRAPH_EDGE]-() ON (r.project_id)'"}
+{"timestamp": "2026-04-28 00:33:28,763", "level": "INFO", "request_id": null, "module": "app.db.neo4j", "message": "Neo4j indexes verified/created"}
+INFO:     Application startup complete.
+WARNING:  WatchFiles detected changes in 'app/services/report_service.py'. Reloading...
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [4822]
+INFO:     Started server process [4966]
+INFO:     Waiting for application startup.
+{"timestamp": "2026-04-28 00:33:38,284", "level": "INFO", "request_id": null, "module": "app.main", "message": "Alembic upgrade completed"}
+{"timestamp": "2026-04-28 00:33:38,300", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` has no effect.} {description: `RANGE INDEX index_642a77d5 FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR (n:ProjectGraphNode) ON (n.project_id, n.node_id)'"}
+{"timestamp": "2026-04-28 00:33:38,302", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` has no effect.} {description: `RANGE INDEX index_ac8e1de0 FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR ()-[r:PROJECT_GRAPH_EDGE]-() ON (r.project_id)'"}
+{"timestamp": "2026-04-28 00:33:38,304", "level": "INFO", "request_id": null, "module": "app.db.neo4j", "message": "Neo4j indexes verified/created"}
+INFO:     Application startup complete.
+WARNING:  WatchFiles detected changes in 'app/services/report_service.py'. Reloading...
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [4966]
+INFO:     Started server process [5068]
+INFO:     Waiting for application startup.
+{"timestamp": "2026-04-28 00:33:45,270", "level": "INFO", "request_id": null, "module": "app.main", "message": "Alembic upgrade completed"}
+{"timestamp": "2026-04-28 00:33:45,300", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` has no effect.} {description: `RANGE INDEX index_642a77d5 FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR (n:ProjectGraphNode) ON (n.project_id, n.node_id)'"}
+{"timestamp": "2026-04-28 00:33:45,302", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` has no effect.} {description: `RANGE INDEX index_ac8e1de0 FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR ()-[r:PROJECT_GRAPH_EDGE]-() ON (r.project_id)'"}
+{"timestamp": "2026-04-28 00:33:45,304", "level": "INFO", "request_id": null, "module": "app.db.neo4j", "message": "Neo4j indexes verified/created"}
+INFO:     Application startup complete.
+WARNING:  WatchFiles detected changes in 'app/simulation/event_engine.py'. Reloading...
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [5068]
+INFO:     Started server process [5270]
+INFO:     Waiting for application startup.
+{"timestamp": "2026-04-28 00:34:00,088", "level": "INFO", "request_id": null, "module": "app.main", "message": "Alembic upgrade completed"}
+{"timestamp": "2026-04-28 00:34:00,104", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` has no effect.} {description: `RANGE INDEX index_642a77d5 FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR (n:ProjectGraphNode) ON (n.project_id, n.node_id)'"}
+{"timestamp": "2026-04-28 00:34:00,110", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` has no effect.} {description: `RANGE INDEX index_ac8e1de0 FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR ()-[r:PROJECT_GRAPH_EDGE]-() ON (r.project_id)'"}
+{"timestamp": "2026-04-28 00:34:00,118", "level": "INFO", "request_id": null, "module": "app.db.neo4j", "message": "Neo4j indexes verified/created"}
+INFO:     Application startup complete.
+WARNING:  WatchFiles detected changes in 'app/services/report_service.py'. Reloading...
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [5270]
+INFO:     Started server process [5500]
+INFO:     Waiting for application startup.
+{"timestamp": "2026-04-28 00:34:16,536", "level": "INFO", "request_id": null, "module": "app.main", "message": "Alembic upgrade completed"}
+{"timestamp": "2026-04-28 00:34:16,567", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` has no effect.} {description: `RANGE INDEX index_642a77d5 FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR (n:ProjectGraphNode) ON (n.project_id, n.node_id)'"}
+{"timestamp": "2026-04-28 00:34:16,569", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` has no effect.} {description: `RANGE INDEX index_ac8e1de0 FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR ()-[r:PROJECT_GRAPH_EDGE]-() ON (r.project_id)'"}
+{"timestamp": "2026-04-28 00:34:16,570", "level": "INFO", "request_id": null, "module": "app.db.neo4j", "message": "Neo4j indexes verified/created"}
+INFO:     Application startup complete.
+WARNING:  WatchFiles detected changes in 'app/services/report_service.py'. Reloading...
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [5500]
+INFO:     Started server process [5651]
+INFO:     Waiting for application startup.
+{"timestamp": "2026-04-28 00:34:27,666", "level": "INFO", "request_id": null, "module": "app.main", "message": "Alembic upgrade completed"}
+{"timestamp": "2026-04-28 00:34:27,699", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` has no effect.} {description: `RANGE INDEX index_642a77d5 FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR (n:ProjectGraphNode) ON (n.project_id, n.node_id)'"}
+{"timestamp": "2026-04-28 00:34:27,700", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` has no effect.} {description: `RANGE INDEX index_ac8e1de0 FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR ()-[r:PROJECT_GRAPH_EDGE]-() ON (r.project_id)'"}
+{"timestamp": "2026-04-28 00:34:27,701", "level": "INFO", "request_id": null, "module": "app.db.neo4j", "message": "Neo4j indexes verified/created"}
+INFO:     Application startup complete.
+INFO:     127.0.0.1:53618 - "POST /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/stream HTTP/1.1" 200 OK
+{"timestamp": "2026-04-28 00:37:32,895", "level": "WARNING", "request_id": null, "module": "app.simulation.orchestrator", "message": "Neo4j sync dispatch failed for round 1 (non-blocking)"}
+{"timestamp": "2026-04-28 00:40:41,582", "level": "WARNING", "request_id": null, "module": "app.simulation.graph_judge_engine", "message": "LLM judgment failed for project_id=871f6506-d495-451b-b246-c42828e5db73, falling back to existing graph edges: RuntimeError: all_llm_candidates_failed: volcengine/doubao-seed-2-0-mini-260215: RuntimeError: TimeoutError: request timed out | volcengine/doubao-seed-2-0-mini-260215: RuntimeError: TimeoutError: request timed out"}
+{"timestamp": "2026-04-28 00:40:41,585", "level": "WARNING", "request_id": null, "module": "app.simulation.orchestrator", "message": "Neo4j sync dispatch failed for round 2 (non-blocking)"}
+{"timestamp": "2026-04-28 00:42:09,076", "level": "WARNING", "request_id": null, "module": "app.simulation.orchestrator", "message": "Neo4j sync dispatch failed for round 3 (non-blocking)"}
+{"timestamp": "2026-04-28 00:44:04,816", "level": "WARNING", "request_id": null, "module": "app.simulation.orchestrator", "message": "Neo4j sync dispatch failed for round 4 (non-blocking)"}
+INFO:     127.0.0.1:54507 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54511 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations?limit=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54515 - "POST /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/reports HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54555 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561/graph/rounds/4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54559 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/reports HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54563 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations?limit=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54577 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561/graph/rounds/1 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54588 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561/graph/rounds/2 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54600 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561/graph/rounds/3 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54607 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561/graph/rounds/4 HTTP/1.1" 200 OK
+WARNING:  WatchFiles detected changes in 'app/simulation/orchestrator.py'. Reloading...
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [5651]
+INFO:     Started server process [15243]
+INFO:     Waiting for application startup.
+{"timestamp": "2026-04-28 00:46:21,066", "level": "INFO", "request_id": null, "module": "app.main", "message": "Alembic upgrade completed"}
+{"timestamp": "2026-04-28 00:46:21,179", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` has no effect.} {description: `RANGE INDEX index_642a77d5 FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR (n:ProjectGraphNode) ON (n.project_id, n.node_id)'"}
+{"timestamp": "2026-04-28 00:46:21,181", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` has no effect.} {description: `RANGE INDEX index_ac8e1de0 FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR ()-[r:PROJECT_GRAPH_EDGE]-() ON (r.project_id)'"}
+{"timestamp": "2026-04-28 00:46:21,184", "level": "INFO", "request_id": null, "module": "app.db.neo4j", "message": "Neo4j indexes verified/created"}
+INFO:     Application startup complete.
+WARNING:  WatchFiles detected changes in 'app/core/config.py'. Reloading...
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [15243]
+INFO:     Started server process [15817]
+INFO:     Waiting for application startup.
+{"timestamp": "2026-04-28 00:47:02,223", "level": "INFO", "request_id": null, "module": "app.main", "message": "Alembic upgrade completed"}
+{"timestamp": "2026-04-28 00:47:02,254", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` has no effect.} {description: `RANGE INDEX index_642a77d5 FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR (n:ProjectGraphNode) ON (n.project_id, n.node_id)'"}
+{"timestamp": "2026-04-28 00:47:02,256", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` has no effect.} {description: `RANGE INDEX index_ac8e1de0 FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR ()-[r:PROJECT_GRAPH_EDGE]-() ON (r.project_id)'"}
+{"timestamp": "2026-04-28 00:47:02,257", "level": "INFO", "request_id": null, "module": "app.db.neo4j", "message": "Neo4j indexes verified/created"}
+INFO:     Application startup complete.
+INFO:     127.0.0.1:54957 - "GET /api/v1/scenarios HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54959 - "GET /api/v1/projects HTTP/1.1" 200 OK
+WARNING:  WatchFiles detected changes in 'app/core/config.py'. Reloading...
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [15817]
+INFO:     Started server process [18368]
+INFO:     Waiting for application startup.
+{"timestamp": "2026-04-28 00:50:13,553", "level": "INFO", "request_id": null, "module": "app.main", "message": "Alembic upgrade completed"}
+{"timestamp": "2026-04-28 00:50:13,586", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` has no effect.} {description: `RANGE INDEX index_642a77d5 FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR (n:ProjectGraphNode) ON (n.project_id, n.node_id)'"}
+{"timestamp": "2026-04-28 00:50:13,588", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` has no effect.} {description: `RANGE INDEX index_ac8e1de0 FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR ()-[r:PROJECT_GRAPH_EDGE]-() ON (r.project_id)'"}
+{"timestamp": "2026-04-28 00:50:13,589", "level": "INFO", "request_id": null, "module": "app.db.neo4j", "message": "Neo4j indexes verified/created"}
+INFO:     Application startup complete.
+WARNING:  WatchFiles detected changes in 'tests/test_simulation_regression.py'. Reloading...
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [18368]
+INFO:     Started server process [19247]
+INFO:     Waiting for application startup.
+{"timestamp": "2026-04-28 00:51:16,280", "level": "INFO", "request_id": null, "module": "app.main", "message": "Alembic upgrade completed"}
+{"timestamp": "2026-04-28 00:51:16,316", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` has no effect.} {description: `RANGE INDEX index_642a77d5 FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR (n:ProjectGraphNode) ON (n.project_id, n.node_id)'"}
+{"timestamp": "2026-04-28 00:51:16,318", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` has no effect.} {description: `RANGE INDEX index_ac8e1de0 FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR ()-[r:PROJECT_GRAPH_EDGE]-() ON (r.project_id)'"}
+{"timestamp": "2026-04-28 00:51:16,320", "level": "INFO", "request_id": null, "module": "app.db.neo4j", "message": "Neo4j indexes verified/created"}
+INFO:     Application startup complete.
+WARNING:  WatchFiles detected changes in 'tests/test_neo4j_sync.py'. Reloading...
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [19247]
+INFO:     Started server process [19756]
+INFO:     Waiting for application startup.
+{"timestamp": "2026-04-28 00:51:54,903", "level": "INFO", "request_id": null, "module": "app.main", "message": "Alembic upgrade completed"}
+{"timestamp": "2026-04-28 00:51:54,936", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` has no effect.} {description: `RANGE INDEX index_642a77d5 FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR (n:ProjectGraphNode) ON (n.project_id, n.node_id)'"}
+{"timestamp": "2026-04-28 00:51:54,938", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` has no effect.} {description: `RANGE INDEX index_ac8e1de0 FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR ()-[r:PROJECT_GRAPH_EDGE]-() ON (r.project_id)'"}
+{"timestamp": "2026-04-28 00:51:54,939", "level": "INFO", "request_id": null, "module": "app.db.neo4j", "message": "Neo4j indexes verified/created"}
+INFO:     Application startup complete.
+WARNING:  WatchFiles detected changes in 'tests/test_simulation_regression.py'. Reloading...
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [19756]
+INFO:     Started server process [20187]
+INFO:     Waiting for application startup.
+{"timestamp": "2026-04-28 00:52:24,358", "level": "INFO", "request_id": null, "module": "app.main", "message": "Alembic upgrade completed"}
+{"timestamp": "2026-04-28 00:52:24,399", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` has no effect.} {description: `RANGE INDEX index_642a77d5 FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR (n:ProjectGraphNode) ON (n.project_id, n.node_id)'"}
+{"timestamp": "2026-04-28 00:52:24,402", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` has no effect.} {description: `RANGE INDEX index_ac8e1de0 FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR ()-[r:PROJECT_GRAPH_EDGE]-() ON (r.project_id)'"}
+{"timestamp": "2026-04-28 00:52:24,404", "level": "INFO", "request_id": null, "module": "app.db.neo4j", "message": "Neo4j indexes verified/created"}
+INFO:     Application startup complete.
+WARNING:  WatchFiles detected changes in 'tests/test_neo4j_sync.py'. Reloading...
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [20187]
+INFO:     Started server process [20538]
+INFO:     Waiting for application startup.
+{"timestamp": "2026-04-28 00:52:47,276", "level": "INFO", "request_id": null, "module": "app.main", "message": "Alembic upgrade completed"}
+{"timestamp": "2026-04-28 00:52:47,305", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` has no effect.} {description: `RANGE INDEX index_642a77d5 FOR (e:ProjectGraphNode) ON (e.project_id, e.node_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR (n:ProjectGraphNode) ON (n.project_id, n.node_id)'"}
+{"timestamp": "2026-04-28 00:52:47,306", "level": "INFO", "request_id": null, "module": "neo4j.notifications", "message": "Received notification from DBMS server: {severity: INFORMATION} {code: Neo.ClientNotification.Schema.IndexOrConstraintAlreadyExists} {category: SCHEMA} {title: `CREATE RANGE INDEX IF NOT EXISTS FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` has no effect.} {description: `RANGE INDEX index_ac8e1de0 FOR ()-[e:PROJECT_GRAPH_EDGE]-() ON (e.project_id)` already exists.} {position: None} for query: 'CREATE INDEX IF NOT EXISTS FOR ()-[r:PROJECT_GRAPH_EDGE]-() ON (r.project_id)'"}
+{"timestamp": "2026-04-28 00:52:47,307", "level": "INFO", "request_id": null, "module": "app.db.neo4j", "message": "Neo4j indexes verified/created"}
+INFO:     Application startup complete.
+INFO:     127.0.0.1:55511 - "POST /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/stream HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55919 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561/graph/rounds/1 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55923 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561/graph/rounds/2 HTTP/1.1" 200 OK
+{"timestamp": "2026-04-28 01:01:42,940", "level": "WARNING", "request_id": null, "module": "app.simulation.tool_executor", "message": "Tool check_status failed: 'str' object has no attribute 'get'"}
+INFO:     127.0.0.1:56464 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561/graph/rounds/4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56730 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561/graph/rounds/5 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56990 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561/graph/rounds/5 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56994 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561/graph/rounds/5 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57000 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561/graph/rounds/5 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57004 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561/graph/rounds/4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57012 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561/graph/rounds/4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57021 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561/graph/rounds/4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57035 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561/graph/rounds/6 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57044 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561/graph/rounds/6 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57048 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561/graph/rounds/6 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57056 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561/graph/rounds/1 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57076 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561/graph/rounds/2 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57080 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561/graph/rounds/3 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57085 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561/graph/rounds/4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57113 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561/graph/rounds/5 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57117 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561/graph/rounds/5 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57121 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561/graph/rounds/5 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57130 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561/graph/rounds/5 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57153 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561/graph/rounds/5 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57157 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561/graph/rounds/4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57162 - "GET /api/v1/scenarios HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57165 - "GET /api/v1/projects HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57169 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561/graph/rounds/6 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57176 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561/graph/rounds/6 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57180 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561/graph/rounds/6 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57184 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561/graph/rounds/6 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57205 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561/graph/rounds/6 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57445 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561/graph/rounds/8 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57476 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561/graph/rounds/9 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57485 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/826e951a-1754-4228-8fd1-ea38c88b2561/graph/rounds/8 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57489 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/27d68ccc-940d-4570-b3b7-fdeb7ccad067 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57493 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/27d68ccc-940d-4570-b3b7-fdeb7ccad067/graph/rounds/4 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57497 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations?limit=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57501 - "POST /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/reports HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57572 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/27d68ccc-940d-4570-b3b7-fdeb7ccad067/graph/rounds/9 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57584 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/reports HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57585 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/27d68ccc-940d-4570-b3b7-fdeb7ccad067/graph/rounds/9 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57589 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/27d68ccc-940d-4570-b3b7-fdeb7ccad067/graph/rounds/9 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57593 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations?limit=50 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57597 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/27d68ccc-940d-4570-b3b7-fdeb7ccad067/graph/rounds/9 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57606 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/27d68ccc-940d-4570-b3b7-fdeb7ccad067/graph/rounds/9 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57638 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/27d68ccc-940d-4570-b3b7-fdeb7ccad067/graph/rounds/8 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57647 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/27d68ccc-940d-4570-b3b7-fdeb7ccad067/graph/rounds/8 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57651 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/27d68ccc-940d-4570-b3b7-fdeb7ccad067/graph/rounds/8 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57655 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/27d68ccc-940d-4570-b3b7-fdeb7ccad067/graph/rounds/8 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57723 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/27d68ccc-940d-4570-b3b7-fdeb7ccad067/graph/rounds/8 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57728 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/27d68ccc-940d-4570-b3b7-fdeb7ccad067/graph/rounds/9 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57742 - "POST /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/reports HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57776 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/reports HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57840 - "POST /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/reports/ef2d87ff-949f-4872-93cd-6a98c6a44db4/chat/stream HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57925 - "POST /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/reports/ef2d87ff-949f-4872-93cd-6a98c6a44db4/chat/stream HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57961 - "GET /api/v1/projects/871f6506-d495-451b-b246-c42828e5db73/simulations/27d68ccc-940d-4570-b3b7-fdeb7ccad067/graph/rounds/9 HTTP/1.1" 200 OK

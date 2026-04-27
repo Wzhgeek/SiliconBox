@@ -42,8 +42,8 @@ def graph_traverse_nodes(
         # Only traverse if start node exists
         if start_node:
             result = tx.run(
-                """
-                MATCH path = (start:ProjectGraphNode {project_id: $project_id, node_id: $node_id})-[:PROJECT_GRAPH_EDGE*1..$hops]-(other:ProjectGraphNode)
+                f"""
+                MATCH path = (start:ProjectGraphNode {{project_id: $project_id, node_id: $node_id}})-[:PROJECT_GRAPH_EDGE*1..{hops}]-(other:ProjectGraphNode)
                 WHERE ALL(n IN nodes(path) WHERE n.project_id = $project_id)
                 WITH path, other
                 LIMIT $max_results

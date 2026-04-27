@@ -54,6 +54,8 @@ class Settings(BaseSettings):
     llm_timeout_seconds: int = 20
     # 抽取图谱单次 LLM 调用往往返回大段 JSON，易超过默认 llm_timeout_seconds
     llm_extract_timeout_seconds: int = 180
+    # 仿真推演全链路（plan/decision/reflection/dialogue/graph_judge）超时
+    llm_simulation_timeout_seconds: int = 180
     llm_max_retries: int = 1
     # 单次请求合并的文档篇数；常见「少量中等文档」可一次问完，极多篇再改小或调上下文
     llm_extract_batch_size: int = 32

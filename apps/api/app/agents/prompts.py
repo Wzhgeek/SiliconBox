@@ -262,11 +262,11 @@ def build_plot_development_prompt(
         "\n\n"
         "直接输出 JSON，不需要额外解释。格式："
         '{"events":[{"event_code":"plot_dev_001","title":"...","description":"...",'
-        '"event_type":"external_clue","importance_score":0.85,"related_entity_ids":[]}],'
+        '"event_type":"external_clue","importance_score":0.85,"related_entity_ids":["<已知人物名称>"]}],'
         '"rationale":"..."}'
         "\nevent_code 以 plot_dev_ 开头接序号（plot_dev_001、plot_dev_002 等）。"
         "\nevent_type 可选：external_clue / new_witness / new_evidence / media_disclosure / external_intervention。"
-        "\nrelated_entity_ids 填写该事件涉及到的已存在实体的 ID（如果不涉及已有实体则为空数组）。"
+        "\n【重要】related_entity_ids 必须填写至少一个已有实体的名称（非 ID）。事件必须能关联到已知人物或组织，否则无法出现在图谱中。使用上方「当前已有实体」列表中-后面的名称。"
     )
 
 

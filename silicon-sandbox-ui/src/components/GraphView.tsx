@@ -204,10 +204,19 @@ export default function GraphView({
       if (!newEdgeIds.has(String(e.id()))) e.remove();
     }
 
-    // Add new elements.
+    // Add new elements (nodes first, then edges — but filter edges whose
+    // source/target nodes don't exist in the graph to prevent Cytoscape from
+    // crashing with "Can not create edge ... with nonexistant target").
     const nodesToAdd = graph.nodes.filter((n) => !existingNodeIds.has(String(n.id))).map(toNode);
-    const edgesToAdd = graph.edges.filter((e) => !existingEdgeIds.has(String(e.id))).map(toEdge);
     if (nodesToAdd.length > 0) cy.add(nodesToAdd);
+    // Build the set of all known node IDs to validate edges against.
+    const validNodeIds = new Set<string>();
+    cy.nodes().forEach((n) => validNodeIds.add(String(n.id())));
+    nodesToAdd.forEach((n) => validNodeIds.add(String(n.data?.id ?? "")));
+    const edgesToAdd = graph.edges
+      .filter((e) => !existingEdgeIds.has(String(e.id)))
+      .filter((e) => validNodeIds.has(String(e.source)) && validNodeIds.has(String(e.target)))
+      .map(toEdge);
     if (edgesToAdd.length > 0) cy.add(edgesToAdd);
 
     // Restore stable positions for known nodes.

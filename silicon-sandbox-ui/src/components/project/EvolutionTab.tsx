@@ -119,8 +119,8 @@ export function EvolutionTab({
                         <div>
                           <div className="text-xs uppercase tracking-wider text-muted-foreground mb-2">事件</div>
                           <div className="space-y-2">
-                            {entry.events.map((ev) => (
-                              <Card key={ev.id}><CardContent className="p-3">
+                            {entry.events.map((ev, idx) => (
+                              <Card key={ev.id || (ev as Record<string, unknown>).event_code || `ev-${idx}`}><CardContent className="p-3">
                                 <div className="flex items-start justify-between gap-3">
                                   <div className="min-w-0">
                                     <div className="text-sm font-medium">{ev.title}</div>

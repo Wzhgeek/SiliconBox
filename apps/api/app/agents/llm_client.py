@@ -201,12 +201,14 @@ class AdapterBackedLLM:
         )
 
     def invoke(self, prompt: str) -> SimpleLLMResponse:
+        import time as _time
+
         errors: list[str] = []
         for idx, candidate in enumerate(self.candidates):
             adapter = get_adapter_for_transport(candidate.transport_kind, candidate.provider_kind)
             cfg = self._candidate_request(candidate)
             retries = max(int(candidate.max_retries), 0)
-            for _ in range(retries + 1):
+            for attempt in range(retries + 1):
                 try:
                     resp = adapter.invoke(prompt, cfg)
                     self.last_used = candidate
@@ -228,6 +230,8 @@ class AdapterBackedLLM:
                     )
                 except Exception as exc:  # noqa: BLE001
                     errors.append(f"{candidate.provider_name}/{candidate.model}: {type(exc).__name__}: {exc}")
+                    if attempt < retries:
+                        _time.sleep(2.0 * (attempt + 1))
                     continue
         raise RuntimeError("all_llm_candidates_failed: " + " | ".join(errors[-5:]))
 
@@ -409,12 +413,15 @@ def _get_llm(task: LLMTask, project_key: str, mode_key: str) -> AdapterBackedLLM
     if not candidates:
         return None
 
-    # Boost timeout for extraction-like workloads.
+    # Boost timeout for extraction-like and simulation workloads.
     boosted: list[ResolvedLLMConfig] = []
+    _sim_tasks = {"simulation_plan", "simulation_decision", "simulation_reflection", "dialogue", "graph_judge"}
     for candidate in candidates:
         timeout_sec = candidate.timeout_seconds
         if task in {"extract", "extract_graph", "extract_timeline", "agent_init"}:
             timeout_sec = max(timeout_sec, settings.llm_extract_timeout_seconds)
+        if task in _sim_tasks:
+            timeout_sec = max(timeout_sec, settings.llm_simulation_timeout_seconds)
         boosted.append(
             ResolvedLLMConfig(
                 source=candidate.source,

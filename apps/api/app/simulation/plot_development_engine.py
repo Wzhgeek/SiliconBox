@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import uuid
 from typing import TYPE_CHECKING
 
@@ -68,14 +69,66 @@ class PlotDevelopmentEngine:
         if not parsed.events:
             return []
 
-        # Build entity name→ID lookup to resolve LLM output entity references
-        entity_name_to_id: dict[str, str] = {}
+        # Build entity name→ID lookup with fuzzy matching support.
+        # Also track all person-type entity IDs as fallback targets.
+        entity_records: list[dict] = []  # {"id", "label", "type"}
+        exact_map: dict[str, str] = {}   # normalized_label → id
         for node in (current_state.graph_snapshot or {}).get("nodes", []):
             label = (node.get("label") or "").strip()
             node_id = (node.get("id") or "").strip()
+            ntype = (node.get("type") or "").strip()
             if label and node_id:
-                entity_name_to_id[label] = node_id
-                entity_name_to_id[label.lower()] = node_id
+                entity_records.append({"id": node_id, "label": label, "type": ntype})
+                exact_map[label.lower()] = node_id
+
+        def _resolve_entity_ids(raw_ids: list[str], event_title: str, event_desc: str) -> list[str]:
+            """Resolve entity references via exact → substring → description-scan fallback.
+
+            Returns never-empty list of valid entity IDs that exist in the graph.
+            """
+            resolved: list[str] = []
+            # Pass 1: UUID-like or exact-name match
+            for raw in (raw_ids or []):
+                if _looks_like_uuid(raw):
+                    resolved.append(raw)
+                    continue
+                eid = exact_map.get(raw.lower())
+                if eid and eid not in resolved:
+                    resolved.append(eid)
+            if resolved:
+                return resolved
+
+            # Pass 2: substring match — check if any LLM-provided name string
+            # appears inside a known entity label or vice versa.
+            for raw in (raw_ids or []):
+                raw_lower = raw.lower()
+                for rec in entity_records:
+                    label_lower = rec["label"].lower()
+                    if raw_lower in label_lower or label_lower in raw_lower:
+                        if rec["id"] not in resolved:
+                            resolved.append(rec["id"])
+                        break
+            if resolved:
+                return resolved
+
+            # Pass 3: scan event title+description for known entity labels.
+            scan_text = f"{event_title} {event_desc}".lower()
+            for rec in entity_records:
+                label_lower = rec["label"].lower()
+                if len(label_lower) >= 2 and label_lower in scan_text:
+                    if rec["id"] not in resolved:
+                        resolved.append(rec["id"])
+            if resolved:
+                return resolved
+
+            # Pass 4: fallback — connect the event to the first person-type entity.
+            # An event with zero connections is invisible in the graph and
+            # provides no navigable context for agents.
+            for rec in entity_records:
+                if rec.get("type") == "person" and rec.get("id"):
+                    resolved.append(rec["id"])
+                    break
+            return resolved
 
         events: list[dict] = []
         for index, plot_event in enumerate(parsed.events, start=1):
@@ -103,15 +156,11 @@ class PlotDevelopmentEngine:
                 intervention_context={},
                 rule_notes=["plot_development_event"],
             )
-            # Resolve LLM-provided entity references to actual entity IDs
-            resolved_ids: list[str] = []
-            for eid in (plot_event.related_entity_ids or []):
-                if _looks_like_uuid(eid):
-                    resolved_ids.append(eid)
-                elif eid in entity_name_to_id:
-                    resolved_ids.append(entity_name_to_id[eid])
-                elif eid.lower() in entity_name_to_id:
-                    resolved_ids.append(entity_name_to_id[eid.lower()])
+            resolved_ids = _resolve_entity_ids(
+                raw_ids=plot_event.related_entity_ids or [],
+                event_title=plot_event.title or "",
+                event_desc=plot_event.description or "",
+            )
             events.append(
                 {
                     "event_code_suffix": f"pd_{round_no:02d}_{index:02d}",
@@ -122,7 +171,7 @@ class PlotDevelopmentEngine:
                     "importance_score": round(
                         min(0.95, max(0.3, plot_event.importance_score)), 2
                     ),
-                    "related_entity_ids": resolved_ids or list(plot_event.related_entity_ids or []),
+                    "related_entity_ids": resolved_ids,
                     "payload_json": payload.to_dict(),
                 }
             )

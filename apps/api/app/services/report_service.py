@@ -547,7 +547,7 @@ class ReportService:
         template_version = str((report_json.get("presentation") or {}).get("template_version") or "")
         if template_version == "llm_single_pass_report_v1":
             lines = [
-                report_json.get("presentation", {}).get("report_heading") or f"# {report_json['project']['name']} 报告",
+                report_json.get("presentation", {}).get("report_heading") or f"# {report_json.get('project', {}).get('name', '项目')} 报告",
                 "",
                 "## 摘要",
                 report_json.get("executive_summary", {}).get("headline") or "",
@@ -576,10 +576,10 @@ class ReportService:
             return "\n".join(lines)
 
         lines = [
-            report_json.get("presentation", {}).get("report_heading") or f"# {report_json['project']['name']} 报告",
+            report_json.get("presentation", {}).get("report_heading") or f"# {report_json.get('project', {}).get('name', '项目')} 报告",
             "",
             "## 执行摘要",
-            report_json["executive_summary"]["headline"],
+            report_json.get("executive_summary", {}).get("headline") or "",
             "",
             report_json["executive_summary"].get("summary") or "",
             "",
@@ -801,7 +801,16 @@ class ReportService:
                 )
             except Exception as exc:  # noqa: PERF203
                 last_error = exc
-        raise RuntimeError(f"report_section_llm_failed[{section_name}]: {type(last_error).__name__}: {last_error}")
+        logger.warning(
+            "Report section %s failed after all retry modes: %s",
+            section_name, last_error,
+        )
+        fallback = _section_fallback(section_name)
+        return (
+            fallback,
+            {"provider": "fallback", "model": "template", "mode": "fallback", "error": str(last_error or "")},
+            {"section": section_name, "task": task, "mode": "fallback", "error": type(last_error).__name__ if last_error else "unknown"},
+        )
 
     def _report_section_modes(self, requested_mode: str | None) -> list[str]:
         normalized_requested = (requested_mode or "fast").strip() or "fast"
@@ -957,7 +966,7 @@ class ReportService:
             turning = report_json.get("key_turning_points", [])[:2]
             if turning:
                 return "关键转折主要集中在 " + "，".join(
-                    f"第{item.get('round_no')}轮的 {item.get('event_code')}" for item in turning
+                    f"第{item.get('round_no') or '—'}轮的 {item.get('event_code') or '—'}" for item in turning
                 ) + "。"
         if "agent" in message.lower() or "角色" in message:
             items = report_json.get("agent_analysis", [])[:3]
@@ -1132,3 +1141,18 @@ def _wrap_by_characters(text: str, max_width: float, font_name: str, font_size: 
     if current or not out:
         out.append(current)
     return out
+
+
+def _section_fallback(section_name: str) -> dict:
+    """Return an empty-but-shaped fallback dict when an LLM section fails."""
+    fallbacks: dict[str, dict] = {
+        "executive": {"headline": "报告生成中部分章节未完成", "summary": "", "risk_notes": []},
+        "round_overview": {"rounds": []},
+        "turning_points": {"turning_points": []},
+        "agent_analysis": {"agents": []},
+        "graph_evolution": {"summary": "", "details": []},
+        "interaction_analysis": {"summary": "", "details": []},
+        "intervention_branch": {"summary": "", "branch_count": 0, "interventions": []},
+        "risks": {"top_risks": [], "uncertainties": [], "next_questions": []},
+    }
+    return fallbacks.get(section_name, {"summary": "", "details": []})

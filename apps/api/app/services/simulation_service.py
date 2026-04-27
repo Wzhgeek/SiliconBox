@@ -393,7 +393,11 @@ class SimulationService:
                 "edge_count": int(counts_row["relationship_count"] or 0),
             },
             "latest_run": dict(latest_run) if latest_run else None,
-            "latest_round_summary": (latest_run["summary_json"] or {}).get("round_summaries", [])[-1] if latest_run else None,
+            "latest_round_summary": (
+                round_summaries[-1] if (round_summaries := (
+                    ((latest_run["summary_json"] or {}) if latest_run else {}).get("round_summaries", []) or []
+                )) else None
+            ),
             "latest_report": (
                 {
                     **dict(latest_report),

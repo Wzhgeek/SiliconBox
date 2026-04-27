@@ -308,6 +308,7 @@ class StateUpdater:
                             "source": entity_name_map.get(action.actor_entity_id, "") or action.actor_agent_id[:8],
                             "text": f"{tag} {claim_text}",
                         })
+                        profile["claims"] = claims_list[-10:]
                 # Score adjustment
                 delta = 0.15 if category == "target" else 0.10
                 profile["suspicion_score"] = round(min(1.0, profile["suspicion_score"] + delta), 2)
@@ -338,6 +339,7 @@ class StateUpdater:
                                 "round": current_state.round_no + 1,
                                 "text": defense_text,
                             })
+                            actor_profile["defenses"] = defenses_list[-10:]
 
         # Attach physical evidence links to each person entity's profile
         for eid, links in evidence_links.items():
@@ -358,6 +360,7 @@ class StateUpdater:
                 if link["label"] and link["label"] not in existing_labels:
                     existing_labels.add(link["label"])
                     profile.setdefault("physical_evidence_list", []).append(link)
+                    profile["physical_evidence_list"] = profile["physical_evidence_list"][-5:]
 
         # Transfer motive_strength from graph relationships (conflicts_with)
         for edge in (current_state.graph_snapshot or {}).get("edges", []):
@@ -599,20 +602,21 @@ class StateUpdater:
                 or f"round-{current_state.round_no}-event-{event_index}"
             )
             event_node_id = f"event:{event_identifier}"
-            if event_node_id not in node_map:
-                event_node = {
-                    "id": event_node_id,
-                    "label": event.get("title") or event_identifier,
-                    "type": event.get("event_type") or "simulation_event",
-                    "attrs": {
-                        "round_no": event.get("round_no", current_state.round_no),
-                        "event_type": event.get("event_type", "simulation_event"),
-                        "decision_source": (event.get("payload_json") or {}).get("decision_source"),
-                        "decision_summary": (event.get("payload_json") or {}).get("decision_summary"),
-                    },
-                }
-                nodes.append(event_node)
-                node_map[event_node_id] = event_node
+            if event_node_id in node_map:
+                continue
+            event_node = {
+                "id": event_node_id,
+                "label": event.get("title") or event_identifier,
+                "type": event.get("event_type") or "simulation_event",
+                "attrs": {
+                    "round_no": event.get("round_no", current_state.round_no),
+                    "event_type": event.get("event_type", "simulation_event"),
+                    "decision_source": (event.get("payload_json") or {}).get("decision_source"),
+                    "decision_summary": (event.get("payload_json") or {}).get("decision_summary"),
+                },
+            }
+            nodes.append(event_node)
+            node_map[event_node_id] = event_node
             for related_entity_id in event.get("related_entity_ids") or []:
                 event_edge_id = f"involves:{event_node_id}:{related_entity_id}"
                 if event_edge_id in edge_map:

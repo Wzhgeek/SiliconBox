@@ -62,6 +62,37 @@ class SimulationOrchestrator:
         event_callback: Callable[[dict], None] | None = None,
     ) -> tuple[list[WorldState], list[TimelineEvent], list[HypothesisBranch], dict]:
         current_state = self._initial_state(config=config, agents=agents, entities=entities, relationships=relationships)
+        try:
+            result = self._run_loop(
+                config=config,
+                agents=agents,
+                entities=entities,
+                relationships=relationships,
+                project_id=project_id,
+                run_id=run_id,
+                llm_mode=llm_mode,
+                event_callback=event_callback,
+                current_state=current_state,
+            )
+        finally:
+            self.decision_engine.shutdown()
+            self._neo4j_executor.shutdown(wait=True)
+            self._plot_executor.shutdown(wait=False)
+        return result
+
+    def _run_loop(
+        self,
+        *,
+        config: SimulationRunConfig,
+        agents: list,
+        entities: list,
+        relationships: list,
+        project_id: uuid.UUID,
+        run_id: uuid.UUID,
+        llm_mode: str = "balanced",
+        event_callback: Callable[[dict], None] | None = None,
+        current_state: WorldStateSnapshot,
+    ) -> tuple[list[WorldState], list[TimelineEvent], list[HypothesisBranch], dict]:
         world_state_rows: list[WorldState] = []
         timeline_rows: list[TimelineEvent] = []
         branch_rows: list[HypothesisBranch] = []
@@ -92,37 +123,6 @@ class SimulationOrchestrator:
         agent_statement_history: dict[str, list[dict]] = {
             str(agent.id): [] for agent in agents
         }
-
-        stop_reason = "completed"
-        try:
-            result = self._run_loop(
-                config=config,
-                agents=agents,
-                entities=entities,
-                relationships=relationships,
-                project_id=project_id,
-                run_id=run_id,
-                llm_mode=llm_mode,
-                event_callback=event_callback,
-            )
-        finally:
-            self.decision_engine.shutdown()
-            self._neo4j_executor.shutdown(wait=True)
-            self._plot_executor.shutdown(wait=False)
-        return result
-
-    def _run_loop(
-        self,
-        *,
-        config: SimulationRunConfig,
-        agents: list,
-        entities: list,
-        relationships: list,
-        project_id: uuid.UUID,
-        run_id: uuid.UUID,
-        llm_mode: str = "balanced",
-        event_callback: Callable[[dict], None] | None = None,
-    ) -> tuple[list[WorldState], list[TimelineEvent], list[HypothesisBranch], dict]:
         stop_reason = "completed"
         for _ in range(config.max_rounds):
             round_no = current_state.round_no
@@ -305,7 +305,7 @@ class SimulationOrchestrator:
                 try:
                     neo4j_snapshot = next_state.graph_snapshot
                     neo4j_project_id = str(project_id)
-                    _neo4j_executor.submit(sync_graph_to_neo4j, neo4j_snapshot, neo4j_project_id)
+                    self._neo4j_executor.submit(sync_graph_to_neo4j, neo4j_snapshot, neo4j_project_id)
                 except Exception:
                     logger.warning("Neo4j sync dispatch failed for round %d (non-blocking)", round_no)
 

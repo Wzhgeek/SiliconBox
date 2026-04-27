@@ -264,7 +264,10 @@ def _filter_action_space(
         return base_actions
 
     filtered = list(base_actions)
-    recent_types = [a.get("action_type", "") for a in last_actions[-3:] if isinstance(a, dict)]
+    recent_types = [
+        a if isinstance(a, str) else a.get("action_type", "")
+        for a in last_actions[-3:]
+    ]
     recent_type_counts = Counter(recent_types)
 
     # Remove actions the agent has repeated for 3+ consecutive rounds

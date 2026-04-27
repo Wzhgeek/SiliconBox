@@ -121,7 +121,7 @@ class SimulationRegressionTest(unittest.TestCase):
         self.assertEqual(len(states), 1)
         self.assertEqual(len(events), 4)
         self.assertEqual(branches, [])
-        self.assertEqual(summary["decision_source_counts"]["llm_deepseek"], 4)
+        self.assertEqual(summary["decision_source_counts"]["llm_combined_decision"], 4)
         self.assertEqual(summary["llm_usage"]["plan"], "real_llm")
         self.assertEqual(summary["latest_decisions"][0]["selected_action_type"], "collect")
         self.assertEqual(summary["latest_decisions"][0]["plan_source_method"], "real_llm")
@@ -129,7 +129,7 @@ class SimulationRegressionTest(unittest.TestCase):
         self.assertIn("collect_first", summary["latest_decisions"][0]["notes"])
 
         first_payload = events[0].payload_json
-        self.assertEqual(first_payload["decision_source"], "llm_deepseek")
+        self.assertEqual(first_payload["decision_source"], "llm_combined_decision")
         self.assertEqual(first_payload["plan_source_method"], "real_llm")
         self.assertEqual(first_payload["reflection_source_method"], "real_llm")
         self.assertEqual(first_payload["decision_summary"], "优先收集证据")

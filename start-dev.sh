@@ -17,6 +17,7 @@ cleanup() {
     kill "$API_PID" 2>/dev/null || true
     wait "$API_PID" 2>/dev/null || true
   fi
+  rm -f "${API_LOG:-}"
 }
 trap cleanup EXIT INT TERM
 
@@ -94,14 +95,51 @@ if [[ "${SKIP_PIP_INSTALL:-0}" != "1" ]]; then
   python -m pip install -r "$ROOT/apps/api/requirements.txt"
 fi
 
-echo "启动后端: http://127.0.0.1:${API_PORT}"
+API_LOG="$ROOT/.api_dev.log"
+echo "启动后端: http://127.0.0.1:${API_PORT}  (日志: ${API_LOG})"
+
+# Kill any process already listening on the API port so we get a clean start.
+_already=$(lsof -ti "tcp:${API_PORT}" -s tcp:LISTEN 2>/dev/null || true)
+if [[ -n "${_already}" ]]; then
+  echo "端口 ${API_PORT} 已被占用，终止旧进程: ${_already}"
+  kill ${_already} 2>/dev/null || true
+  sleep 1
+fi
+# Redirect uvicorn output to a log file so startup errors are captured
+# and normal request logs don't interleave with frontend output.
+: > "$API_LOG"
 (
   cd "$ROOT/apps/api"
-  exec python -m uvicorn app.main:app --reload --host 0.0.0.0 --port "$API_PORT"
+  exec python -m uvicorn app.main:app --reload --host 0.0.0.0 --port "$API_PORT" 2>&1 | tee -a "$API_LOG"
 ) &
 API_PID=$!
 
-sleep 1
+# Wait for the backend to become healthy, up to 30 seconds.
+echo -n "等待后端就绪"
+_health_ok=0
+for _i in $(seq 1 30); do
+  if kill -0 "$API_PID" 2>/dev/null && curl -s -o /dev/null "http://127.0.0.1:${API_PORT}/api/v1/health" 2>/dev/null; then
+    _health_ok=1
+    break
+  fi
+  # If the backend process died, show the last few lines of the log.
+  if ! kill -0 "$API_PID" 2>/dev/null; then
+    echo ""
+    echo "错误: 后端进程已退出。最近日志："
+    tail -20 "$API_LOG" 2>/dev/null || true
+    exit 1
+  fi
+  echo -n "."
+  sleep 1
+done
+echo ""
+
+if [[ "$_health_ok" != "1" ]]; then
+  echo "错误: 后端在 30 秒内未就绪。最近日志："
+  tail -20 "$API_LOG" 2>/dev/null || true
+  exit 1
+fi
+echo "后端已就绪 ✓"
 
 echo "启动前端 silicon-sandbox-ui: http://localhost:3000（/api/v1 代理到本机 ${API_PORT}）"
 echo "按 Ctrl+C 可同时结束前后端。"
