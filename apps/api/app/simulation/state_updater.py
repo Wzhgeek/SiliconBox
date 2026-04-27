@@ -5,6 +5,35 @@ from app.services.graph_dedup import graph_edge_fingerprint
 from app.services.graph_dedup import graph_node_fingerprint
 
 
+def _append_history(history: list, entry: dict, *, max_entries: int = 5) -> list:
+    history.append(entry)
+    return history[-max_entries:]
+
+
+def _append_dialogue_history(
+    history: list,
+    *,
+    decision_results: list | None = None,
+    agent_id: str = "",
+    round_no: int = 0,
+    max_entries: int = 6,
+) -> list:
+    if decision_results:
+        for result in decision_results:
+            if getattr(result, "agent_id", None) == agent_id:
+                utterance = getattr(result, "utterance", None) or ""
+                info_share = list(getattr(result, "information_share", []) or [])
+                if utterance or info_share:
+                    history.append({
+                        "round": round_no,
+                        "utterance": (utterance or "")[:200],
+                        "information_share": info_share[:3],
+                        "selected_action": getattr(result, "selected_action_type", None),
+                    })
+                    break
+    return history[-max_entries:]
+
+
 class StateUpdater:
     def update(
         self,
@@ -142,11 +171,23 @@ class StateUpdater:
                 "pressure_level": pressure,
                 "knowledge_score": knowledge,
                 "selected_action": last_action_types[0] if last_action_types else None,
+                "decision_history": _append_history(
+                    list(prior_state.get("decision_history", [])),
+                    {"round": current_state.round_no + 1, "action": last_action_types[0] if last_action_types else None, "reason": actions[0].reason[:120] if actions and actions[0].reason else ""},
+                    max_entries=5,
+                ),
+                "dialogue_history": _append_dialogue_history(
+                    list(prior_state.get("dialogue_history", [])),
+                    decision_results=decision_results,
+                    agent_id=agent_id,
+                    round_no=current_state.round_no + 1,
+                    max_entries=6,
+                ),
             }
             agent_states.append(state)
             agent_states_by_entity_id[state["entity_id"]] = state
 
-        # ---- Pre-compute shared data to avoid O(A×M) patterns (fix 16) ----
+        # Pre-compute shared data to avoid O(A×M) patterns
 
         entity_states = []
         for agent in agents:
@@ -418,8 +459,7 @@ class StateUpdater:
             if weight > 0:
                 edge["weight"] = round(min(weight * EDGE_WEIGHT_DECAY, EDGE_WEIGHT_MAX), 3)
 
-        # Single combined pass over nodes: build node_map + node_fp_map simultaneously
-        # Reuse _fp cached by graph_judge_engine to avoid redundant computation
+        # Reuse _fp cached by graph_judge_engine
         node_map: dict[str, dict] = {}
         node_fp_map: dict[str, dict] = {}
         for item in nodes:
@@ -447,8 +487,7 @@ class StateUpdater:
                 attrs["agent_state"] = matching_agent_state
             node["attrs"] = attrs
 
-        # Single combined pass over edges: build edge_map + edge_fp_map simultaneously
-        # Reuse _fp cached by graph_judge_engine to avoid redundant computation
+        # Reuse _fp cached by graph_judge_engine
         edge_map: dict[str, dict] = {}
         edge_fp_map: dict[str, dict] = {}
         for item in edges:

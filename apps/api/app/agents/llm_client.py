@@ -3,6 +3,8 @@ from __future__ import annotations
 import logging
 import json
 import re
+import threading
+import time
 from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -31,6 +33,82 @@ from app.agents.contracts import ToolCallResult
 from app.agents.contracts import ToolLoopResult
 
 logger = logging.getLogger(__name__)
+
+
+class _RateLimiter:
+    _instance: _RateLimiter | None = None
+    _lock = threading.Lock()
+
+    def __init__(self, max_calls: int = 60, window_seconds: int = 60):
+        self._max_calls = max_calls
+        self._window = window_seconds
+        self._timestamps: list[float] = []
+        self._mu = threading.Lock()
+
+    @classmethod
+    def get(cls) -> _RateLimiter:
+        if cls._instance is None:
+            with cls._lock:
+                if cls._instance is None:
+                    cls._instance = cls()
+        return cls._instance
+
+    def acquire(self, task: str = "default") -> bool:
+        now = time.monotonic()
+        with self._mu:
+            cutoff = now - self._window
+            self._timestamps = [t for t in self._timestamps if t > cutoff]
+            if len(self._timestamps) >= self._max_calls:
+                return False
+            self._timestamps.append(now)
+            return True
+
+    def wait_if_needed(self, task: str = "default") -> None:
+        while not self.acquire(task):
+            time.sleep(0.5)
+
+
+class _CircuitBreaker:
+    _instances: dict[str, _CircuitBreaker] = {}
+    _lock = threading.Lock()
+
+    def __init__(self, failure_threshold: int = 5, recovery_timeout: int = 30):
+        self._failure_threshold = failure_threshold
+        self._recovery_timeout = recovery_timeout
+        self._failure_count = 0
+        self._last_failure_time: float = 0.0
+        self._state: str = "closed"
+        self._mu = threading.Lock()
+
+    @classmethod
+    def for_task(cls, task: str) -> _CircuitBreaker:
+        with cls._lock:
+            if task not in cls._instances:
+                cls._instances[task] = cls()
+            return cls._instances[task]
+
+    @property
+    def is_open(self) -> bool:
+        with self._mu:
+            if self._state == "open":
+                if time.monotonic() - self._last_failure_time > self._recovery_timeout:
+                    self._state = "half_open"
+                    return False
+                return True
+            return False
+
+    def record_success(self) -> None:
+        with self._mu:
+            self._failure_count = 0
+            self._state = "closed"
+
+    def record_failure(self) -> None:
+        with self._mu:
+            self._failure_count += 1
+            self._last_failure_time = time.monotonic()
+            if self._failure_count >= self._failure_threshold:
+                self._state = "open"
+
 
 T = TypeVar("T", bound=BaseModel)
 LLMTask = Literal[
@@ -413,6 +491,13 @@ def invoke_structured_json_with_raw(
     mode: str | None = None,
     timeout: int | None = None,
 ) -> StructuredLLMResult:
+    _rate_limiter = _RateLimiter.get()
+    _rate_limiter.wait_if_needed(task)
+
+    circuit = _CircuitBreaker.for_task(task)
+    if circuit.is_open:
+        raise RuntimeError(f"circuit_breaker_open:{task}")
+
     llm = get_agent_llm(task, project_id=project_id, mode=mode)
     if llm is None:
         raise RuntimeError("llm_not_configured")
@@ -472,8 +557,10 @@ def invoke_structured_json_with_raw(
                 raw_content=content,
                 response=response,
             )
+        circuit.record_success()
         return StructuredLLMResult(parsed=parsed, raw_content=content, raw_json_text=json_text)
     except Exception as exc:
+        circuit.record_failure()
         if resolved_default is not None:
             _record_llm_trace(
                 task=task,

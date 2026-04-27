@@ -168,7 +168,7 @@ def plan_actions(state: dict) -> dict:
 
 
 def _build_fallback_reason(agent_context: dict, action_type: str, round_no: int) -> str:
-    """Context-aware fallback reason based on agent role and stagnation state (fix 5)."""
+    """Context-aware fallback reason based on agent role and stagnation state."""
     role = agent_context.get("role_type", "default")
     local_metrics = (agent_context.get("observation") or {}).get("local_metrics", {})
     exploration_mode = bool(local_metrics.get("exploration_mode", False))

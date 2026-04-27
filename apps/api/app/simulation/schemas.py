@@ -62,6 +62,7 @@ class Observation:
     graph_neighbors: list[dict[str, Any]] = field(default_factory=list)
     local_metrics: dict[str, Any] = field(default_factory=dict)
     intervention_hints: list[dict[str, Any]] = field(default_factory=list)
+    evidence_map: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -73,6 +74,7 @@ class Observation:
             "graph_neighbors": self.graph_neighbors,
             "local_metrics": self.local_metrics,
             "intervention_hints": self.intervention_hints,
+            "evidence_map": self.evidence_map,
         }
 
 

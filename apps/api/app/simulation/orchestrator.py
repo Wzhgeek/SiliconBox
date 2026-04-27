@@ -21,6 +21,7 @@ from app.simulation.rule_engine import RuleEngine
 from app.simulation.schemas import SimulationRunConfig
 from app.simulation.schemas import SimulationStepResult
 from app.simulation.schemas import WorldStateSnapshot
+from app.simulation.schemas import GraphJudgeResult
 from app.simulation.state_updater import StateUpdater
 from app.simulation.scenario_templates import get_scenario_template
 from app.simulation.termination_engine import TerminationEngine
@@ -184,78 +185,88 @@ class SimulationOrchestrator:
                 agents_by_id=agents_by_id,
             )
             phase_timings["rule"] += int((perf_counter() - phase_started) * 1000)
-            phase_started = perf_counter()
-            interaction_sessions = self.interaction_engine.build_sessions(
-                scenario_type=config.scenario_type,
-                round_no=round_no,
-                accepted_actions=rule_result.accepted_actions,
-                decision_results_by_agent=decision_results_by_agent,
-                agents_by_id=agents_by_id,
-                use_llm_dialogue=config.use_llm_plan,
-                project_id=project_id,
-                llm_mode=llm_mode,
-            )
-            phase_timings["interaction"] += int((perf_counter() - phase_started) * 1000)
-            phase_started = perf_counter()
-            events = self.event_engine.generate_events(
-                scenario_type=config.scenario_type,
-                accepted_actions=rule_result.accepted_actions,
-                decision_results_by_agent=decision_results_by_agent,
-                round_no=round_no,
-                agents_by_id=agents_by_id,
-                interaction_sessions=interaction_sessions,
-                intervention_context=config.intervention_context,
-                rule_notes=rule_result.conflict_notes,
-            )
-            phase_timings["event"] += int((perf_counter() - phase_started) * 1000)
 
-            # Inject plot development events when stagnation is detected,
-            # breaking the loop by introducing new external information.
-            # Pipeline: start LLM call in background while graph_judge runs.
-            plot_future = None
-            should_generate_plot = (
-                round_no > 1
-                and current_state.metrics.get("stagnation_rounds", 0) >= 1
-                and (config.use_llm_plan or config.use_llm_graph_judge)
-            )
-            if should_generate_plot:
-                plot_future = self._plot_executor.submit(
-                    self.plot_dev_engine.generate,
-                    current_state=current_state,
+            # Early termination: if no valid actions, skip LLM-heavy phases
+            skip_llm_phases = not rule_result.accepted_actions and not rule_result.conflict_notes
+            if skip_llm_phases:
+                logger.info("Round %d: no accepted actions, skipping interaction/event/graph phases", round_no)
+                events = []
+                graph_updates = GraphJudgeResult(source_method="skipped_no_actions")
+                interaction_sessions = []
+                plot_future = None
+            else:
+                phase_started = perf_counter()
+                interaction_sessions = self.interaction_engine.build_sessions(
+                    scenario_type=config.scenario_type,
                     round_no=round_no,
-                    recent_events=recent_events_for_observation,
+                    accepted_actions=rule_result.accepted_actions,
+                    decision_results_by_agent=decision_results_by_agent,
+                    agents_by_id=agents_by_id,
+                    use_llm_dialogue=config.use_llm_plan,
                     project_id=project_id,
                     llm_mode=llm_mode,
                 )
+                phase_timings["interaction"] += int((perf_counter() - phase_started) * 1000)
+                phase_started = perf_counter()
+                events = self.event_engine.generate_events(
+                    scenario_type=config.scenario_type,
+                    accepted_actions=rule_result.accepted_actions,
+                    decision_results_by_agent=decision_results_by_agent,
+                    round_no=round_no,
+                    agents_by_id=agents_by_id,
+                    interaction_sessions=interaction_sessions,
+                    intervention_context=config.intervention_context,
+                    rule_notes=rule_result.conflict_notes,
+                )
+                phase_timings["event"] += int((perf_counter() - phase_started) * 1000)
 
-            should_run_graph_judge = self._should_run_graph_judge(
-                accepted_actions=rule_result.accepted_actions,
-                events=events,
-            )
-            phase_started = perf_counter()
-            graph_updates = self.graph_judge_engine.evaluate(
-                scenario_type=config.scenario_type,
-                graph_snapshot=current_state.graph_snapshot,
-                accepted_actions=rule_result.accepted_actions,
-                events=events,
-                agents_by_id=agents_by_id,
-                use_llm=(config.use_llm_graph_judge and should_run_graph_judge),
-                project_id=project_id,
-                mode=llm_mode,
-            )
-            phase_timings["graph_judge"] += int((perf_counter() - phase_started) * 1000)
-            if not should_run_graph_judge:
-                graph_updates.source_method = "skipped_graph_judge"
-                graph_updates.notes.append("skipped:no_graph_material")
+                # Inject plot development events when stagnation is detected,
+                # breaking the loop by introducing new external information.
+                # Pipeline: start LLM call in background while graph_judge runs.
+                plot_future = None
+                should_generate_plot = (
+                    round_no > 1
+                    and current_state.metrics.get("stagnation_rounds", 0) >= 1
+                    and (config.use_llm_plan or config.use_llm_graph_judge)
+                )
+                if should_generate_plot:
+                    plot_future = self._plot_executor.submit(
+                        self.plot_dev_engine.generate,
+                        current_state=current_state,
+                        round_no=round_no,
+                        recent_events=recent_events_for_observation,
+                        project_id=project_id,
+                        llm_mode=llm_mode,
+                    )
 
-            # Collect plot development results (pipelined with graph_judge)
-            if plot_future is not None:
-                try:
-                    plot_events = plot_future.result(timeout=30)
-                    if plot_events:
-                        events.extend(plot_events)
-                except Exception as exc:
-                    logger.warning("Plot development future failed: %s: %s", type(exc).__name__, exc)
+                should_run_graph_judge = self._should_run_graph_judge(
+                    accepted_actions=rule_result.accepted_actions,
+                    events=events,
+                )
+                phase_started = perf_counter()
+                graph_updates = self.graph_judge_engine.evaluate(
+                    scenario_type=config.scenario_type,
+                    graph_snapshot=current_state.graph_snapshot,
+                    accepted_actions=rule_result.accepted_actions,
+                    events=events,
+                    agents_by_id=agents_by_id,
+                    use_llm=(config.use_llm_graph_judge and should_run_graph_judge),
+                    project_id=project_id,
+                    mode=llm_mode,
+                )
+                phase_timings["graph_judge"] += int((perf_counter() - phase_started) * 1000)
+                if not should_run_graph_judge:
+                    graph_updates.source_method = "skipped_graph_judge"
+                    graph_updates.notes.append("skipped:no_graph_material")
+
+                # Collect plot development results (pipelined with graph_judge)
+                if plot_future is not None:
+                    try:
+                        plot_events = plot_future.result(timeout=30)
+                        if plot_events:
+                            events.extend(plot_events)
+                    except Exception as exc:
+                        logger.warning("Plot development future failed: %s: %s", type(exc).__name__, exc)
 
             event_rows = [
                 TimelineEvent(
@@ -426,7 +437,7 @@ class SimulationOrchestrator:
             if graph_source != "real_llm_graph_judge":
                 fallback_counts["graph_judge"] += 1
 
-            # Populate cross-round statement history (fix 4)
+            # Cross-round statement history
             for result in decision_results:
                 agent_id = result.agent_id
                 utterance = getattr(result, "utterance", None)
@@ -437,14 +448,14 @@ class SimulationOrchestrator:
                         "selected_action_type": result.selected_action_type,
                         "summary": result.decision_summary,
                     })
-            # Prune statement history to prevent unbounded growth (fix 19)
+            # Prune statement history to prevent unbounded growth
             MAX_STATEMENT_HISTORY = 10
             for agent_id in agent_statement_history:
                 history = agent_statement_history[agent_id]
                 if len(history) > MAX_STATEMENT_HISTORY:
                     agent_statement_history[agent_id] = history[-MAX_STATEMENT_HISTORY:]
 
-            # Build interaction transcript summaries for agent observation (fix 1)
+            # Build interaction transcript summaries for agent observation
             interaction_transcripts: list[dict] = []
             if interaction_sessions:
                 for session in interaction_sessions:
@@ -996,7 +1007,7 @@ class SimulationOrchestrator:
         return f"{actor}:{action_type}:{target}"
 
     def _information_signal_fingerprints(self, events: list[dict]) -> list[str]:
-        """Use normalized word-level trigrams to resist rephrasing-based gaming (fix 3)."""
+        """Convert text into a content-word fingerprint for fuzzy deduplication."""
         fingerprints: list[str] = []
         for item in events:
             payload = item.get("payload_json") or {}

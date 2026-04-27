@@ -80,7 +80,7 @@ class GraphJudgeEngine:
             node["_fp"] = node_fp  # cache for state_updater reuse
             if node_fp:
                 existing_node_fp_to_id[node_fp] = node_id
-        # Single combined edge pass (was previously two passes)
+        # Combined edge pass
         for edge in graph_snapshot.get("edges", []):
             key = (edge.get("source"), edge.get("target"), edge.get("type"))
             existing_edges[key] = edge

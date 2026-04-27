@@ -15,7 +15,7 @@ def build_action_reason(role_type: str, action_type: str, round_no: int) -> str:
     return f"{prefix} 我倾向优先采取“{action_type}”，并补充更多可验证的细节与假设。"
 
 
-def build_plan_actions_prompt(agent_context: dict) -> str:
+def build_plan_actions_prompt(agent_context: dict, observation_summary: dict | None = None) -> str:
     observation = agent_context.get("observation", {})
     persona = agent_context.get("persona_json", {})
     if isinstance(persona, dict):
@@ -27,14 +27,28 @@ def build_plan_actions_prompt(agent_context: dict) -> str:
         **agent_context,
         "observation": {
             "round_no": observation.get("round_no"),
-            "visible_events": observation.get("visible_events", [])[-4:],
-            "known_entities": observation.get("known_entities", [])[:6],
-            "known_relations": observation.get("known_relations", [])[:8],
-            "graph_neighbors": observation.get("graph_neighbors", [])[:6],
+            "visible_events": observation.get("visible_events", [])[-3:],
+            "known_entities": observation.get("known_entities", [])[:4],
+            "known_relations": observation.get("known_relations", [])[:5],
+            "graph_neighbors": observation.get("graph_neighbors", [])[:4],
             "local_metrics": observation.get("local_metrics", {}),
             "intervention_hints": observation.get("intervention_hints", []),
+            "evidence_map": observation.get("evidence_map", {}),
         },
     }
+    evidence_hint = ""
+    if observation_summary:
+        synopsis = observation_summary.get("evidence_synopsis", [])
+        if synopsis:
+            evidence_hint = f"累计证据简况（嫌疑分数变化趋势）: {', '.join(synopsis)}。请据此调整你的提问和指控目标。"
+        tension = observation_summary.get("tension_trend", "")
+        investigation = observation_summary.get("investigation_status", "")
+        if tension or investigation:
+            evidence_hint += f" 局势紧张度: {tension or '未知'}，调查阶段: {investigation or '未知'}。"
+        action_pattern = observation_summary.get("action_pattern", "")
+        if action_pattern and action_pattern != "balanced":
+            evidence_hint += f" 你的行为模式: {action_pattern}。"
+
     return (
         f"你是{display_name}，当前处境中的{role_type}。现在局势正在发展，你必须基于自己的身份、目标和掌握的线索做出判断。"
         f"你不是在执行程序任务——你就是在情境中，需要做出真实可信的抉择。"
@@ -44,6 +58,7 @@ def build_plan_actions_prompt(agent_context: dict) -> str:
         "reason 请写 2-5 句：先说你注意到了什么关键信息，再分析人物之间的关系（可以用「可能/倾向/不排除」），最后说下一步想验证什么。"
         "utterance/information_share 如果有，请尽量包含具体人名、关系和细节——越真实越好。"
         "如果当前局势陷入停滞（exploration_mode=true 或 stagnation_rounds>0），请避免重复上一轮的动作，尝试一个新的方向并说明理由。"
+        f"{evidence_hint}"
         "直接输出 JSON，不需要额外解释。格式："
         '{"candidate_actions":[{"action_type":"...","reason":"...","confidence":0.0,"expected_effects":["..."],"preconditions":["..."],"parameters":{},"target_entity_id":null,"target_event_id":null}]}。'
         "action_type 只从 action_space 中选。最多 2 个。confidence 在 0 到 1 之间。"
@@ -85,10 +100,10 @@ def build_combined_decision_prompt(agent_context: dict) -> str:
         **agent_context,
         "observation": {
             "round_no": observation.get("round_no"),
-            "visible_events": observation.get("visible_events", [])[-4:],
-            "known_entities": observation.get("known_entities", [])[:6],
-            "known_relations": observation.get("known_relations", [])[:8],
-            "graph_neighbors": observation.get("graph_neighbors", [])[:6],
+            "visible_events": observation.get("visible_events", [])[-3:],
+            "known_entities": observation.get("known_entities", [])[:4],
+            "known_relations": observation.get("known_relations", [])[:5],
+            "graph_neighbors": observation.get("graph_neighbors", [])[:4],
             "local_metrics": observation.get("local_metrics", {}),
             "intervention_hints": observation.get("intervention_hints", []),
         },

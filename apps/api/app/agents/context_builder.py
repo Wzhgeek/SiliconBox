@@ -19,6 +19,50 @@ MAX_GRAPH_NEIGHBORS_CAP = 15
 VISION_GROWTH_RATE = 4
 
 
+def _filter_evidence_for_agent(
+    evidence_map: dict,
+    entity_id: str,
+    known_entity_ids: set[str],
+    role_type: str,
+) -> dict:
+    if not evidence_map:
+        return {}
+    relevant = {}
+    relevant_ids = known_entity_ids | {entity_id}
+    for eid, profile in evidence_map.items():
+        if not isinstance(profile, dict):
+            continue
+        if eid in relevant_ids:
+            trimmed_profile = {
+                "entity_id": eid,
+                "entity_name": profile.get("entity_name", eid[:12]),
+                "suspicion_score": profile.get("suspicion_score", 0.0),
+                "accusation_count": profile.get("accusation_count", 0),
+                "investigative_hits": profile.get("investigative_hits", 0),
+                "defense_count": profile.get("defense_count", 0),
+            }
+            claims = profile.get("claims", [])
+            if claims:
+                trimmed_profile["recent_claims"] = claims[-3:]
+            defenses = profile.get("defenses", [])
+            if defenses:
+                trimmed_profile["recent_defenses"] = defenses[-2:]
+            physical = profile.get("physical_evidence_list", [])
+            if physical:
+                trimmed_profile["physical_evidence_count"] = len(physical)
+            relevant[eid] = trimmed_profile
+    if role_type in {"suspect", "witness"} and entity_id in evidence_map:
+        own = evidence_map[entity_id]
+        if isinstance(own, dict):
+            relevant.setdefault(entity_id, {}).update({
+                "own_suspicion_score": own.get("suspicion_score", 0.0),
+                "own_accusation_count": own.get("accusation_count", 0),
+                "own_investigative_hits": own.get("investigative_hits", 0),
+                "own_defense_count": own.get("defense_count", 0),
+            })
+    return relevant
+
+
 def _dynamic_limits(round_no: int) -> tuple[int, int, int, int]:
     max_events = min(MAX_VISIBLE_EVENTS + round_no // VISION_GROWTH_RATE, MAX_VISIBLE_EVENTS_CAP)
     max_entities = min(MAX_KNOWN_ENTITIES + round_no // VISION_GROWTH_RATE, MAX_KNOWN_ENTITIES_CAP)
@@ -50,6 +94,12 @@ def build_agent_context(
             graph_neighbors=[],
             local_metrics=_trim_metrics(world_state.metrics),
             intervention_hints=[intervention_context] if intervention_context else [],
+            evidence_map=_filter_evidence_for_agent(
+                evidence_map=dict(world_state.evidence_map or {}),
+                entity_id=str(agent.entity_id),
+                known_entity_ids=set(),
+                role_type=agent.role_type,
+            ),
         )
         return AgentContext(
             agent_id=str(agent.id),
@@ -74,7 +124,7 @@ def build_agent_context(
     round_no = world_state.round_no
     _max_events, _max_entities, _max_relations, _max_neighbors = _dynamic_limits(round_no)
 
-    # Single combined graph pass: build all 3 views simultaneously (fix 15)
+    # Combined graph pass: build known_entities, known_relations, graph_neighbors
     entity_id = str(agent.entity_id)
     known_entities, known_relations, graph_neighbors = _build_agent_graph_view(
         graph_snapshot, entity_id,
@@ -87,6 +137,14 @@ def build_agent_context(
     graph_neighbors = graph_neighbors[:_max_neighbors]
     trimmed_events = _trim_recent_events(recent_events, max_events=_max_events)
     private_truth = _normalize_private_truth((agent.persona_json or {}).get("private_truth"))
+
+    relevant_evidence = _filter_evidence_for_agent(
+        evidence_map=dict(world_state.evidence_map or {}),
+        entity_id=entity_id,
+        known_entity_ids={e.get("id", "") for e in known_entities if isinstance(e, dict)},
+        role_type=agent.role_type,
+    )
+
     memory_trace = {
         "last_actions": list(previous_agent_state.get("last_actions", [])),
         "selected_action": previous_agent_state.get("selected_action"),
@@ -97,6 +155,8 @@ def build_agent_context(
         "graph_neighbor_count": len(graph_neighbors),
         "known_relation_count": len(known_relations),
         "private_truth_active": bool(private_truth.get("is_perpetrator") or private_truth.get("text")),
+        "decision_history": list(previous_agent_state.get("decision_history", []))[-5:],
+        "dialogue_history": list(previous_agent_state.get("dialogue_history", []))[-6:],
     }
     observation = Observation(
         round_no=world_state.round_no,
@@ -107,6 +167,7 @@ def build_agent_context(
         graph_neighbors=graph_neighbors,
         local_metrics=_trim_metrics(world_state.metrics),
         intervention_hints=[intervention_context] if intervention_context else [],
+        evidence_map=relevant_evidence,
     )
     return AgentContext(
         agent_id=str(agent.id),
@@ -151,7 +212,7 @@ def _build_agent_graph_view(
         if nid:
             node_map[nid] = node
 
-    # Single edge pass: build all 3 outputs simultaneously
+    # Build known_entities, known_relations, graph_neighbors from graph
     related_ids: set[str] = {entity_id}
     relations_out: list[dict] = []
     neighbors_out: list[dict] = []
@@ -198,7 +259,7 @@ def _filter_action_space(
     last_actions: list[dict],
     round_no: int,
 ) -> list[str]:
-    """Dynamically filter action space based on agent state (fix 9)."""
+    """Dynamically filter action space based on agent state."""
     if not base_actions:
         return base_actions
 

@@ -94,7 +94,7 @@ def reflect_and_score(state: dict) -> dict:
 
 
 def _fallback_rationale(role: str, action_type: str, stagnation: int) -> str:
-    """Context-aware fallback rationale based on role and stagnation (fix 5)."""
+    """Context-aware fallback rationale based on role and stagnation."""
     stagnation_hint = f"，目前停滞{stagnation}轮" if stagnation > 0 else ""
     if role in {"investigator", "prosecutor", "detective"}:
         return f"根据当前调查进展{stagnation_hint}，按优先顺序执行{action_type}以获取新线索。"
@@ -109,7 +109,7 @@ def _build_fast_path_decision(state: dict, candidate_actions: list[dict]) -> dic
     top_action = candidate_actions[0]
     second_confidence = candidate_actions[1].get("confidence", 0.0) if len(candidate_actions) > 1 else 0.0
     top_confidence = top_action.get("confidence", 0.0)
-    if len(candidate_actions) == 1 or top_confidence >= 0.85 or (top_confidence - second_confidence) >= 0.18:
+    if len(candidate_actions) == 1 or top_confidence >= 0.80 or (top_confidence - second_confidence) >= 0.15:
         return {
             "reflection_notes": [f"fast_path_selected:{top_action['action_type']}"],
             "llm_raw_reflection": {"provider": "not_used", "reason": "confidence_fast_path"},

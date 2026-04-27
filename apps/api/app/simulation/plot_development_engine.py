@@ -68,7 +68,7 @@ class PlotDevelopmentEngine:
         if not parsed.events:
             return []
 
-        # Build entity name→ID lookup from the graph snapshot to resolve LLM output (fix 8)
+        # Build entity name→ID lookup to resolve LLM output entity references
         entity_name_to_id: dict[str, str] = {}
         for node in (current_state.graph_snapshot or {}).get("nodes", []):
             label = (node.get("label") or "").strip()
