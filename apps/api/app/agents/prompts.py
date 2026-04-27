@@ -106,12 +106,14 @@ def build_combined_decision_prompt(agent_context: dict) -> str:
             "graph_neighbors": observation.get("graph_neighbors", [])[:4],
             "local_metrics": observation.get("local_metrics", {}),
             "intervention_hints": observation.get("intervention_hints", []),
+            "evidence_map": observation.get("evidence_map", {}),
         },
     }
     return (
         f"你是{display_name}，{role_type}。请在一步之内完成两件事：先考虑你的候选行动，再从其中选出你最终要做的行动。"
         f"你不是在执行程序——你就在情境中，请像真实人物一样思考。"
-        "从 action_space 中选择最多2个候选动作。然后基于当前局势、图谱关系和最新事件，决定优先执行哪个。"
+        "从 action_space 中选择最多2个候选动作。然后基于当前局势、图谱关系、最新事件和 evidence_map 中的累积证据记录，决定优先执行哪个。"
+        "evidence_map 记录了各实体的嫌疑分数(suspicion_score)、被指控次数(accusation_count)、辩护(defense_count)和物证关联(physical_evidence_count)——这些数据在你做决策时可作为关键依据。"
         "persona.private_truth 是你的秘密，用它来塑造动机，但不要公开发泄。"
         "utterance 请用第一人称写一句你会说的话——自然、具体，包含人名或关系更好。"
         "information_share 输出 3-8 条你本轮会分享的信息点。可以包含推测，用 confidence 表达确定程度。"

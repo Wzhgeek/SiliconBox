@@ -43,7 +43,7 @@ def plan_actions(state: dict) -> dict:
         try:
             llm_result = invoke_structured_json_with_raw(
                 PlanActionsOutput,
-                build_plan_actions_prompt(agent_context),
+                build_plan_actions_prompt(agent_context, observation_summary=state.get("observation_summary")),
                 task="simulation_plan",
                 project_id=project_id,
                 mode=llm_mode,
