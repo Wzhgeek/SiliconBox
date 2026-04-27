@@ -15,9 +15,10 @@ class BaseScenarioAdapter:
     rule_flags: dict[str, float | int | bool] = {}
     termination_rules: dict[str, float | int | str] = {
         "min_information_gain": 0,
-        "low_gain_threshold": 1,
-        "low_gain_rounds_to_stop": 2,
-        "exploration_trigger_rounds": 1,
+        "low_gain_threshold": 2,
+        "low_gain_rounds_to_stop": 3,
+        "exploration_trigger_rounds": 2,
+        "goal_threshold": 0,
     }
 
     def to_template(self) -> dict:
@@ -523,8 +524,8 @@ class SocialOpinionAdapter(BaseScenarioAdapter):
     termination_rules = {
         "min_information_gain": 0,
         "low_gain_threshold": 1,
-        "low_gain_rounds_to_stop": 2,
-        "exploration_trigger_rounds": 1,
+        "low_gain_rounds_to_stop": 3,
+        "exploration_trigger_rounds": 2,
         "goal_metric": "attention_level",
         "goal_threshold": 12,
     }
@@ -1127,8 +1128,8 @@ class ThreeKingdomsAdapter(BaseScenarioAdapter):
     termination_rules = {
         "min_information_gain": 0,
         "low_gain_threshold": 1,
-        "low_gain_rounds_to_stop": 2,
-        "exploration_trigger_rounds": 1,
+        "low_gain_rounds_to_stop": 3,
+        "exploration_trigger_rounds": 2,
         "goal_metric": "plot_momentum",
         "goal_threshold": 10,
     }

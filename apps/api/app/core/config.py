@@ -31,7 +31,8 @@ class Settings(BaseSettings):
     neo4j_password: str = "neo4j_local_pwd"
     neo4j_db: str = "neo4j"
 
-    # 抽取接口固定走 LLM，此项仅保留以兼容旧 .env（运行时已不再读取）
+    # DEPRECATED: extraction_provider is no longer read at runtime.
+    # Extraction always uses LLM. This field exists only for .env backward compatibility.
     extraction_provider: str = "llm"
     llm_provider_name: str = "openai_compatible"
     llm_base_url: str | None = None
@@ -65,7 +66,7 @@ class Settings(BaseSettings):
     app_api_key: str | None = None
 
     sim_incremental_snapshot: bool = True
-    sim_max_rounds: int = 200
+    sim_max_rounds: int = 30
 
     model_config = SettingsConfigDict(
         env_file=ROOT_ENV_FILE,

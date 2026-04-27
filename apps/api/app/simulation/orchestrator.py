@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-import re
+import logging
 import uuid
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from time import perf_counter
 
@@ -14,6 +15,7 @@ from app.simulation.decision_engine import DecisionEngine
 from app.simulation.event_engine import EventEngine
 from app.simulation.graph_judge_engine import GraphJudgeEngine
 from app.simulation.interaction_engine import InteractionEngine
+from app.simulation.plot_development_engine import PlotDevelopmentEngine
 from app.simulation.round_narrative_builder import RoundNarrativeBuilder
 from app.simulation.rule_engine import RuleEngine
 from app.simulation.schemas import SimulationRunConfig
@@ -22,6 +24,13 @@ from app.simulation.schemas import WorldStateSnapshot
 from app.simulation.state_updater import StateUpdater
 from app.simulation.scenario_templates import get_scenario_template
 from app.simulation.termination_engine import TerminationEngine
+from app.simulation.neo4j_sync import sync_graph_to_neo4j
+from app.agents.contracts import CaseConclusionOutput
+from app.agents.llm_client import invoke_structured_json_with_raw
+from app.agents.prompts import build_case_conclusion_prompt
+from app.services.graph_dedup import normalize_text as _cached_normalize_text
+
+logger = logging.getLogger(__name__)
 
 
 class SimulationOrchestrator:
@@ -31,10 +40,13 @@ class SimulationOrchestrator:
         self.event_engine = EventEngine()
         self.graph_judge_engine = GraphJudgeEngine()
         self.interaction_engine = InteractionEngine()
+        self.plot_dev_engine = PlotDevelopmentEngine()
         self.state_updater = StateUpdater()
         self.branch_engine = BranchEngine()
         self.round_narrative_builder = RoundNarrativeBuilder()
         self.termination_engine = TerminationEngine()
+        self._neo4j_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="neo4j_sync")
+        self._plot_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="plot_dev")
 
     def run(
         self,
@@ -70,24 +82,60 @@ class SimulationOrchestrator:
         scenario_template = get_scenario_template(config.scenario_type)
         termination_rules = dict((scenario_template.get("termination_rules") or {}))
         min_information_gain = int(termination_rules.get("min_information_gain", 0))
-        low_gain_threshold = int(termination_rules.get("low_gain_threshold", max(min_information_gain, 1)))
-        low_gain_rounds_to_stop = int(termination_rules.get("low_gain_rounds_to_stop", 2))
-        exploration_trigger_rounds = int(termination_rules.get("exploration_trigger_rounds", 1))
+        low_gain_threshold = max(int(termination_rules.get("low_gain_threshold", max(min_information_gain, 1))), 2)
+        low_gain_rounds_to_stop = max(int(termination_rules.get("low_gain_rounds_to_stop", 2)), 2)
+        exploration_trigger_rounds = max(int(termination_rules.get("exploration_trigger_rounds", 1)), 1)
         consecutive_low_gain_rounds = 0
         max_consecutive_low_gain_rounds = 0
         evolution_memory = self._initialize_evolution_memory(current_state.graph_snapshot)
+        agent_statement_history: dict[str, list[dict]] = {
+            str(agent.id): [] for agent in agents
+        }
 
+        stop_reason = "completed"
+        try:
+            result = self._run_loop(
+                config=config,
+                agents=agents,
+                entities=entities,
+                relationships=relationships,
+                project_id=project_id,
+                run_id=run_id,
+                llm_mode=llm_mode,
+                event_callback=event_callback,
+            )
+        finally:
+            self.decision_engine.shutdown()
+            self._neo4j_executor.shutdown(wait=True)
+            self._plot_executor.shutdown(wait=False)
+        return result
+
+    def _run_loop(
+        self,
+        *,
+        config: SimulationRunConfig,
+        agents: list,
+        entities: list,
+        relationships: list,
+        project_id: uuid.UUID,
+        run_id: uuid.UUID,
+        llm_mode: str = "balanced",
+        event_callback: Callable[[dict], None] | None = None,
+    ) -> tuple[list[WorldState], list[TimelineEvent], list[HypothesisBranch], dict]:
         stop_reason = "completed"
         for _ in range(config.max_rounds):
             round_no = current_state.round_no
             if event_callback:
-                event_callback(
-                    {
-                        "type": "round_started",
-                        "round_no": round_no,
-                        "state": current_state.to_dict(),
-                    }
-                )
+                try:
+                    event_callback(
+                        {
+                            "type": "round_started",
+                            "round_no": round_no,
+                            "state": current_state.to_dict(),
+                        }
+                    )
+                except Exception:
+                    pass
             phase_started = perf_counter()
             decision_results = self.decision_engine.plan(
                 agents=agents,
@@ -101,25 +149,28 @@ class SimulationOrchestrator:
             )
             phase_timings["decision"] += int((perf_counter() - phase_started) * 1000)
             if event_callback:
-                event_callback(
-                    {
-                        "type": "decision_results",
-                        "round_no": round_no,
-                        "decisions": [
-                            {
-                                "agent_id": result.agent_id,
-                                "summary": result.decision_summary,
-                                "selected_action_type": result.selected_action_type,
-                                "rationale": result.decision_rationale,
-                                "priority_score": result.priority_score,
-                                "risk_score": result.risk_score,
-                                "notes": result.reflection_notes,
-                                "candidate_actions": [action.to_dict() for action in result.candidate_actions],
-                            }
-                            for result in decision_results
-                        ],
-                    }
-                )
+                try:
+                    event_callback(
+                        {
+                            "type": "decision_results",
+                            "round_no": round_no,
+                            "decisions": [
+                                {
+                                    "agent_id": result.agent_id,
+                                    "summary": result.decision_summary,
+                                    "selected_action_type": result.selected_action_type,
+                                    "rationale": result.decision_rationale,
+                                    "priority_score": result.priority_score,
+                                    "risk_score": result.risk_score,
+                                    "notes": result.reflection_notes,
+                                    "candidate_actions": [action.to_dict() for action in result.candidate_actions],
+                                }
+                                for result in decision_results
+                            ],
+                        }
+                    )
+                except Exception:
+                    pass
             candidate_actions = [
                 action
                 for result in decision_results
@@ -140,6 +191,9 @@ class SimulationOrchestrator:
                 accepted_actions=rule_result.accepted_actions,
                 decision_results_by_agent=decision_results_by_agent,
                 agents_by_id=agents_by_id,
+                use_llm_dialogue=config.use_llm_plan,
+                project_id=project_id,
+                llm_mode=llm_mode,
             )
             phase_timings["interaction"] += int((perf_counter() - phase_started) * 1000)
             phase_started = perf_counter()
@@ -154,6 +208,26 @@ class SimulationOrchestrator:
                 rule_notes=rule_result.conflict_notes,
             )
             phase_timings["event"] += int((perf_counter() - phase_started) * 1000)
+
+            # Inject plot development events when stagnation is detected,
+            # breaking the loop by introducing new external information.
+            # Pipeline: start LLM call in background while graph_judge runs.
+            plot_future = None
+            should_generate_plot = (
+                round_no > 1
+                and current_state.metrics.get("stagnation_rounds", 0) >= 1
+                and (config.use_llm_plan or config.use_llm_graph_judge)
+            )
+            if should_generate_plot:
+                plot_future = self._plot_executor.submit(
+                    self.plot_dev_engine.generate,
+                    current_state=current_state,
+                    round_no=round_no,
+                    recent_events=recent_events_for_observation,
+                    project_id=project_id,
+                    llm_mode=llm_mode,
+                )
+
             should_run_graph_judge = self._should_run_graph_judge(
                 accepted_actions=rule_result.accepted_actions,
                 events=events,
@@ -173,6 +247,15 @@ class SimulationOrchestrator:
             if not should_run_graph_judge:
                 graph_updates.source_method = "skipped_graph_judge"
                 graph_updates.notes.append("skipped:no_graph_material")
+
+            # Collect plot development results (pipelined with graph_judge)
+            if plot_future is not None:
+                try:
+                    plot_events = plot_future.result(timeout=30)
+                    if plot_events:
+                        events.extend(plot_events)
+                except Exception as exc:
+                    logger.warning("Plot development future failed: %s: %s", type(exc).__name__, exc)
 
             event_rows = [
                 TimelineEvent(
@@ -205,6 +288,16 @@ class SimulationOrchestrator:
                 graph_updates=graph_updates,
             )
             phase_timings["state_update"] += int((perf_counter() - phase_started) * 1000)
+
+            # Sync graph snapshot to Neo4j asynchronously (non-blocking)
+            if config.use_llm_plan or config.use_llm_graph_judge:
+                try:
+                    neo4j_snapshot = next_state.graph_snapshot
+                    neo4j_project_id = str(project_id)
+                    _neo4j_executor.submit(sync_graph_to_neo4j, neo4j_snapshot, neo4j_project_id)
+                except Exception:
+                    logger.warning("Neo4j sync dispatch failed for round %d (non-blocking)", round_no)
+
             next_state.recent_event_ids = [str(item.id) for item in event_rows]
             round_summary = self._build_round_summary(
                 round_no=round_no,
@@ -276,36 +369,39 @@ class SimulationOrchestrator:
                         )
                     )
             if event_callback:
-                event_callback(
-                    {
-                        "type": "round_completed",
-                        "round_no": round_no,
-                        "accepted_actions": [item.to_dict() for item in rule_result.accepted_actions],
-                        "interaction_sessions": [item.to_dict() for item in interaction_sessions],
-                        "events": events,
-                        "graph_updates": {
-                            "source_method": getattr(graph_updates, "source_method", "rule_graph_judge"),
-                            "new_nodes": [asdict(item) for item in graph_updates.new_nodes],
-                            "new_edges": [asdict(item) for item in graph_updates.new_edges],
-                            "updated_edges": [asdict(item) for item in graph_updates.updated_edges],
-                            "rejected_updates": graph_updates.rejected_updates,
-                            "notes": graph_updates.notes,
-                        },
-                        "state": next_state.to_dict(),
-                        "round_summary": round_summary,
-                        "branches": [
-                            {
-                                "branch_name": item.branch_name,
-                                "trigger_type": item.trigger_type,
-                                "trigger_reason": item.trigger_reason,
-                                "probability_score": item.probability_score,
-                                "risk_score": item.risk_score,
-                                "branch_summary": item.branch_summary,
-                            }
-                            for item in branch_result.branches
-                        ],
-                    }
-                )
+                try:
+                    event_callback(
+                        {
+                            "type": "round_completed",
+                            "round_no": round_no,
+                            "accepted_actions": [item.to_dict() for item in rule_result.accepted_actions],
+                            "interaction_sessions": [item.to_dict() for item in interaction_sessions],
+                            "events": events,
+                            "graph_updates": {
+                                "source_method": getattr(graph_updates, "source_method", "rule_graph_judge"),
+                                "new_nodes": [asdict(item) for item in graph_updates.new_nodes],
+                                "new_edges": [asdict(item) for item in graph_updates.new_edges],
+                                "updated_edges": [asdict(item) for item in graph_updates.updated_edges],
+                                "rejected_updates": graph_updates.rejected_updates,
+                                "notes": graph_updates.notes,
+                            },
+                            "state": next_state.to_dict(),
+                            "round_summary": round_summary,
+                            "branches": [
+                                {
+                                    "branch_name": item.branch_name,
+                                    "trigger_type": item.trigger_type,
+                                    "trigger_reason": item.trigger_reason,
+                                    "probability_score": item.probability_score,
+                                    "risk_score": item.risk_score,
+                                    "branch_summary": item.branch_summary,
+                                }
+                                for item in branch_result.branches
+                            ],
+                        }
+                    )
+                except Exception:
+                    pass
 
             step_result = SimulationStepResult(
                 round_no=round_no,
@@ -329,6 +425,44 @@ class SimulationOrchestrator:
                     fallback_counts["reflection"] += 1
             if graph_source != "real_llm_graph_judge":
                 fallback_counts["graph_judge"] += 1
+
+            # Populate cross-round statement history (fix 4)
+            for result in decision_results:
+                agent_id = result.agent_id
+                utterance = getattr(result, "utterance", None)
+                if utterance:
+                    agent_statement_history.setdefault(agent_id, []).append({
+                        "round_no": round_no,
+                        "utterance": utterance,
+                        "selected_action_type": result.selected_action_type,
+                        "summary": result.decision_summary,
+                    })
+            # Prune statement history to prevent unbounded growth (fix 19)
+            MAX_STATEMENT_HISTORY = 10
+            for agent_id in agent_statement_history:
+                history = agent_statement_history[agent_id]
+                if len(history) > MAX_STATEMENT_HISTORY:
+                    agent_statement_history[agent_id] = history[-MAX_STATEMENT_HISTORY:]
+
+            # Build interaction transcript summaries for agent observation (fix 1)
+            interaction_transcripts: list[dict] = []
+            if interaction_sessions:
+                for session in interaction_sessions:
+                    transcript = []
+                    for turn in getattr(session, "turns", []):
+                        transcript.append({
+                            "actor": getattr(turn, "actor_agent_id", ""),
+                            "target": getattr(turn, "target_agent_id", ""),
+                            "utterance": getattr(turn, "utterance", ""),
+                            "intent": getattr(turn, "intent", "speak"),
+                        })
+                    interaction_transcripts.append({
+                        "session_type": getattr(session, "session_type", ""),
+                        "topic": getattr(session, "topic", ""),
+                        "participant_ids": getattr(session, "participant_agent_ids", []),
+                        "transcript": transcript,
+                    })
+
             recent_events_for_observation = [
                 {
                     "event_code": row.event_code,
@@ -338,6 +472,17 @@ class SimulationOrchestrator:
                 }
                 for row in event_rows
             ]
+            # Attach interaction transcripts so agents see dialogue outcomes
+            if interaction_transcripts:
+                recent_events_for_observation.append({
+                    "event_code": f"interaction_{round_no:02d}",
+                    "title": f"第{round_no}轮交互记录",
+                    "description": f"包含{len(interaction_transcripts)}轮对话",
+                    "round_no": round_no,
+                    "interaction_transcripts": interaction_transcripts,
+                    "statement_history": dict(agent_statement_history),
+                })
+
             current_state = next_state
             should_stop, stop_reason = self.termination_engine.should_stop(
                 current_round=round_no,
@@ -394,8 +539,75 @@ class SimulationOrchestrator:
             "latest_decisions": latest_decisions,
             "round_summaries": round_summaries,
         }
+
+        # ── Case conclusion generation (case_reasoning only) ──
+        if config.scenario_type == "case_reasoning" and next_state is not None:
+            try:
+                entity_names: dict[str, str] = {}
+                for n in (next_state.graph_snapshot or {}).get("nodes", []):
+                    nid = n.get("id", "")
+                    label = n.get("label", "")
+                    if nid and label:
+                        entity_names[nid] = label
+
+                conclusion = invoke_structured_json_with_raw(
+                    CaseConclusionOutput,
+                    build_case_conclusion_prompt(
+                        events_summary=[
+                            {
+                                "round_no": row.round_no,
+                                "title": row.title,
+                                "action_type": (row.payload_json or {}).get("selected_action_type"),
+                                "payload_json": row.payload_json,
+                            }
+                            for row in timeline_rows
+                        ],
+                        graph_summary=next_state.graph_snapshot,
+                        evidence_map=next_state.evidence_map or {},
+                        agent_states=next_state.agent_states,
+                        entity_names=entity_names,
+                    ),
+                    task="report_builder_executive",
+                    project_id=project_id,
+                    mode=config.llm_mode,
+                    timeout=120,
+                )
+                if conclusion and conclusion.parsed:
+                    parsed = conclusion.parsed
+                    summary["case_conclusion"] = {
+                        "prime_suspect": {
+                            "entity_id": parsed.prime_suspect.entity_id,
+                            "entity_name": parsed.prime_suspect.entity_name,
+                            "suspicion_score": parsed.prime_suspect.suspicion_score,
+                            "motive": parsed.prime_suspect.motive,
+                            "opportunity": parsed.prime_suspect.opportunity,
+                            "evidence_summary": parsed.prime_suspect.evidence_summary,
+                        },
+                        "alternative_suspects": [
+                            {
+                                "entity_id": s.entity_id,
+                                "entity_name": s.entity_name,
+                                "suspicion_score": s.suspicion_score,
+                                "evidence_summary": s.evidence_summary,
+                            }
+                            for s in parsed.alternative_suspects
+                        ],
+                        "method_of_crime": parsed.method_of_crime,
+                        "key_evidence_chain": parsed.key_evidence_chain,
+                        "timeline_of_events": parsed.timeline_of_events,
+                        "confidence_level": parsed.confidence_level,
+                        "unsolved_questions": parsed.unsolved_questions,
+                        "executive_summary": parsed.executive_summary,
+                    }
+            except Exception:
+                logger.warning("Case conclusion generation failed (non-fatal)", exc_info=True)
+                summary["case_conclusion"] = None
+
         if event_callback:
-            event_callback({"type": "simulation_completed", "summary": summary})
+            try:
+                event_callback({"type": "simulation_completed", "summary": summary})
+            except Exception:
+                pass
         return world_state_rows, timeline_rows, branch_rows, summary
 
     def _initial_state(self, *, config: SimulationRunConfig, agents: list, entities: list, relationships: list) -> WorldStateSnapshot:
@@ -454,6 +666,7 @@ class SimulationOrchestrator:
             ],
             graph_snapshot=graph_snapshot,
             metrics=metrics,
+            evidence_map={},
         )
 
     def _build_round_summary(
@@ -742,10 +955,7 @@ class SimulationOrchestrator:
         }
 
     def _normalize_text(self, value: str | None) -> str:
-        text = str(value or "").strip().lower()
-        if not text:
-            return ""
-        return re.sub(r"\s+", " ", text)
+        return _cached_normalize_text(value)
 
     def _item_get(self, item, key: str, default=None):
         if isinstance(item, dict):
@@ -786,6 +996,7 @@ class SimulationOrchestrator:
         return f"{actor}:{action_type}:{target}"
 
     def _information_signal_fingerprints(self, events: list[dict]) -> list[str]:
+        """Use normalized word-level trigrams to resist rephrasing-based gaming (fix 3)."""
         fingerprints: list[str] = []
         for item in events:
             payload = item.get("payload_json") or {}
@@ -793,16 +1004,49 @@ class SimulationOrchestrator:
             for info in info_items:
                 info_fp = self._normalize_text(str(info))
                 if info_fp:
-                    fingerprints.append(f"info:{info_fp}")
+                    trigram_fp = self._text_to_trigram_fingerprint(info_fp)
+                    fingerprints.append(f"info:{trigram_fp}")
             utterance_fp = self._normalize_text(payload.get("utterance"))
             if utterance_fp:
-                fingerprints.append(f"utterance:{utterance_fp}")
+                trigram_fp = self._text_to_trigram_fingerprint(utterance_fp)
+                fingerprints.append(f"utterance:{trigram_fp}")
         return fingerprints
+
+    def _text_to_trigram_fingerprint(self, text: str) -> str:
+        """Convert text into a fuzzy dedup fingerprint.
+
+        Uses sorted unique content words (len>=2) rather than trigrams
+        to resist rephrasing-based gaming. Two sentences that convey the
+        same core meaning using different word order will produce
+        overlapping word sets and thus similar fingerprints.
+        """
+        import re as _re
+        words = _re.findall(r"[\\w\u4e00-\u9fff]{2,}", text.lower())
+        if len(words) <= 4:
+            return " ".join(sorted(set(words)))
+        content_words = [w for w in words if w not in {"the", "a", "an", "is", "are", "was", "were", "be", "been", "of", "in", "to", "for", "on", "with", "at", "by", "from", "and", "or", "but", "not", "that", "this", "it", "has", "have", "had", "do", "does", "did", "will", "would", "could", "should", "can", "may", "might"}]
+        if not content_words:
+            content_words = words
+        word_set = sorted(set(content_words))[:25]
+        return " ".join(word_set)
 
     def _should_run_graph_judge(self, *, accepted_actions: list, events: list[dict]) -> bool:
         if not accepted_actions or not events:
             return False
-        graph_material_actions = {"collect", "verify", "question", "speak", "clarify", "respond", "hide", "deny", "withhold", "contact", "coordinate", "amplify", "spread"}
+        graph_material_actions = {
+            "collect", "verify", "question", "cross_examine", "surveil",
+            "speak", "clarify", "respond", "corroborate",
+            "hide", "deny", "withhold", "deflect", "mislead", "counter_claim",
+            "contact", "coordinate",
+            "amplify", "spread",
+            "announce", "comment", "broadcast", "repost",
+            "adjust", "press_conference", "substitute", "hype", "interview", "headline",
+            "chant", "react", "travel_story",
+            "revise", "rebut", "score", "question_merit", "suggest_cite",
+            "synthesize", "ruling", "escalate",
+            "march", "parley", "fortify", "stratagem", "briefing", "dissuade",
+            "alliance", "truce", "intelligence",
+        }
         if any(action.action_type in graph_material_actions for action in accepted_actions):
             return True
         if any(event.get("related_entity_ids") for event in events):

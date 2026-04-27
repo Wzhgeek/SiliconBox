@@ -62,30 +62,40 @@ class GraphJudgeEngine:
                     exc,
                 )
 
-        existing_edges = {
-            (edge.get("source"), edge.get("target"), edge.get("type")): edge
-            for edge in graph_snapshot.get("edges", [])
-        }
-        existing_node_ids = {node.get("id") for node in graph_snapshot.get("nodes", []) if node.get("id")}
-        existing_node_fp_to_id = {
-            graph_node_fingerprint(
+        # ---- Rule-based path: single pass over nodes, single pass over edges ----
+        existing_edges = {}
+        existing_node_ids: set[str] = set()
+        existing_node_fp_to_id: dict[str, str] = {}
+        existing_edge_fp_to_id: dict[str, str] = {}
+        for node in graph_snapshot.get("nodes", []):
+            node_id = node.get("id")
+            if not node_id:
+                continue
+            existing_node_ids.add(node_id)
+            node_fp = graph_node_fingerprint(
                 node_type=node.get("type"),
                 label=node.get("label"),
-                attrs=dict(node.get("attrs") or {}),
-            ): node.get("id")
-            for node in graph_snapshot.get("nodes", [])
-            if node.get("id")
-        }
-        existing_edge_fp_to_id = {
-            graph_edge_fingerprint(
+                attrs=node.get("attrs"),
+            )
+            node["_fp"] = node_fp  # cache for state_updater reuse
+            if node_fp:
+                existing_node_fp_to_id[node_fp] = node_id
+        # Single combined edge pass (was previously two passes)
+        for edge in graph_snapshot.get("edges", []):
+            key = (edge.get("source"), edge.get("target"), edge.get("type"))
+            existing_edges[key] = edge
+            edge_id = edge.get("id")
+            if not edge_id:
+                continue
+            edge_fp = graph_edge_fingerprint(
                 source=edge.get("source"),
                 target=edge.get("target"),
                 edge_type=edge.get("type"),
-            ): edge.get("id")
-            for edge in graph_snapshot.get("edges", [])
-            if edge.get("id")
-        }
-        node_ids = {node.get("id") for node in graph_snapshot.get("nodes", []) if node.get("id")}
+            )
+            edge["_fp"] = edge_fp  # cache for state_updater reuse
+            if edge_fp:
+                existing_edge_fp_to_id[edge_fp] = edge_id
+
         result = GraphJudgeResult(source_method="rule_graph_judge")
 
         for action in accepted_actions:
@@ -111,9 +121,8 @@ class GraphJudgeEngine:
                             existing_node_fp_to_id[node_fp] = node_id
             if new_node is not None:
                 result.new_nodes.append(new_node)
-                node_ids.add(new_node.node_id)
-                target_entity_id = new_node.node_id
                 existing_node_ids.add(new_node.node_id)
+                target_entity_id = new_node.node_id
                 result.notes.append("created_node:inferred_clue")
 
             if not target_entity_id:
@@ -195,16 +204,21 @@ class GraphJudgeEngine:
         )
         node_id_by_label: dict[str, str] = {}
         node_id_by_fp: dict[str, str] = {}
-        existing_node_ids = {node.get("id") for node in graph_snapshot.get("nodes", []) if node.get("id")}
-        existing_node_fp_to_id = {
-            graph_node_fingerprint(
+        existing_node_ids: set[str] = set()
+        existing_node_fp_to_id: dict[str, str] = {}
+        for node in graph_snapshot.get("nodes", []):
+            node_id = node.get("id")
+            if not node_id:
+                continue
+            existing_node_ids.add(node_id)
+            node_fp = node.get("_fp") or graph_node_fingerprint(
                 node_type=node.get("type"),
                 label=node.get("label"),
-                attrs=dict(node.get("attrs") or {}),
-            ): node.get("id")
-            for node in graph_snapshot.get("nodes", [])
-            if node.get("id")
-        }
+                attrs=node.get("attrs"),
+            )
+            node["_fp"] = node_fp
+            if node_fp:
+                existing_node_fp_to_id[node_fp] = node_id
         existing_edges_by_key = {
             (edge.get("source"), edge.get("target"), edge.get("type")): edge
             for edge in graph_snapshot.get("edges", [])

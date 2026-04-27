@@ -58,7 +58,7 @@ class RuleEngine:
                 rejected_actions.append({"action": action.to_dict(), "reason": "role_round_quota_reached"})
                 continue
 
-            dedupe_key = (action.actor_agent_id, action.action_type)
+            dedupe_key = (action.actor_agent_id, action.action_type, action.target_entity_id or "")
             if dedupe_key in seen_actor_actions:
                 rejected_actions.append({"action": action.to_dict(), "reason": "duplicate_actor_action"})
                 continue

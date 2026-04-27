@@ -9,6 +9,7 @@ from app.agents.contracts import CombinedDecisionOutput
 from app.agents.contracts import GraphJudgeEdge
 from app.agents.contracts import GraphJudgeNode
 from app.agents.contracts import GraphJudgeOutput
+from app.agents.contracts import ToolLoopResult
 from app.agents.context_builder import build_agent_context
 from app.agents.nodes.plan_actions import plan_actions
 from app.simulation.orchestrator import SimulationOrchestrator
@@ -100,6 +101,12 @@ class SimulationRegressionTest(unittest.TestCase):
         ]
 
         with (
+            patch("app.simulation.decision_engine.invoke_tool_loop", return_value=ToolLoopResult(
+                final_response="",
+                tool_calls=[],
+                turn_count=0,
+                terminated_by="llm_no_tool_support",
+            )),
             patch("app.simulation.decision_engine.invoke_structured_json_with_raw", side_effect=combined_results),
         ):
             states, events, branches, summary = orchestrator.run(

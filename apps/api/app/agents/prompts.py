@@ -134,6 +134,125 @@ def build_graph_judge_prompt(graph_snapshot: dict, accepted_actions: list[dict],
     )
 
 
+_PLOT_DEVELOPMENT_SCENARIO_HINTS: dict[str, str] = {
+    "case_reasoning": (
+        "这是一个案件推理场景。你可以引入新的物证、新证人、法医报告、"
+        "通讯记录、监控视频、财务流水等与案情相关的突破性线索。"
+        "所有线索必须与已存在的嫌疑人、证人、调查员等实体和案件事实一致。"
+        "\n\n"
+    ),
+    "social_opinion": (
+        "这是一个社会舆情场景。你可以引入新的媒体报道、内部文件泄露、"
+        "官方声明、第三方调查报告等改变舆论走向的外部事件。"
+        "\n\n"
+    ),
+    "world_cup_sim": (
+        "这是一个世界杯叙事场景。你可以引入赛前突发新闻、球员伤病更新、"
+        "教练组内部消息、媒体爆料等推动叙事发展的外部事件。"
+        "\n\n"
+    ),
+    "peer_review": (
+        "这是一个同行评审场景。你可以引入新的审稿意见、领域主席的中间裁决、"
+        "作者的新实验数据或补充分析等打破评审僵局的外部事件。"
+        "\n\n"
+    ),
+    "three_kingdoms": (
+        "这是一个三国演义叙事场景。你可以引入军情急报、密使来投、"
+        "内应传信、天象异变等推动演义发展的外部事件。"
+        "\n\n"
+    ),
+}
+
+
+def build_plot_development_prompt(
+    *,
+    graph_snapshot: dict,
+    stagnation_rounds: int,
+    recent_events: list[dict],
+    round_no: int,
+    scenario_type: str,
+) -> str:
+    """Build prompt for the plot development engine to generate breakthrough events."""
+    nodes = graph_snapshot.get("nodes", [])
+    edges = graph_snapshot.get("edges", [])
+
+    # Entity list: only name + type, no summary/attrs to avoid leaking case-internal facts
+    entity_lines: list[str] = []
+    for node in nodes:
+        label = node.get("label", "")
+        ntype = node.get("type", node.get("node_type", ""))
+        entity_lines.append(f"  - {label}（{ntype}）")
+
+    # Relationship list: show all, cap at a high limit with explicit note
+    edge_lines: list[str] = []
+    node_label_by_id: dict[str, str] = {}
+    for n in nodes:
+        node_label_by_id[str(n.get("id", ""))] = str(n.get("label", ""))
+    for edge in edges:
+        src_label = node_label_by_id.get(str(edge.get("source", "")), str(edge.get("source", "")))
+        tgt_label = node_label_by_id.get(str(edge.get("target", "")), str(edge.get("target", "")))
+        etype = edge.get("type", edge.get("edge_type", ""))
+        edge_lines.append(f"  - {src_label} → {tgt_label} : {etype}")
+    if len(edge_lines) > 60:
+        edge_lines = edge_lines[:58]
+        edge_lines.append(f"  ...（共 {len(edges)} 条关系，此处仅显示前 58 条）")
+
+    recent_titles = [
+        item.get("title", "") for item in (recent_events or [])[-3:]
+    ]
+    scenario_hint = _PLOT_DEVELOPMENT_SCENARIO_HINTS.get(scenario_type, "")
+
+    return (
+        "你是模拟中的情节推进器。当前多智能体模拟已经连续停滞 "
+        f"{stagnation_rounds} 轮——Agent 们在循环重复、互相指控，没有新信息进入系统。"
+        "\n\n"
+        "请生成 1-3 个外部情节推进事件来打破僵局。这些事件必须引入全新信息，"
+        "使智能体看到之前不知道的线索，从而产生新的推理方向和行动选择。"
+        "\n\n"
+        f"{scenario_hint}"
+        "事件类型参考（不限于此）："
+        "\n- 新证人出现并提供了此前无人知晓的证词"
+        "\n- 新物证被发现（如监控录像、DNA 报告、财务记录、信件等）"
+        "\n- 新闻媒体披露了新的调查进展"
+        "\n- 上级部门介入调查"
+        "\n- 某个关键人物主动联系调查方"
+        "\n- 此前隐藏的证据意外曝光"
+        "\n\n"
+        "【关键约束——必须严格遵守】"
+        "\n1. 事件必须引入全新信息，不能只是已有线索的重复"
+        "\n2. 事件可以引入全新实体（如新证人、新证据），但不得与已列出的实体和关系发生矛盾"
+        "\n3. 不能否定或推翻已有关系中的既定事实"
+        "\n4. 【禁止开天眼】下方实体列表只包含名字和公开角色类型（如嫌疑人/证人/调查员），不含案情内情。"
+        "你所生成的外部事件中的信息必须来自该事件中人的正常感知渠道——"
+        "一个新证人不可能知道谁是主要嫌疑人，一份匿名举报信不可能包含只有内部调查人员才知道的细节。"
+        "\n5. importance_score 在 0-1 之间，表示该事件对案情推进的重要性"
+        "\n6. 每个事件需有简短的 title 和详细的 description"
+        "\n7. rationale 说明你为什么选这些事件——它们如何打破当前的停滞状态"
+        "\n\n"
+        "当前已有实体（名称 | 公开角色类型）："
+        f"\n{chr(10).join(entity_lines) if entity_lines else '  （无）'}"
+        "\n\n"
+        "当前已有关系（来源 → 目标 : 关系类型）："
+        f"\n{chr(10).join(edge_lines) if edge_lines else '  （无）'}"
+        "\n\n"
+        "当前模拟状态："
+        f"\n- 场景类型：{scenario_type}"
+        f"\n- 当前轮次：第 {round_no} 轮"
+        f"\n- 图谱节点总数：{len(nodes)}"
+        f"\n- 图谱关系总数：{len(edges)}"
+        f"\n- 连续停滞轮数：{stagnation_rounds}"
+        f"\n- 最近 3 轮事件标题：{recent_titles}"
+        "\n\n"
+        "直接输出 JSON，不需要额外解释。格式："
+        '{"events":[{"event_code":"plot_dev_001","title":"...","description":"...",'
+        '"event_type":"external_clue","importance_score":0.85,"related_entity_ids":[]}],'
+        '"rationale":"..."}'
+        "\nevent_code 以 plot_dev_ 开头接序号（plot_dev_001、plot_dev_002 等）。"
+        "\nevent_type 可选：external_clue / new_witness / new_evidence / media_disclosure / external_intervention。"
+        "\nrelated_entity_ids 填写该事件涉及到的已存在实体的 ID（如果不涉及已有实体则为空数组）。"
+    )
+
+
 def build_extraction_prompt(
     scenario_type: str,
     documents: list[dict],
@@ -468,4 +587,157 @@ def build_report_risks_prompt(
         f"\nround_summaries={round_summaries[:4]}"
         f"\nagent_analysis={agent_analysis[:6]}"
         f"\ngraph_summary={graph_summary}"
+    )
+
+def build_case_conclusion_prompt(
+    *,
+    events_summary: list[dict],
+    graph_summary: dict,
+    evidence_map: dict[str, dict],
+    agent_states: list[dict],
+    entity_names: dict[str, str],
+) -> str:
+    """Build a compact prompt for the LLM to produce a final case conclusion."""
+    import json  # noqa: PLC0415
+
+    # Compact entity names (one per line)
+    name_lines = [f"  {k}={v}" for k, v in entity_names.items()
+                  if not k.startswith("event:")]  # skip utterance nodes
+
+    # Compact event log: keep key info only
+    seen = set()
+    event_lines = []
+    for ev in events_summary:
+        action = (ev.get("payload_json") or {}).get("selected_action_type", ev.get("action_type", "?"))
+        role = (ev.get("payload_json") or {}).get("actor_role", "?")
+        title = (ev.get("title") or "")[:80]
+        rationale = ((ev.get("payload_json") or {}).get("decision_rationale", "") or "")[:100]
+        key = f"{ev.get('round_no', '?')}_{role}_{action}_{title[:30]}"
+        if key in seen:
+            continue
+        seen.add(key)
+        event_lines.append(f"  R{ev.get('round_no', '?')} <{role}> {action}: {title} | {rationale}")
+
+    # Per-suspect evidence section: structured claims + defenses + physical evidence
+    suspect_sections = []
+    person_entries = [(eid, p) for eid, p in evidence_map.items()
+                      if p.get("suspicion_score", 0) > 0 or p.get("physical_evidence_list")]
+    person_entries.sort(key=lambda x: -x[1].get("suspicion_score", 0))
+
+    for eid, profile in person_entries:
+        name = entity_names.get(eid, profile.get("entity_name", eid[:8]))
+        lines = []
+        # Summary line
+        evidence_items = profile.get("physical_evidence_list", [])
+        evidence_str = f" 物证{len(evidence_items)}件" if evidence_items else ""
+        lines.append(
+            f"  {name}: 嫌疑{profile.get('suspicion_score', 0):.2f} "
+            f"被指控{profile.get('accusation_count', 0)}次 "
+            f"动机{profile.get('motive_strength', 0):.2f}{evidence_str}"
+        )
+        # Physical evidence
+        for ev in evidence_items:
+            lines.append(f"    物证关联: {ev.get('label', '')} ({ev.get('edge_type', '?')})")
+        # Specific claims (accusations, up to 5 most relevant)
+        claims = profile.get("claims", [])
+        for c in claims[:5]:
+            lines.append(f"    R{c.get('round','?')} {c.get('source','?')}: {c.get('text','')[:120]}")
+        # Defenses
+        defenses = profile.get("defenses", [])
+        for d in defenses[:3]:
+            lines.append(f"    R{d.get('round','?')} 辩解: {d.get('text','')[:120]}")
+        suspect_sections.append("\n".join(lines))
+
+    # Compact relations (only person-relevant edges)
+    edges = graph_summary.get("edges", [])
+    person_ids = {eid for eid, _ in person_entries}
+    relation_lines = []
+    for e in edges[:20]:
+        s = entity_names.get(e.get("source", ""), "")
+        t = entity_names.get(e.get("target", ""), "")
+        stype = e.get("source", "")
+        ttype = e.get("target", "")
+        # Only show relations involving person entities
+        if stype in person_ids or ttype in person_ids:
+            if s or t:
+                relation_lines.append(f"  {s}-[{e.get('type', '?')}]->{t}")
+
+    return (
+        "你是案件推理专家。基于以下推演数据，推理谁是最可能的凶手。评估每个嫌疑人：\n"
+        "1) 是否有**明确动机**？2) 是否有**作案时机**？3) 是否有**物证关联**？4) 辩解是否可信？\n"
+        "输出JSON格式结论。不要虚构，只基于数据。\n\n"
+        f"== 人物 ==\n" + "\n".join(name_lines)
+        + f"\n\n== 事件（{len(events_summary)}条）==\n" + "\n".join(event_lines)
+        + f"\n\n== 嫌疑人分析 ==\n" + "\n\n".join(suspect_sections)
+        + f"\n\n== 关系 ==\n" + "\n".join(relation_lines)
+        + "\n\nJSON格式: {\"prime_suspect\":{\"entity_id\":\"...\",\"entity_name\":\"...\","
+        "\"suspicion_score\":0.85,\"motive\":\"...\",\"opportunity\":\"...\",\"evidence_summary\":\"...\"},"
+        "\"alternative_suspects\":[...],\"method_of_crime\":\"...\",\"key_evidence_chain\":[\"...\"],"
+        "\"timeline_of_events\":\"...\",\"confidence_level\":\"...\",\"executive_summary\":\"...\"}"
+    )
+
+
+def build_dialogue_response_prompt(
+    *,
+    target_name: str,
+    target_role: str,
+    target_goals: list[str],
+    target_beliefs: list[str],
+    private_truth: str,
+    is_perpetrator: bool,
+    actor_name: str,
+    actor_role: str,
+    actor_utterance: str,
+    actor_action_type: str,
+    actor_intent: str,
+) -> str:
+    goals_text = "；".join(target_goals[:4]) if target_goals else "保持自身立场"
+    beliefs_text = "；".join(target_beliefs[:4]) if target_beliefs else ""
+    truth_section = ""
+    if private_truth:
+        truth_section = f"\n你掌握一条核心隐情：{private_truth}"
+        if is_perpetrator:
+            truth_section += "\n你是核心嫌疑人——你的回复必须保护自身、引导误判，但保持自然。"
+
+    return (
+        f"你是{target_name}（{target_role}），正在被{actor_name}（{actor_role}）质询。\n"
+        f"你的目标：{goals_text}\n"
+        f"你的信念：{beliefs_text}\n"
+        f"{truth_section}\n\n"
+        f"对方刚才说：「{actor_utterance}」\n"
+        f"对方的行为类型：{actor_action_type}，意图：{actor_intent}\n\n"
+        f"请作为{target_name}给出一段自然、有信息量的回应（50-150字）。"
+        f"回应应：\n"
+        f"1. 符合你的角色立场和目标\n"
+        f"2. 可能透露部分信息或有意回避\n"
+        f"3. 不是泛泛的敷衍，而是有实质内容的\n"
+        f"4. 可以包含1-2个你愿意透露的关键信息点\n\n"
+        '输出JSON: {"response_text": "你的回应内容", "intent": "respond/deflect/conceal/inform", '
+        '"information_revealed": ["透露的信息1"], "emotional_tone": "calm/nervous/defensive/confident"}'
+    )
+
+
+def build_dialogue_followup_prompt(
+    *,
+    actor_name: str,
+    actor_role: str,
+    actor_goals: list[str],
+    target_name: str,
+    target_role: str,
+    actor_prior: str,
+    target_response: str,
+    action_type: str,
+) -> str:
+    goals_text = "；".join(actor_goals[:4]) if actor_goals else "推进调查"
+
+    return (
+        f"你是{actor_name}（{actor_role}），正在进行{action_type}动作。\n"
+        f"你的目标：{goals_text}\n\n"
+        f"你之前说：「{actor_prior}」\n"
+        f"对方{target_name}（{target_role}）回应：「{target_response}」\n\n"
+        f"请给出一段简短的追问或反应（30-80字），可以：\n"
+        f"- 追问对方话语中的矛盾或模糊之处\n"
+        f"- 提出新的问题\n"
+        f"- 对对方的信息表示确认或质疑\n\n"
+        '输出JSON: {"response_text": "你的追问内容", "intent": "probe/confirm/challenge/inform"}'
     )

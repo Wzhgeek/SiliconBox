@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import functools
 import re
 from typing import Any
 
 
+@functools.lru_cache(maxsize=2048)
 def normalize_text(value: str | None) -> str:
     text = str(value or "").strip().lower()
     if not text:
@@ -36,6 +38,18 @@ def relationship_dedup_key(
     )
 
 
+@functools.lru_cache(maxsize=4096)
+def _graph_node_fp_cached(
+    node_type: str | None,
+    label: str | None,
+    _reason_key: str,
+    _entity_code_key: str,
+) -> str:
+    primary = normalize_text(label) or normalize_text(_reason_key) or normalize_text(_entity_code_key)
+    normalized_type = normalize_text(node_type)
+    return f"{normalized_type}|{primary}" if primary else ""
+
+
 def graph_node_fingerprint(
     *,
     node_type: str | None,
@@ -43,11 +57,15 @@ def graph_node_fingerprint(
     attrs: dict[str, Any] | None = None,
 ) -> str:
     attrs = attrs or {}
-    primary = normalize_text(label) or normalize_text(str(attrs.get("reason") or "")) or normalize_text(str(attrs.get("entity_code") or ""))
-    normalized_type = normalize_text(node_type)
-    return f"{normalized_type}|{primary}" if primary else ""
+    return _graph_node_fp_cached(
+        node_type,
+        label,
+        str(attrs.get("reason") or ""),
+        str(attrs.get("entity_code") or ""),
+    )
 
 
+@functools.lru_cache(maxsize=4096)
 def graph_edge_fingerprint(
     *,
     source: str | None,

@@ -25,12 +25,15 @@ class StateUpdater:
         metrics["event_count"] = len(events)
         agent_action_map = {str(agent.id): [] for agent in agents}
         for action in accepted_actions:
-            agent_action_map.setdefault(action.actor_agent_id, []).append(action)
+            agent_action_map[action.actor_agent_id].append(action)
 
         tension_delta = 0.0
         disclosure_delta = 0.0
+        investigative_action_count = 0
         for action in accepted_actions:
             at = action.action_type
+            if at in {"collect", "verify", "question"}:
+                investigative_action_count += 1
             if scenario_type == "case_reasoning":
                 if at in {"collect", "verify", "question"}:
                     metrics["investigation_progress"] = metrics.get("investigation_progress", 0) + 1
@@ -108,7 +111,7 @@ class StateUpdater:
             metrics["public_sentiment"] = round(min(1.0, metrics.get("public_sentiment", 0.0) + disclosure_delta), 2)
             metrics["attention_level"] = metrics.get("attention_level", 0) + len(events)
         elif scenario_type == "case_reasoning":
-            # investigation_progress 已在上方按动作类型累计，避免重复叠加导致“虚假加速”。
+            # investigation_progress 已在上方按动作类型累计，避免重复叠加导致"虚假加速"。
             metrics["witness_cooperation"] = round(min(1.0, metrics.get("witness_cooperation", 0.15) + disclosure_delta), 2)
 
         metrics["tension_level"] = round(min(1.0, metrics.get("tension_level", 0.1) + tension_delta), 2)
@@ -119,6 +122,7 @@ class StateUpdater:
             if item.get("agent_id")
         }
         agent_states = []
+        agent_states_by_entity_id: dict[str, dict] = {}
         for agent in agents:
             agent_id = str(agent.id)
             prior_state = previous_agent_state_map.get(agent_id, {})
@@ -129,27 +133,30 @@ class StateUpdater:
                 min(1.0, float(prior_state.get("knowledge_score", 0.1)) + 0.05 * len([a for a in actions if a.action_type in {"collect", "verify", "speak"}])),
                 2,
             )
-            agent_states.append(
-                {
-                    "agent_id": agent_id,
-                    "entity_id": str(agent.entity_id),
-                    "role_type": agent.role_type,
-                    "last_round_action_count": len(actions),
-                    "last_actions": last_action_types,
-                    "pressure_level": pressure,
-                    "knowledge_score": knowledge,
-                    "selected_action": last_action_types[0] if last_action_types else None,
-                }
-            )
+            state = {
+                "agent_id": agent_id,
+                "entity_id": str(agent.entity_id),
+                "role_type": agent.role_type,
+                "last_round_action_count": len(actions),
+                "last_actions": last_action_types,
+                "pressure_level": pressure,
+                "knowledge_score": knowledge,
+                "selected_action": last_action_types[0] if last_action_types else None,
+            }
+            agent_states.append(state)
+            agent_states_by_entity_id[state["entity_id"]] = state
+
+        # ---- Pre-compute shared data to avoid O(A×M) patterns (fix 16) ----
 
         entity_states = []
         for agent in agents:
             matching_actions = agent_action_map.get(str(agent.id), [])
             exposure = 0.0
             if agent.role_type == "suspect":
-                exposure = min(1.0, 0.2 + 0.12 * len([a for a in accepted_actions if a.action_type in {"collect", "verify", "question"}]))
+                exposure = min(1.0, 0.2 + 0.12 * investigative_action_count)
             elif agent.role_type == "witness":
-                exposure = min(1.0, 0.15 + 0.15 * len([a for a in matching_actions if a.action_type == "speak"]))
+                witness_speak_count = len([a for a in matching_actions if a.action_type == "speak"])
+                exposure = min(1.0, 0.15 + 0.15 * witness_speak_count)
             entity_states.append(
                 {
                     "entity_id": str(agent.entity_id),
@@ -171,12 +178,162 @@ class StateUpdater:
             if action.target_entity_id
         ]
 
+        # ── Evidence tracking per entity (generic: works for any scenario type) ──
+        evidence_map = dict(current_state.evidence_map or {})
+        # Build entity_id -> entity_name lookup from graph
+        entity_name_map: dict[str, str] = {}
+        for n in (current_state.graph_snapshot or {}).get("nodes", []):
+            nid = n.get("id", "")
+            if nid:
+                entity_name_map[nid] = n.get("label", nid[:12])
+
+        # Pre-scan graph for evidence-type nodes linked to person entities
+        evidence_links: dict[str, list[dict]] = {}
+        nodes_by_id = {n.get("id", ""): n for n in (current_state.graph_snapshot or {}).get("nodes", [])}
+        for edge in (current_state.graph_snapshot or {}).get("edges", []):
+            source = edge.get("source", "")
+            target = edge.get("target", "")
+            source_node = nodes_by_id.get(source, {})
+            target_node = nodes_by_id.get(target, {})
+            source_type = source_node.get("type", "")
+            target_type = target_node.get("type", "")
+            source_label = entity_name_map.get(source, source_node.get("label", ""))
+            target_label = entity_name_map.get(target, target_node.get("label", ""))
+            if source_type in ("physical_evidence", "evidence", "item") and target_type == "person":
+                evidence_links.setdefault(target, []).append({"label": source_label, "edge_type": edge.get("type", "?"), "id": source})
+            if source_type == "person" and target_type in ("physical_evidence", "evidence", "item"):
+                evidence_links.setdefault(source, []).append({"label": target_label, "edge_type": edge.get("type", "?"), "id": target})
+
+        # Universal semantic sets (works across all scenario types + LLM-generated Chinese actions)
+        probing_actions_en = {"question", "collect", "verify", "cross_examine", "surveil", "investigate", "query", "cross_check"}
+        defensive_actions_en = {"deny", "hide", "withhold", "deflect", "mislead"}
+        targeting_actions_en = {"accuse", "suspect", "confront", "counter_claim"}
+
+        def classify_action(at: str) -> str:
+            """Classify action type into 'probe' / 'target' / 'defend' / 'neutral'."""
+            if at in probing_actions_en:
+                return "probe"
+            if at in defensive_actions_en:
+                return "defend"
+            if at in targeting_actions_en:
+                return "target"
+            if any(kw in at for kw in ("指出", "将嫌疑引向", "指控", "怀疑", "质疑", "嫌疑")):
+                return "target"
+            if any(kw in at for kw in ("否认", "辩解", "坚持")):
+                return "defend"
+            if any(kw in at for kw in ("调查", "核实", "询问", "收集")):
+                return "probe"
+            return "neutral"
+
+        # Build reverse map: person name -> entity_id (for Chinese name matching in action_type)
+        name_to_eid: dict[str, str] = {}
+        for n in (current_state.graph_snapshot or {}).get("nodes", []):
+            if n.get("type") == "person" and n.get("id") and n.get("label"):
+                name_to_eid[n["label"]] = n["id"]
+
+        for action in accepted_actions:
+            at = action.action_type
+            category = classify_action(at)
+
+            # Determine which entity is the subject of this action
+            # Priority: 1) name mention in action_type text, 2) target_entity_id, 3) actor's own entity
+            subject_eid: str | None = None
+            # Scan action_type (Chinese text like "指出陈德福的反常行为") for person names
+            for pname, pid in name_to_eid.items():
+                if pname and pname in at:
+                    subject_eid = pid
+                    break
+            # Fallback: target_entity_id
+            if subject_eid is None and action.target_entity_id:
+                subject_eid = action.target_entity_id
+
+            if category in ("target", "probe") and subject_eid:
+                profile = evidence_map.setdefault(subject_eid, {
+                    "entity_id": subject_eid,
+                    "entity_name": entity_name_map.get(subject_eid, subject_eid[:12]),
+                    "suspicion_score": 0.0, "accusation_count": 0,
+                    "investigative_hits": 0, "defense_count": 0,
+                    "motive_strength": 0.0, "claims": [], "defenses": [],
+                    "physical_evidence_list": [],
+                })
+                # Track claim
+                if action.reason:
+                    claims_list = profile.setdefault("claims", [])
+                    claim_text = action.reason.strip()[:200]
+                    if not any(c["text"] == claim_text for c in claims_list):
+                        tag = "[调查]" if category == "probe" else "[指控]"
+                        claims_list.append({
+                            "round": current_state.round_no + 1,
+                            "source": entity_name_map.get(action.actor_entity_id, "") or action.actor_agent_id[:8],
+                            "text": f"{tag} {claim_text}",
+                        })
+                # Score adjustment
+                delta = 0.15 if category == "target" else 0.10
+                profile["suspicion_score"] = round(min(1.0, profile["suspicion_score"] + delta), 2)
+                if category == "target":
+                    profile["accusation_count"] += 1
+                else:
+                    profile["investigative_hits"] += 1
+
+            # Defensive: lower suspicion on actor's own entity, store defense
+            if category == "defend":
+                actor_eid = action.actor_entity_id
+                if actor_eid:
+                    actor_profile = evidence_map.setdefault(actor_eid, {
+                        "entity_id": actor_eid,
+                        "entity_name": entity_name_map.get(actor_eid, actor_eid[:12]),
+                        "suspicion_score": 0.0, "accusation_count": 0,
+                        "investigative_hits": 0, "defense_count": 0,
+                        "motive_strength": 0.0, "claims": [], "defenses": [],
+                        "physical_evidence_list": [],
+                    })
+                    actor_profile["suspicion_score"] = round(max(0.0, actor_profile["suspicion_score"] - 0.03), 2)
+                    actor_profile["defense_count"] += 1
+                    if action.reason:
+                        defenses_list = actor_profile.setdefault("defenses", [])
+                        defense_text = action.reason.strip()[:200]
+                        if not any(d["text"] == defense_text for d in defenses_list):
+                            defenses_list.append({
+                                "round": current_state.round_no + 1,
+                                "text": defense_text,
+                            })
+
+        # Attach physical evidence links to each person entity's profile
+        for eid, links in evidence_links.items():
+            profile = evidence_map.setdefault(eid, {
+                "entity_id": eid,
+                "entity_name": entity_name_map.get(eid, eid[:12]),
+                "suspicion_score": 0.0,
+                "accusation_count": 0,
+                "investigative_hits": 0,
+                "defense_count": 0,
+                "motive_strength": 0.0,
+                "claims": [],
+                "defenses": [],
+                "physical_evidence_list": [],
+            })
+            existing_labels = {e.get("label", "") for e in profile.get("physical_evidence_list", [])}
+            for link in links:
+                if link["label"] and link["label"] not in existing_labels:
+                    existing_labels.add(link["label"])
+                    profile.setdefault("physical_evidence_list", []).append(link)
+
+        # Transfer motive_strength from graph relationships (conflicts_with)
+        for edge in (current_state.graph_snapshot or {}).get("edges", []):
+            if edge.get("type") in ("conflicts_with", "opposes"):
+                target_id = edge.get("target", "")
+                if target_id in evidence_map:
+                    evidence_map[target_id]["motive_strength"] = round(
+                        min(1.0, evidence_map[target_id]["motive_strength"] + abs(edge.get("weight", 0) or 0)), 2
+                    )
+
         graph_snapshot = self._update_graph_snapshot(
             current_state=current_state,
             accepted_actions=accepted_actions,
             events=events,
             entity_states=entity_states,
             agent_states=agent_states,
+            agent_states_by_entity_id=agent_states_by_entity_id,
             relationship_deltas=relationship_deltas,
             graph_updates=graph_updates,
         )
@@ -201,6 +358,7 @@ class StateUpdater:
             recent_event_ids=[],
             metrics=metrics,
             branch_source=current_state.branch_source,
+            evidence_map=evidence_map,
         )
 
     def _build_agent_cognition_logs(self, decision_results: list) -> list[dict]:
@@ -241,6 +399,7 @@ class StateUpdater:
         events: list[dict],
         entity_states: list[dict],
         agent_states: list[dict],
+        agent_states_by_entity_id: dict[str, dict],  # pre-built to avoid O(A²)
         relationship_deltas: list[dict],
         graph_updates,
     ) -> dict:
@@ -250,44 +409,68 @@ class StateUpdater:
         metadata = dict(source.get("metadata") or {})
         graph_snapshot = {"nodes": nodes, "edges": edges, "metadata": metadata}
 
-        node_map = {item["id"]: item for item in nodes if item.get("id")}
-        node_fp_map = {
-            graph_node_fingerprint(
+        # Decay existing edge weights by 5% per round to prevent unbounded growth.
+        # Edges that keep getting reinforced will still grow, but stale edges fade.
+        EDGE_WEIGHT_DECAY = 0.95
+        EDGE_WEIGHT_MAX = 3.0
+        for edge in edges:
+            weight = float(edge.get("weight") or 0)
+            if weight > 0:
+                edge["weight"] = round(min(weight * EDGE_WEIGHT_DECAY, EDGE_WEIGHT_MAX), 3)
+
+        # Single combined pass over nodes: build node_map + node_fp_map simultaneously
+        # Reuse _fp cached by graph_judge_engine to avoid redundant computation
+        node_map: dict[str, dict] = {}
+        node_fp_map: dict[str, dict] = {}
+        for item in nodes:
+            item_id = item.get("id")
+            if not item_id:
+                continue
+            node_map[item_id] = item
+            node_fp = item.get("_fp") or graph_node_fingerprint(
                 node_type=item.get("type"),
                 label=item.get("label"),
-                attrs=dict(item.get("attrs") or {}),
-            ): item
-            for item in nodes
-            if item.get("id")
-        }
+                attrs=item.get("attrs"),
+            )
+            if node_fp:
+                node_fp_map[node_fp] = item
+
+        # Attach dynamic_state and agent_state to nodes (O(A²) → O(A) via dict lookup)
         for entity_state in entity_states:
             node = node_map.get(entity_state["entity_id"])
             if node is None:
                 continue
             attrs = dict(node.get("attrs") or {})
             attrs["dynamic_state"] = entity_state
-            matching_agent_state = next((item for item in agent_states if item.get("entity_id") == entity_state["entity_id"]), None)
+            matching_agent_state = agent_states_by_entity_id.get(entity_state["entity_id"])
             if matching_agent_state:
                 attrs["agent_state"] = matching_agent_state
             node["attrs"] = attrs
 
-        edge_map = {item["id"]: item for item in edges if item.get("id")}
-        edge_fp_map = {
-            graph_edge_fingerprint(
+        # Single combined pass over edges: build edge_map + edge_fp_map simultaneously
+        # Reuse _fp cached by graph_judge_engine to avoid redundant computation
+        edge_map: dict[str, dict] = {}
+        edge_fp_map: dict[str, dict] = {}
+        for item in edges:
+            item_id = item.get("id")
+            if not item_id:
+                continue
+            edge_map[item_id] = item
+            edge_fp = item.get("_fp") or graph_edge_fingerprint(
                 source=item.get("source"),
                 target=item.get("target"),
                 edge_type=item.get("type"),
-            ): item
-            for item in edges
-            if item.get("id")
-        }
+            )
+            if edge_fp:
+                edge_fp_map[edge_fp] = item
+
         for delta_index, delta in enumerate(relationship_deltas, start=1):
-            source = delta.get("from_entity_id")
-            target = delta.get("to_entity_id")
-            if not source or not target:
+            delta_from_id = delta.get("from_entity_id")
+            delta_to_id = delta.get("to_entity_id")
+            if not delta_from_id or not delta_to_id:
                 continue
             impact = delta.get("impact") or "dynamic"
-            edge_id = f"dynamic:{source}:{target}:{impact}"
+            edge_id = f"dynamic:{delta_from_id}:{delta_to_id}:{impact}"
             existing = edge_map.get(edge_id)
             if existing:
                 existing["weight"] = round(float(existing.get("weight") or 0) + 0.1, 2)
@@ -299,8 +482,8 @@ class StateUpdater:
                 continue
             new_edge = {
                 "id": edge_id,
-                "source": source,
-                "target": target,
+                "source": delta_from_id,
+                "target": delta_to_id,
                 "type": impact,
                 "weight": 0.1,
                 "attrs": {
@@ -314,7 +497,7 @@ class StateUpdater:
 
         if graph_updates is not None:
             for node in getattr(graph_updates, "new_nodes", []):
-                node_fp = graph_node_fingerprint(node_type=node.node_type, label=node.label, attrs=dict(node.attrs or {}))
+                node_fp = graph_node_fingerprint(node_type=node.node_type, label=node.label, attrs=node.attrs)
                 existing_node = node_map.get(node.node_id) or node_fp_map.get(node_fp)
                 if existing_node is not None:
                     continue

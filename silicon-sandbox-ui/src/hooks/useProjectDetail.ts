@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, useCallback, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, type AgentItem, type GraphData, type SimulationDetailResponse, type SimulationRun, type ReportItem, type LLMMode } from "@/lib/api";
+import { graphSnapshotToGraphData } from "@/lib/api";
 import { useProject, useDocuments, useEntities, useAgents, useGraph, useTimeline, useSimulationRuns, useReports } from "./queries/useProject";
 import type { StepKey, StepState, EvolutionEntry } from "@/components/project/constants";
 import { stepEngineFromProvider, parseStepInt } from "@/components/project/constants";

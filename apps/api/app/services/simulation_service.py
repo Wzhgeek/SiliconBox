@@ -30,6 +30,7 @@ from app.simulation.scenario_templates import get_scenario_template
 from app.simulation.schemas import SimulationRunConfig
 from app.simulation.snapshot_utils import compute_snapshot_delta
 from app.simulation.snapshot_utils import ensure_snapshots_reconstructed
+from app.simulation.snapshot_utils import reconstruct_snapshot
 from app.services.scenario_registry_service import ScenarioRegistryService
 
 
@@ -179,11 +180,17 @@ class SimulationService:
 
         # --- Incremental snapshot storage ---
         if get_settings().sim_incremental_snapshot and len(states) > 1:
+            base_snapshot = states[0].snapshot_json
+            accumulated_deltas: list[dict] = []
             for i in range(1, len(states)):
-                previous_snapshot = states[i - 1].snapshot_json
                 current_snapshot = states[i].snapshot_json
+                # Reconstruct full previous snapshot from base + accumulated deltas.
+                # Do NOT read states[i-1].snapshot_json directly — it was already
+                # replaced with a delta in the previous iteration.
+                previous_snapshot = reconstruct_snapshot(base_snapshot, accumulated_deltas)
                 delta = compute_snapshot_delta(previous_snapshot, current_snapshot)
                 states[i].snapshot_json = delta
+                accumulated_deltas.append(delta)
 
         create_simulation_timeline_events(self.db, events, commit=False)
         create_world_states(self.db, states, commit=False)

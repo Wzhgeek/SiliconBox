@@ -33,6 +33,7 @@ class WorldStateSnapshot:
     recent_event_ids: list[str] = field(default_factory=list)
     metrics: dict[str, Any] = field(default_factory=dict)
     branch_source: str | None = None
+    evidence_map: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -47,6 +48,7 @@ class WorldStateSnapshot:
             "recent_event_ids": self.recent_event_ids,
             "metrics": self.metrics,
             "branch_source": self.branch_source,
+            "evidence_map": self.evidence_map,
         }
 
 

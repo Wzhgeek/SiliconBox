@@ -27,6 +27,8 @@ from app.services.llm_adapters import get_adapter_for_transport
 from app.services.llm_registry_service import ACTION_DENY
 from app.services.llm_registry_service import DEFAULT_MODE
 from app.services.llm_registry_service import LLMRegistryService
+from app.agents.contracts import ToolCallResult
+from app.agents.contracts import ToolLoopResult
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +44,7 @@ LLMTask = Literal[
     "simulation_decision",
     "dialogue",
     "graph_judge",
+    "plot_development",
     "report_builder",
     "report_builder_executive",
     "report_builder_rounds",
@@ -52,6 +55,7 @@ LLMTask = Literal[
     "report_builder_branches",
     "report_builder_risks",
     "report_chat",
+    "agent_tool_loop",
 ]
 
 
@@ -193,6 +197,7 @@ def _resolve_model_for_task(task: LLMTask) -> str | None:
         "simulation_reflection": settings.llm_reflection_model or settings.llm_fast_model or settings.llm_model,
         "simulation_decision": settings.llm_simulation_model or settings.llm_fast_model or settings.llm_model,
         "graph_judge": settings.llm_graph_judge_model or settings.llm_fast_model or settings.llm_model,
+        "plot_development": settings.llm_fast_model or settings.llm_simulation_model or settings.llm_model,
         "report_builder": settings.llm_report_model or settings.llm_reasoning_model or settings.llm_model,
         "report_builder_executive": settings.llm_fast_model or settings.llm_report_model or settings.llm_model,
         "report_builder_rounds": settings.llm_report_model or settings.llm_reasoning_model or settings.llm_model,
@@ -406,10 +411,14 @@ def invoke_structured_json_with_raw(
     task: LLMTask = "default",
     project_id: UUID | str | None = None,
     mode: str | None = None,
+    timeout: int | None = None,
 ) -> StructuredLLMResult:
     llm = get_agent_llm(task, project_id=project_id, mode=mode)
     if llm is None:
         raise RuntimeError("llm_not_configured")
+    if timeout is not None:
+        for c in llm.candidates:
+            object.__setattr__(c, "timeout_seconds", timeout)
 
     resolved_default = _plan_primary_config(task, project_id=project_id, mode=mode)
     provider_name = resolved_default.provider_name if resolved_default else "unknown"
@@ -582,6 +591,271 @@ def invoke_text_with_trace(
         raise
 
 
+_COMPACT_CUTOFF = 0.75  # compress when 75% of budget is used
+
+
+def _compact_conversation(conversation: list[str], max_tokens: int) -> None:
+    """Compress old tool results into short summaries when token budget exceeded.
+
+    Strategy:
+      1. Rough-estimate token count (chars / 1.5 for CJK-heavy text).
+      2. If within budget, do nothing.
+      3. Otherwise, compress the oldest [工具结果] entries into one-liners,
+         starting from the oldest, until the budget is satisfied.
+      4. The system prompt and the most recent tool result are always kept intact.
+    """
+    current_chars = sum(len(entry) for entry in conversation)
+    estimated_tokens = current_chars / 1.5
+    budget_chars = int(max_tokens * 1.5)
+    if estimated_tokens <= max_tokens * _COMPACT_CUTOFF:
+        return
+
+    # Find all [工具结果] / [工具错误] entry indices (after index 0 = system prompt)
+    result_indices: list[int] = []
+    for i, entry in enumerate(conversation):
+        if i == 0:
+            continue  # skip system prompt
+        stripped = entry.strip()
+        if stripped.startswith("[工具结果]") or stripped.startswith("[工具错误]"):
+            result_indices.append(i)
+
+    # Keep the last result intact, compress older ones
+    for idx in result_indices[:-1]:
+        entry = conversation[idx]
+        # Extract first meaningful line for summary
+        summary_line = entry.split("\n")[0][:80]
+        if "找到" in entry:
+            nodes_match = re.search(r"(\d+)\s*个(关联)?节点", entry)
+            edges_match = re.search(r"(\d+)\s*条关系", entry)
+            entities_match = re.search(r"(\d+)\s*个实体", entry)
+            events_match = re.search(r"(\d+)\s*个事件", entry)
+            parts = []
+            if nodes_match: parts.append(f"{nodes_match.group(1)}个节点")
+            if edges_match: parts.append(f"{edges_match.group(1)}条关系")
+            if entities_match: parts.append(f"{entities_match.group(1)}个实体")
+            if events_match: parts.append(f"{events_match.group(1)}个事件")
+            if parts:
+                conversation[idx] = f"[工具结果·压缩] {'，'.join(parts)}"
+                continue
+        # Fallback: generic compression
+        conversation[idx] = f"[工具结果·压缩] {summary_line}（详情已压缩）"
+
+        # Recheck budget after each compression
+        current_chars = sum(len(e) for e in conversation)
+        if current_chars <= budget_chars:
+            break
+
+
+def invoke_tool_loop(
+    *,
+    system_prompt: str,
+    task: LLMTask = "agent_tool_loop",
+    project_id: UUID | str | None = None,
+    mode: str | None = None,
+    max_turns: int = 3,
+    agent_states: list[dict] | None = None,
+    interaction_sessions: list[dict] | None = None,
+) -> ToolLoopResult:
+    """Run a multi-turn tool-calling loop with the LLM.
+
+    The LLM is given a system prompt with tool definitions.  It can either:
+      - Output a tool call: {"_tool": "...", "args": {...}}
+      - Output a final response (terminates the loop)
+
+    Each tool result is appended to the conversation history and the LLM
+    is re-invoked until max_turns is reached or a final response is given.
+
+    Args:
+        system_prompt: The initial system prompt for the LLM.
+        task: LLMTask type for routing.
+        project_id: Scopes tool queries to a project.
+        mode: LLM mode setting.
+        max_turns: Maximum number of tool-calling rounds.
+        agent_states: In-memory agent state list for check_status tool.
+        interaction_sessions: In-memory interaction session list for search_interactions tool.
+
+    Returns:
+        ToolLoopResult with the final response and all intermediate tool calls.
+    """
+    # Lazy imports to avoid circular dependency via app.simulation
+    from app.simulation.tool_executor import ToolExecutor  # noqa: PLC0415
+    from app.simulation.tool_executor import definitions_for_prompt  # noqa: PLC0415
+    llm = get_agent_llm(task, project_id=project_id, mode=mode)
+    if llm is None:
+        logger.warning("LLM not configured for agent_tool_loop; returning empty result")
+        return ToolLoopResult(
+            final_response="",
+            tool_calls=[],
+            turn_count=0,
+            terminated_by="llm_unconfigured",
+        )
+
+    # Build the full system prompt with tool definitions
+    tools_desc = definitions_for_prompt()
+    full_system = f"{system_prompt}\n\n---\n\n{tools_desc}"
+
+    # Prepare executor with agent state and interaction data for check_status / search_interactions
+    executor = (
+        ToolExecutor(
+            project_id=str(project_id),
+            agent_states=agent_states,
+            interaction_sessions=interaction_sessions,
+        )
+        if project_id
+        else None
+    )
+
+    conversation: list[str] = [full_system]
+    tool_calls: list[ToolCallResult] = []
+    turn_count = 0
+    terminated_by = "max_turns"
+    final_response = ""
+    _initial_response_seen = False
+    _consecutive_tool_calls = 0
+
+    for turn in range(max_turns):
+        turn_count += 1
+        # Build the full prompt from conversation history
+        prompt_parts = list(conversation)
+        prompt_parts.append(
+            f"\n[第{turn_count}轮] 调用工具或输出决策："
+        )
+        full_prompt = "\n".join(prompt_parts)
+
+        try:
+            raw = invoke_text_with_trace(
+                full_prompt,
+                task=task,
+                project_id=project_id,
+                mode=mode,
+            )
+        except Exception as exc:
+            # If LLM fails, terminate early
+            tool_calls.append(ToolCallResult(
+                tool_name="__llm_error__",
+                arguments={},
+                result="",
+                error=f"{type(exc).__name__}: {exc}",
+                success=False,
+            ))
+            terminated_by = "llm_error"
+            break
+
+        # Check if response is a tool call
+        tool_call = _parse_tool_call(raw)
+        if tool_call is None and not _initial_response_seen:
+            # First turn: LLM didn't output a tool call.
+            # Check if it's a valid decision JSON — if not, the LLM doesn't
+            # understand the tool-calling format and we should exit early.
+            _initial_response_seen = True
+            try:
+                maybe_json = json.loads(raw) if raw.strip().startswith("{") else None
+            except json.JSONDecodeError:
+                maybe_json = None
+            if maybe_json and isinstance(maybe_json, dict) and maybe_json.get("selected_action_type"):
+                # Valid decision JSON -> treat as final response
+                final_response = raw
+                terminated_by = "llm_final"
+                break
+            # LLM doesn't understand tool-calling -> exit, caller will fallback
+            terminated_by = "llm_no_tool_support"
+            break
+
+        _initial_response_seen = True
+
+        if tool_call is not None:
+            tool_name, tool_args = tool_call
+            tool_result = {"success": False, "result": "", "error": "ToolExecutor not available"}
+
+            if executor:
+                tool_result = executor.execute(tool_name, tool_args)
+
+            tcr = ToolCallResult(
+                tool_name=tool_name,
+                arguments=tool_args,
+                result=tool_result.get("result", ""),
+                error=tool_result.get("error"),
+                success=tool_result.get("success", False),
+            )
+            tool_calls.append(tcr)
+
+            # If too many consecutive tool calls without a decision, bail out
+            _consecutive_tool_calls += 1
+            if _consecutive_tool_calls >= 3:
+                terminated_by = "too_many_tool_calls"
+                break
+
+            # Append tool call + result to conversation
+            result_text = tcr.result if tcr.success else (tcr.error or "")
+            conversation.append(f"\n[工具调用] {tool_name}({tool_args})")
+            if tcr.success:
+                conversation.append(f"[工具结果]\n{result_text}")
+            else:
+                conversation.append(f"[工具错误] {result_text}")
+
+            # Token-budget-aware conversation compaction.
+            # Instead of hard entry-count truncation, compress OLD tool results
+            # into short summaries when the total estimated token count exceeds budget.
+            _compact_conversation(conversation, max_tokens=3500)
+
+            continue
+
+        # Not a tool call -> treat as final response
+        _consecutive_tool_calls = 0  # reset counter
+        final_response = raw
+        terminated_by = "llm_final"
+        break
+
+    return ToolLoopResult(
+        final_response=final_response,
+        tool_calls=tool_calls,
+        turn_count=turn_count,
+        terminated_by=terminated_by,
+    )
+
+
+def _parse_tool_call(raw: str) -> tuple[str, dict] | None:
+    """Parse a tool call JSON from LLM output.
+
+    Expected format: {"_tool": "graph_traverse", "args": {...}}
+
+    Tries multiple extraction strategies:
+      1. Fenced ```json ... ``` block
+      2. First { ... } top-level JSON object
+      3. Raw JSON parse of the entire string
+
+    Returns (tool_name, args_dict) or None if not a tool call.
+    """
+    candidates: list[str] = []
+
+    # Strategy 1: fenced code block
+    fenced = re.search(r"```(?:json)?\s*(\{.*?\}|\[.*?\])\s*```", raw, re.DOTALL)
+    if fenced:
+        candidates.append(fenced.group(1))
+
+    # Strategy 2: first { ... } bracket pair
+    bracket = re.search(r"(\{.*\})", raw, re.DOTALL)
+    if bracket:
+        candidates.append(bracket.group(1))
+
+    # Strategy 3: entire string
+    stripped = raw.strip()
+    if stripped.startswith("{"):
+        candidates.append(stripped)
+
+    for json_text in candidates:
+        try:
+            data = json.loads(json_text)
+            if isinstance(data, dict) and "_tool" in data:
+                tool_name = str(data["_tool"]).strip()
+                args = dict(data.get("args", {}))
+                if tool_name:
+                    return tool_name, args
+        except (json.JSONDecodeError, ValueError):
+            continue
+    return None
+
+
 def _stream_chunk_text(chunk: object) -> str:
     content = getattr(chunk, "content", None)
     if isinstance(content, str):
@@ -666,15 +940,55 @@ def clear_llm_runtime_caches() -> None:
 
 
 def _extract_json_text(content: str) -> str:
-    fenced_match = re.search(r"```json\s*(\{.*?\}|\[.*?\])\s*```", content, re.DOTALL)
+    # Try fenced code block first (non-greedy to get innermost match)
+    fenced_match = re.search(r"```(?:json)?\s*(\{.*?\}|\[.*?\])\s*```", content, re.DOTALL)
     if fenced_match:
         return fenced_match.group(1)
 
-    bracket_match = re.search(r"(\{.*\}|\[.*\])", content, re.DOTALL)
+    # For bare brackets, use a balanced-brace approach to avoid greedy
+    # over-matching across multiple JSON objects.
+    # Try to find the outermost balanced { } or [ ] pair.
+    bracket_match = _find_balanced_json(content)
     if bracket_match:
-        return bracket_match.group(1)
+        return bracket_match
 
     raise ValueError("no_json_found_in_llm_response")
+
+
+def _find_balanced_json(content: str) -> str | None:
+    """Find the outermost balanced JSON object/array in content.
+    
+    Handles nested braces/brackets correctly by tracking depth,
+    avoiding the greedy .* over-matching problem.
+    """
+    start = -1
+    depth = 0
+    open_char = None
+    for i, ch in enumerate(content):
+        if start == -1:
+            if ch == '{':
+                start = i
+                open_char = '}'
+                depth = 1
+            elif ch == '[':
+                start = i
+                open_char = ']'
+                depth = 1
+        else:
+            if ch == '{' and open_char == '}':
+                depth += 1
+            elif ch == '[' and open_char == ']':
+                depth += 1
+            elif ch == open_char:
+                depth -= 1
+                # Only count closing chars that match the outer type
+                if depth == 0:
+                    return content[start:i + 1]
+            elif ch == ('}' if open_char == '}' else ']') and open_char != ch:
+                # Mismatched closer for the other type — track as depth change
+                # only if it's nested inside the same type
+                pass
+    return None
 
 
 def _build_cache_key(*, task: LLMTask, provider_name: str, model_name: str | None, prompt: str) -> str:
@@ -750,10 +1064,10 @@ def _record_llm_trace(
         )
     except Exception:
         logger.error(
-            "Failed to record LLM call trace for call_id=%s provider_id=%s model_code=%s",
-            call_id,
-            provider_id,
-            model_code,
+            "Failed to record LLM call trace for provider=%s model=%s task=%s",
+            resolved.provider_name,
+            resolved.model,
+            task,
         )
     finally:
         db.close()

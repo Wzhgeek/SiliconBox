@@ -67,15 +67,20 @@ def reconstruct_snapshot(round_0_snapshot: dict, deltas: list[dict]) -> dict:
         gd = delta.get("graph_snapshot", {})
         graph = copy.deepcopy(result.get("graph_snapshot", {"nodes": [], "edges": [], "metadata": {}}))
 
-        # Add new nodes
-        graph["nodes"] = list(graph.get("nodes", [])) + list(gd.get("added_nodes", []))
+        # Add new nodes (defensive dedup by node_id — guards against corrupted
+        # deltas where previous values were already mutated in-place)
+        existing_ids = {n.get("id") for n in graph.get("nodes", [])}
+        truly_new = [n for n in gd.get("added_nodes", []) if n.get("id") not in existing_ids]
+        graph["nodes"] = list(graph.get("nodes", [])) + truly_new
 
         # Remove nodes
         removed = set(gd.get("removed_node_ids", []))
         graph["nodes"] = [n for n in graph.get("nodes", []) if n.get("id") not in removed]
 
-        # Add new edges
-        graph["edges"] = list(graph.get("edges", [])) + list(gd.get("added_edges", []))
+        # Add new edges (defensive dedup by edge_id)
+        existing_eids = {e.get("id") for e in graph.get("edges", [])}
+        truly_new_edges = [e for e in gd.get("added_edges", []) if e.get("id") not in existing_eids]
+        graph["edges"] = list(graph.get("edges", [])) + truly_new_edges
 
         # Remove edges
         removed_edges = set(gd.get("removed_edge_ids", []))
