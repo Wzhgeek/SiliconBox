@@ -1,10 +1,10 @@
 # Silicon Sandbox
 
-![Silicon Sandbox 品牌标识](silicon-sandbox-ui/src/assets/logo/SS_logo_text.png)
+<p align="center"><img src="apps/web/public/favicon.svg" alt="Silicon Sandbox" width="96" /></p>
 
 Silicon Sandbox 是一套面向案件推理与舆情推演的分析工作台。它把材料整理、图谱抽取、角色生成、仿真推演和报告交付串成一条完整流程，让团队可以从原始材料快速进入结构化分析与情境推演。
 
-默认工作台是 [`silicon-sandbox-ui`](silicon-sandbox-ui/)，后端服务位于 [`apps/api`](apps/api/)。
+默认工作台是 [`apps/web`](apps/web/)（Vite 7 + React 19 + Tailwind 4），后端服务位于 [`apps/api`](apps/api/)。
 
 ## 它能做什么
 
@@ -30,7 +30,7 @@ Silicon Sandbox 是一套面向案件推理与舆情推演的分析工作台。�
 ## 仓库结构
 
 - [`apps/api`](apps/api/)：主 API 与核心业务服务。
-- [`silicon-sandbox-ui`](silicon-sandbox-ui/)：推荐使用的前端工作台。
+- [`apps/web`](apps/web/)：前端工作台（Vite + React 19 + React Router 7 + React Query 5 + Tailwind 4 + Cytoscape）。
 - [`sql`](sql/)：数据库初始化脚本。
 - [`api_doc/openapi.json`](api_doc/openapi.json)：接口定义导出。
 - [`plan`](plan/)：规划与补充设计文档。
@@ -78,12 +78,14 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ### 5. 启动前端
 
 ```bash
-cd silicon-sandbox-ui
-pnpm install
-pnpm dev
+cd apps/web
+npm install
+npm run dev
 ```
 
-工作台默认运行在 `http://localhost:3000`，开发环境会自动代理 `/api/v1` 到本地后端。
+工作台默认运行在 `http://localhost:3001`（Windows 上避开 Docker Desktop 占用的 :3000），开发环境会自动代理 `/api/v1` 到本地后端 `:8000`。
+
+> 亦可直接运行仓库根目录的 [`start-dev.sh`](start-dev.sh) 一键启动后端 + 前端。
 
 ## 产品特性
 
@@ -94,6 +96,6 @@ pnpm dev
 
 ## 相关文档
 
-- [**前端工作台 `silicon-sandbox-ui`**](silicon-sandbox-ui/README.md)：技术栈、本地联调、页面与脚本文档。  
+- [**前端工作台 `apps/web`**](apps/web/README.md)：技术栈、本地联调、页面与脚本文档。  
 - [**后端 `apps/api`**](apps/api/README.md)：环境、多供应商 LLM、接口与运维说明。  
 - [**OpenAPI 导出**](api_doc/openapi.json)：接口机器可读定义（可导入 Postman 等）。

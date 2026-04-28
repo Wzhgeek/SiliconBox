@@ -13,7 +13,9 @@ export default defineConfig({
   },
   server: {
     host: "0.0.0.0",
-    port: 3000,
+    // 避开 Windows 上 Docker Desktop 默认占用 3000 的问题
+    port: 3001,
+    strictPort: false,
     proxy: {
       "/api/v1": {
         target: "http://localhost:8000",

@@ -141,7 +141,7 @@ if [[ "$_health_ok" != "1" ]]; then
 fi
 echo "后端已就绪 ✓"
 
-echo "启动前端 apps/web (Vite + React 19): http://localhost:3000（/api/v1 代理到本机 ${API_PORT}）"
+echo "启动前端 apps/web (Vite + React 19): http://localhost:3001（/api/v1 代理到本机 ${API_PORT}）"
 echo "按 Ctrl+C 可同时结束前后端。"
 cd "$ROOT/apps/web"
 npm run dev
