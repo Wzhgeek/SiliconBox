@@ -1,29 +1,35 @@
 import { Routes, Route, Navigate } from "react-router-dom";
+import { AppLayout } from "@/components/layout";
+import ProjectsPage from "@/pages/ProjectsPage";
+import ProjectDetailPage from "@/pages/ProjectDetailPage";
+import ScenariosPage from "@/pages/ScenariosPage";
+import LLMConfigPage from "@/pages/LLMConfigPage";
+import LogsPage from "@/pages/LogsPage";
+import NotFoundPage from "@/pages/NotFoundPage";
 
 /**
- * Phase 0 占位 App。
- * Phase 3 会替换为完整的 AppLayout + 5 个路由。
+ * 全局路由：左侧 SideNav 固定，5 个主路由分别挂在 AppLayout 下。
+ *
+ * 路由约定（与 frontend-migration-logic-notes.md 第 2 章一致，避免业务跳转失效）：
+ *   /              → 重定向到 /projects
+ *   /projects      项目列表
+ *   /projects/:id  项目工作台
+ *   /scenarios     场景控制面
+ *   /llm           LLM 路由配置
+ *   /logs          可观测性
  */
 export default function App() {
   return (
     <Routes>
-      <Route path="/" element={<Navigate to="/projects" replace />} />
-      <Route
-        path="*"
-        element={
-          <div className="min-h-screen flex flex-col items-center justify-center gap-4 p-8">
-            <h1 className="font-display text-display tracking-tight text-on-surface">
-              Silicon Sandbox
-            </h1>
-            <p className="font-body-sm text-on-surface-variant">
-              Phase 0 工程骨架已就绪。等待后续 Phase 1-6 落地。
-            </p>
-            <div className="font-data-mono text-data-mono text-primary-fixed-dim mt-4 px-4 py-2 rounded border border-outline-variant/40 bg-surface-container/60">
-              vite v7 · react 19 · tailwind v4 · react-router v7 · react-query v5
-            </div>
-          </div>
-        }
-      />
+      <Route element={<AppLayout />}>
+        <Route index element={<Navigate to="/projects" replace />} />
+        <Route path="projects" element={<ProjectsPage />} />
+        <Route path="projects/:id" element={<ProjectDetailPage />} />
+        <Route path="scenarios" element={<ScenariosPage />} />
+        <Route path="llm" element={<LLMConfigPage />} />
+        <Route path="logs" element={<LogsPage />} />
+        <Route path="*" element={<NotFoundPage />} />
+      </Route>
     </Routes>
   );
 }
