@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# 一键启动：后端 API（apps/api）+ 前端工作台（silicon-sandbox-ui）
+# 一键启动：后端 API（apps/api）+ 前端工作台（apps/web，Vite + React 19）
 # 用法：./start-dev.sh
-# 依赖：Conda（环境 ss）; Node.js + pnpm；Docker（本地 PostgreSQL + Neo4j）
+# 依赖：Conda（环境 ss）; Node.js + npm；Docker（本地 PostgreSQL + Neo4j）
 # 默认：docker compose up -d；跳过请设 SKIP_DOCKER=1
 # 默认：pip 安装 apps/api/requirements.txt；跳过请设 SKIP_PIP_INSTALL=1
 
@@ -29,8 +29,8 @@ if ! command -v conda >/dev/null 2>&1; then
   echo "错误: 未找到 conda，请先安装 Anaconda/Miniconda，并创建 ss 环境。" >&2
   exit 1
 fi
-if ! command -v pnpm >/dev/null 2>&1; then
-  echo "错误: 未找到 pnpm。安装见: https://pnpm.io/installation" >&2
+if ! command -v npm >/dev/null 2>&1; then
+  echo "错误: 未找到 npm。请安装 Node.js（>= 20）。" >&2
   exit 1
 fi
 
@@ -85,9 +85,9 @@ if [[ "${SKIP_SCENARIO_BOOTSTRAP:-0}" != "1" ]] && [[ "${SKIP_DOCKER:-0}" != "1"
   fi
 fi
 
-if [[ ! -d "$ROOT/silicon-sandbox-ui/node_modules" ]]; then
+if [[ ! -d "$ROOT/apps/web/node_modules" ]]; then
   echo "首次运行：安装前端依赖..."
-  (cd "$ROOT/silicon-sandbox-ui" && pnpm install)
+  (cd "$ROOT/apps/web" && npm install --no-audit --no-fund)
 fi
 
 if [[ "${SKIP_PIP_INSTALL:-0}" != "1" ]]; then
@@ -141,7 +141,7 @@ if [[ "$_health_ok" != "1" ]]; then
 fi
 echo "后端已就绪 ✓"
 
-echo "启动前端 silicon-sandbox-ui: http://localhost:3000（/api/v1 代理到本机 ${API_PORT}）"
+echo "启动前端 apps/web (Vite + React 19): http://localhost:3000（/api/v1 代理到本机 ${API_PORT}）"
 echo "按 Ctrl+C 可同时结束前后端。"
-cd "$ROOT/silicon-sandbox-ui"
-pnpm dev --host 0.0.0.0 --port 3000
+cd "$ROOT/apps/web"
+npm run dev
