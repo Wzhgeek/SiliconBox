@@ -8,12 +8,13 @@ import {
   Badge,
 } from "@/components/ui";
 import type { UseProjectWorkspaceReturn } from "../useProjectWorkspace";
+import { DocumentsPanel } from "../DocumentsPanel";
 
 /**
- * Overview Tab — Phase 4a 占位版（Phase 4b 增强 dashboard 聚合卡片）。
+ * Overview Tab — 项目元信息 + 8 项指标 + 文档管理 + dashboard 聚合 JSON。
  */
 export function OverviewTab({ ws }: { ws: UseProjectWorkspaceReturn }) {
-  const { project, dashboard, isLoadingDashboard } = ws;
+  const { project, dashboard, isLoadingDashboard, documents, isLoadingDocuments, projectId } = ws;
   if (!project) return <Spinner label="加载项目数据…" />;
 
   const stats: Array<{ label: string; value: number; icon: string; color: string }> = [
@@ -81,6 +82,13 @@ export function OverviewTab({ ws }: { ws: UseProjectWorkspaceReturn }) {
           </dl>
         </CardContent>
       </Card>
+
+      <DocumentsPanel
+        projectId={projectId}
+        scenarioType={project.scenario_type}
+        documents={documents}
+        isLoading={isLoadingDocuments}
+      />
 
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-gutter">
         {stats.map((s) => (
