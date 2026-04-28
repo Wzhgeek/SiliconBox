@@ -196,6 +196,17 @@ class EventEngine:
             "verify": f"{target_agent.role_type} 试图重新解释先前的信息。",
             "speak": f"{target_agent.role_type} 接住话题并补充了片段信息。",
             "hide": f"{target_agent.role_type} 明显回避了关键细节。",
+            "cross_examine": f"{target_agent.role_type} 在追问之下显得有些局促。",
+            "surveil": f"{target_agent.role_type} 察觉到被观察，表现得更克制。",
+            "clarify": f"{target_agent.role_type} 表示愿意进一步说明情况。",
+            "corroborate": f"{target_agent.role_type} 点头认同并提供了佐证信息。",
+            "withhold": f"{target_agent.role_type} 沉默片刻，没有正面回应。",
+            "deflect": f"{target_agent.role_type} 试图把话题引到别的方向。",
+            "mislead": f"{target_agent.role_type} 给出了一段模棱两可的回答。",
+            "counter_claim": f"{target_agent.role_type} 提出了一个完全不同的说法。",
+            "contact": f"{target_agent.role_type} 表示需要通过其他渠道核实。",
+            "coordinate": f"{target_agent.role_type} 表示愿意配合后续行动。",
+            "deny": f"{target_agent.role_type} 直接否认了相关说法。",
         }
         return mapping.get(source_action)
 

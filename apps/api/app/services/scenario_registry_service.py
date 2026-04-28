@@ -47,7 +47,13 @@ from app.simulation.scenario_adapters import get_builtin_scenario_adapter
 from app.simulation.scenario_runtime_registry import set_runtime_scenario_configs
 
 
-DEFAULT_SCENARIO_TYPES = ["case_reasoning", "social_opinion"]
+DEFAULT_SCENARIO_TYPES = [
+    "case_reasoning",
+    "social_opinion",
+    "world_cup_sim",
+    "peer_review",
+    "three_kingdoms",
+]
 _SCENARIO_TYPE_PATTERN = re.compile(r"^[a-z][a-z0-9_]{1,63}$")
 _ROLE_DISPLAY_NAMES = {
     "investigator": "调查者",
@@ -57,6 +63,15 @@ _ROLE_DISPLAY_NAMES = {
     "opinion_leader": "意见领袖",
     "spreader": "传播者",
     "participant": "参与者",
+    "coach": "教练组",
+    "media": "媒体/解说",
+    "supporter": "球迷/支持者",
+    "author": "作者方",
+    "reviewer": "审稿人",
+    "area_chair": "领域主席/程序",
+    "warlord": "诸侯/主公",
+    "advisor": "军师/谋士",
+    "envoy": "使节/说客",
 }
 
 

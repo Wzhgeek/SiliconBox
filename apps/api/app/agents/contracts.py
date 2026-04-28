@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 from pydantic import BaseModel
 from pydantic import Field
 
@@ -237,3 +239,68 @@ class ReportRisksSectionOutput(BaseModel):
     top_risks: list[str] = Field(default_factory=list, max_length=6)
     uncertainties: list[str] = Field(default_factory=list, max_length=6)
     next_questions: list[str] = Field(default_factory=list, max_length=6)
+
+
+class PlotDevelopmentEvent(BaseModel):
+    """A single plot development event that injects new information into the simulation."""
+    event_code: str = ""
+    title: str
+    description: str = ""
+    event_type: str = "external_clue"
+    importance_score: float = Field(default=0.7, ge=0, le=1)
+    related_entity_ids: list[str] = Field(default_factory=list)
+
+
+class PlotDevelopmentOutput(BaseModel):
+    """Output from the plot development engine - events that break stagnation."""
+    events: list[PlotDevelopmentEvent] = Field(default_factory=list)
+    rationale: str = ""
+
+
+class DialogueResponseOutput(BaseModel):
+    """LLM-generated dialogue response for an agent in an interaction session."""
+    response_text: str = Field(min_length=1, max_length=500)
+    intent: str = "respond"
+    information_revealed: list[str] = Field(default_factory=list, max_length=3)
+    emotional_tone: str = ""
+
+
+class ToolCallResult(BaseModel):
+    """Result of a single tool invocation by the LLM."""
+    tool_name: str
+    arguments: dict = Field(default_factory=dict)
+    result: str = ""
+    error: str | None = None
+    success: bool = True
+
+
+class ToolLoopResult(BaseModel):
+    """Complete result of a multi-turn tool-calling loop."""
+    final_response: str = ""
+    tool_calls: list[ToolCallResult] = Field(default_factory=list)
+    turn_count: int = 0
+    terminated_by: str = "max_turns"
+
+
+class SuspectAssessment(BaseModel):
+    """Assessment of a single suspect in the case conclusion."""
+    entity_id: str
+    entity_name: str
+    suspicion_score: float = Field(ge=0, le=1)
+    motive: str = ""
+    opportunity: str = ""
+    evidence_summary: str = ""
+    behavior_pattern: str = ""
+    is_prime_suspect: bool = False
+
+
+class CaseConclusionOutput(BaseModel):
+    """Final investigation conclusion — who, how, and why."""
+    prime_suspect: SuspectAssessment
+    alternative_suspects: list[SuspectAssessment] = Field(default_factory=list, max_length=4)
+    method_of_crime: str = ""
+    key_evidence_chain: list[str] = Field(default_factory=list, max_length=6)
+    timeline_of_events: Any = ""
+    confidence_level: str = ""  # e.g. "high", "medium", "low"
+    unsolved_questions: list[str] = Field(default_factory=list, max_length=4)
+    executive_summary: str = ""

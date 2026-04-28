@@ -76,13 +76,13 @@ def _policy_item(item) -> LLMRoutingPolicyItem:
 
 
 @router.get("/providers", response_model=ApiResponse[list[LLMProviderItem]])
-def list_providers_endpoint(db: Session = Depends(get_db)) -> ApiResponse[list[LLMProviderItem]]:
+async def list_providers_endpoint(db: Session = Depends(get_db)) -> ApiResponse[list[LLMProviderItem]]:
     service = LLMRegistryService(db)
     return ApiResponse(data=[_provider_item(item) for item in service.list_providers()])
 
 
 @router.post("/providers", response_model=ApiResponse[LLMProviderItem])
-def create_provider_endpoint(payload: LLMProviderCreateRequest, db: Session = Depends(get_db)) -> ApiResponse[LLMProviderItem]:
+async def create_provider_endpoint(payload: LLMProviderCreateRequest, db: Session = Depends(get_db)) -> ApiResponse[LLMProviderItem]:
     service = LLMRegistryService(db)
     item = service.create_provider(payload)
     clear_llm_runtime_caches()
@@ -90,7 +90,7 @@ def create_provider_endpoint(payload: LLMProviderCreateRequest, db: Session = De
 
 
 @router.patch("/providers/{provider_id}", response_model=ApiResponse[LLMProviderItem])
-def update_provider_endpoint(provider_id: uuid.UUID, payload: LLMProviderUpdateRequest, db: Session = Depends(get_db)) -> ApiResponse[LLMProviderItem]:
+async def update_provider_endpoint(provider_id: uuid.UUID, payload: LLMProviderUpdateRequest, db: Session = Depends(get_db)) -> ApiResponse[LLMProviderItem]:
     service = LLMRegistryService(db)
     try:
         item = service.update_provider(provider_id, payload)
@@ -101,7 +101,7 @@ def update_provider_endpoint(provider_id: uuid.UUID, payload: LLMProviderUpdateR
 
 
 @router.post("/providers/{provider_id}/discover-models", response_model=ApiResponse[LLMProviderModelDiscoverResponse])
-def discover_provider_models_endpoint(
+async def discover_provider_models_endpoint(
     provider_id: uuid.UUID,
     payload: LLMProviderModelDiscoverRequest,
     db: Session = Depends(get_db),
@@ -124,7 +124,7 @@ def discover_provider_models_endpoint(
 
 
 @router.post("/providers/{provider_id}/sync-models", response_model=ApiResponse[dict[str, int]])
-def sync_provider_models_endpoint(provider_id: uuid.UUID, db: Session = Depends(get_db)) -> ApiResponse[dict[str, int]]:
+async def sync_provider_models_endpoint(provider_id: uuid.UUID, db: Session = Depends(get_db)) -> ApiResponse[dict[str, int]]:
     service = LLMRegistryService(db)
     try:
         updated = service.sync_upstream_model_names(provider_id=provider_id)
@@ -135,7 +135,7 @@ def sync_provider_models_endpoint(provider_id: uuid.UUID, db: Session = Depends(
 
 
 @router.delete("/providers/{provider_id}", response_model=ApiResponse[dict[str, str]])
-def delete_provider_endpoint(provider_id: uuid.UUID, db: Session = Depends(get_db)) -> ApiResponse[dict[str, str]]:
+async def delete_provider_endpoint(provider_id: uuid.UUID, db: Session = Depends(get_db)) -> ApiResponse[dict[str, str]]:
     service = LLMRegistryService(db)
     try:
         service.delete_provider(provider_id)
@@ -146,7 +146,7 @@ def delete_provider_endpoint(provider_id: uuid.UUID, db: Session = Depends(get_d
 
 
 @router.get("/model-catalog", response_model=ApiResponse[list[LLMModelCatalogItem]])
-def list_model_catalog_endpoint(
+async def list_model_catalog_endpoint(
     provider_id: uuid.UUID | None = Query(default=None),
     db: Session = Depends(get_db),
 ) -> ApiResponse[list[LLMModelCatalogItem]]:
@@ -156,13 +156,13 @@ def list_model_catalog_endpoint(
 
 
 @router.get("/models", response_model=ApiResponse[list[LLMModelItem]])
-def list_models_endpoint(db: Session = Depends(get_db)) -> ApiResponse[list[LLMModelItem]]:
+async def list_models_endpoint(db: Session = Depends(get_db)) -> ApiResponse[list[LLMModelItem]]:
     service = LLMRegistryService(db)
     return ApiResponse(data=[LLMModelItem.model_validate(item) for item in service.list_models()])
 
 
 @router.post("/models", response_model=ApiResponse[LLMModelItem])
-def create_model_endpoint(payload: LLMModelCreateRequest, db: Session = Depends(get_db)) -> ApiResponse[LLMModelItem]:
+async def create_model_endpoint(payload: LLMModelCreateRequest, db: Session = Depends(get_db)) -> ApiResponse[LLMModelItem]:
     service = LLMRegistryService(db)
     try:
         item = service.create_model(payload)
@@ -176,7 +176,7 @@ def create_model_endpoint(payload: LLMModelCreateRequest, db: Session = Depends(
 
 
 @router.patch("/models/{model_id}", response_model=ApiResponse[LLMModelItem])
-def update_model_endpoint(model_id: uuid.UUID, payload: LLMModelUpdateRequest, db: Session = Depends(get_db)) -> ApiResponse[LLMModelItem]:
+async def update_model_endpoint(model_id: uuid.UUID, payload: LLMModelUpdateRequest, db: Session = Depends(get_db)) -> ApiResponse[LLMModelItem]:
     service = LLMRegistryService(db)
     try:
         item = service.update_model(model_id, payload)
@@ -190,7 +190,7 @@ def update_model_endpoint(model_id: uuid.UUID, payload: LLMModelUpdateRequest, d
 
 
 @router.delete("/models/{model_id}", response_model=ApiResponse[dict[str, str]])
-def delete_model_endpoint(model_id: uuid.UUID, db: Session = Depends(get_db)) -> ApiResponse[dict[str, str]]:
+async def delete_model_endpoint(model_id: uuid.UUID, db: Session = Depends(get_db)) -> ApiResponse[dict[str, str]]:
     service = LLMRegistryService(db)
     try:
         service.delete_model(model_id)
@@ -201,7 +201,7 @@ def delete_model_endpoint(model_id: uuid.UUID, db: Session = Depends(get_db)) ->
 
 
 @router.post("/models/{model_id}/connectivity-test", response_model=ApiResponse[LLMModelConnectivityResponse])
-def test_model_connectivity_endpoint(model_id: uuid.UUID, db: Session = Depends(get_db)) -> ApiResponse[LLMModelConnectivityResponse]:
+async def test_model_connectivity_endpoint(model_id: uuid.UUID, db: Session = Depends(get_db)) -> ApiResponse[LLMModelConnectivityResponse]:
     service = LLMRegistryService(db)
     model = service.get_model(model_id)
     if model is None:
@@ -253,13 +253,13 @@ def test_model_connectivity_endpoint(model_id: uuid.UUID, db: Session = Depends(
 
 
 @router.get("/routing-policies", response_model=ApiResponse[list[LLMRoutingPolicyItem]])
-def list_routing_policies_endpoint(db: Session = Depends(get_db)) -> ApiResponse[list[LLMRoutingPolicyItem]]:
+async def list_routing_policies_endpoint(db: Session = Depends(get_db)) -> ApiResponse[list[LLMRoutingPolicyItem]]:
     service = LLMRegistryService(db)
     return ApiResponse(data=[_policy_item(item) for item in service.list_routing_policies()])
 
 
 @router.post("/routing-policies", response_model=ApiResponse[LLMRoutingPolicyItem])
-def create_routing_policy_endpoint(
+async def create_routing_policy_endpoint(
     payload: LLMRoutingPolicyCreateRequest,
     db: Session = Depends(get_db),
 ) -> ApiResponse[LLMRoutingPolicyItem]:
@@ -270,7 +270,7 @@ def create_routing_policy_endpoint(
 
 
 @router.patch("/routing-policies/{policy_id}", response_model=ApiResponse[LLMRoutingPolicyItem])
-def update_routing_policy_endpoint(
+async def update_routing_policy_endpoint(
     policy_id: uuid.UUID,
     payload: LLMRoutingPolicyUpdateRequest,
     db: Session = Depends(get_db),
@@ -285,7 +285,7 @@ def update_routing_policy_endpoint(
 
 
 @router.delete("/routing-policies/{policy_id}", response_model=ApiResponse[dict[str, str]])
-def delete_routing_policy_endpoint(policy_id: uuid.UUID, db: Session = Depends(get_db)) -> ApiResponse[dict[str, str]]:
+async def delete_routing_policy_endpoint(policy_id: uuid.UUID, db: Session = Depends(get_db)) -> ApiResponse[dict[str, str]]:
     service = LLMRegistryService(db)
     try:
         service.delete_routing_policy(policy_id)
@@ -296,7 +296,7 @@ def delete_routing_policy_endpoint(policy_id: uuid.UUID, db: Session = Depends(g
 
 
 @router.get("/routing-candidates", response_model=ApiResponse[list[LLMRoutingCandidateItem]])
-def list_routing_candidates_endpoint(
+async def list_routing_candidates_endpoint(
     policy_id: uuid.UUID | None = Query(default=None),
     db: Session = Depends(get_db),
 ) -> ApiResponse[list[LLMRoutingCandidateItem]]:
@@ -306,7 +306,7 @@ def list_routing_candidates_endpoint(
 
 
 @router.post("/routing-candidates", response_model=ApiResponse[LLMRoutingCandidateItem])
-def create_routing_candidate_endpoint(
+async def create_routing_candidate_endpoint(
     payload: LLMRoutingCandidateCreateRequest,
     db: Session = Depends(get_db),
 ) -> ApiResponse[LLMRoutingCandidateItem]:
@@ -320,7 +320,7 @@ def create_routing_candidate_endpoint(
 
 
 @router.patch("/routing-candidates/{candidate_id}", response_model=ApiResponse[LLMRoutingCandidateItem])
-def update_routing_candidate_endpoint(
+async def update_routing_candidate_endpoint(
     candidate_id: uuid.UUID,
     payload: LLMRoutingCandidateUpdateRequest,
     db: Session = Depends(get_db),
@@ -335,7 +335,7 @@ def update_routing_candidate_endpoint(
 
 
 @router.delete("/routing-candidates/{candidate_id}", response_model=ApiResponse[dict[str, str]])
-def delete_routing_candidate_endpoint(
+async def delete_routing_candidate_endpoint(
     candidate_id: uuid.UUID,
     db: Session = Depends(get_db),
 ) -> ApiResponse[dict[str, str]]:
@@ -349,7 +349,7 @@ def delete_routing_candidate_endpoint(
 
 
 @router.get("/resolve", response_model=ApiResponse[LLMResolveResponse])
-def resolve_llm_route_endpoint(
+async def resolve_llm_route_endpoint(
     task_type: str = Query(..., min_length=1),
     mode: str = Query("balanced", min_length=1),
     project_id: uuid.UUID | None = Query(default=None),
@@ -413,7 +413,7 @@ def resolve_llm_route_endpoint(
 
 
 @router.post("/resolve-preview", response_model=ApiResponse[LLMResolvePreviewResponse])
-def resolve_llm_route_preview_endpoint(
+async def resolve_llm_route_preview_endpoint(
     payload: LLMResolvePreviewRequest,
     db: Session = Depends(get_db),
 ) -> ApiResponse[LLMResolvePreviewResponse]:

@@ -10,6 +10,18 @@ from app.agents.prompts import build_action_reason
 from app.agents.prompts import build_plan_actions_prompt
 
 
+def _resolved_invoke_metadata(task: str, *, project_id, mode: str | None) -> dict:
+    metadata = build_provider_metadata(task, project_id=project_id, mode=mode)
+    if metadata.get("provider"):
+        return metadata
+    return {
+        **metadata,
+        "source": metadata.get("source") or "invoke_only",
+        "provider": "resolved_llm",
+        "model": metadata.get("model") or "unknown",
+    }
+
+
 def plan_actions(state: dict) -> dict:
     agent_context = state["agent_context"]
     action_space = list(agent_context.get("action_space", []))
@@ -31,7 +43,7 @@ def plan_actions(state: dict) -> dict:
         try:
             llm_result = invoke_structured_json_with_raw(
                 PlanActionsOutput,
-                build_plan_actions_prompt(agent_context),
+                build_plan_actions_prompt(agent_context, observation_summary=state.get("observation_summary")),
                 task="simulation_plan",
                 project_id=project_id,
                 mode=llm_mode,
@@ -47,7 +59,7 @@ def plan_actions(state: dict) -> dict:
                             "actor_agent_id": agent_context["agent_id"],
                             "actor_entity_id": agent_context["entity_id"],
                             "action_type": item,
-                            "decision_source": "llm_deepseek",
+"decision_source": "llm_plan",
                             "target_entity_id": None,
                             "target_event_id": None,
                             "parameters": {"round_no": round_no},
@@ -67,7 +79,7 @@ def plan_actions(state: dict) -> dict:
                         "actor_agent_id": agent_context["agent_id"],
                         "actor_entity_id": agent_context["entity_id"],
                         "action_type": item.action_type,
-                        "decision_source": "llm_deepseek",
+                        "decision_source": "llm_plan",
                         "target_entity_id": item.target_entity_id,
                         "target_event_id": item.target_event_id,
                         "parameters": {**(item.parameters or {}), "round_no": round_no},
@@ -90,7 +102,7 @@ def plan_actions(state: dict) -> dict:
                 return {
                     "candidate_actions": valid_actions,
                     "llm_raw_plan": {
-                        **build_provider_metadata("simulation_plan", project_id=project_id, mode=llm_mode),
+                        **_resolved_invoke_metadata("simulation_plan", project_id=project_id, mode=llm_mode),
                         "raw_content": llm_result.raw_content,
                         "raw_json_text": llm_result.raw_json_text,
                         "parsed": result.model_dump(),
@@ -156,7 +168,40 @@ def plan_actions(state: dict) -> dict:
 
 
 def _build_fallback_reason(agent_context: dict, action_type: str, round_no: int) -> str:
-    return build_action_reason(agent_context["role_type"], action_type, round_no)
+    """Context-aware fallback reason based on agent role and stagnation state."""
+    role = agent_context.get("role_type", "default")
+    local_metrics = (agent_context.get("observation") or {}).get("local_metrics", {})
+    exploration_mode = bool(local_metrics.get("exploration_mode", False))
+    known_entities = (agent_context.get("observation") or {}).get("known_entities", [])
+    stagnation = int(local_metrics.get("stagnation_rounds", 0) or 0)
+
+    if exploration_mode and stagnation > 0:
+        if role in {"investigator", "prosecutor", "detective"}:
+            return f"第{round_no}轮：当前停滞{stagnation}轮，已收集线索不足，切换{action_type}策略以寻找突破点。"
+        if role == "suspect":
+            return f"第{round_no}轮：调查压力持续增加，选择{action_type}以应对当前局势。"
+        if role == "witness":
+            return f"第{round_no}轮：局势陷入胶着，选择{action_type}以提供新视角。"
+        return f"第{round_no}轮：停滞{stagnation}轮，选择{action_type}打破僵局。"
+
+    if role in {"investigator", "prosecutor", "detective"}:
+        if action_type in {"collect", "verify"}:
+            return f"第{round_no}轮：作为{role}，继续{action_type}以完善证据链。"
+        if action_type in {"question", "cross_examine"}:
+            target_str = f"，目标包括{known_entities[:2]}" if known_entities else ""
+            return f"第{round_no}轮：对关键人物进行{action_type}{target_str}。"
+        return f"第{round_no}轮：基于当前案情进展，执行{action_type}。"
+    if role == "witness":
+        return f"第{round_no}轮：作为目击者，{action_type}配合调查。"
+    if role == "suspect":
+        return f"第{round_no}轮：作为嫌疑人，{action_type}以应对当前调查。"
+    if role in {"media", "journalist"}:
+        return f"第{round_no}轮：跟踪案件进展，执行{action_type}。"
+    if role in {"official", "government"}:
+        return f"第{round_no}轮：关注公众影响，执行{action_type}。"
+    if role in {"military", "general", "advisor"}:
+        return f"第{round_no}轮：评估战场态势，执行{action_type}。"
+    return f"第{round_no}轮：因应局势选择{action_type}，优先推进当前方案。"
 
 
 def _pick_fallback_actions(

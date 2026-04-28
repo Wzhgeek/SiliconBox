@@ -434,8 +434,8 @@ class SimulationEngine:
 ```text
 silicon-sandbox/
 ├── apps/
-│   ├── web/
 │   └── api/
+├── silicon-sandbox-ui/
 ├── packages/
 │   ├── shared-schema/
 │   ├── simulation-core/

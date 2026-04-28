@@ -1,5 +1,7 @@
 # Silicon Sandbox
 
+![Silicon Sandbox 品牌标识](silicon-sandbox-ui/src/assets/logo/SS_logo_text.png)
+
 Silicon Sandbox 是一套面向案件推理与舆情推演的分析工作台。它把材料整理、图谱抽取、角色生成、仿真推演和报告交付串成一条完整流程，让团队可以从原始材料快速进入结构化分析与情境推演。
 
 默认工作台是 [`silicon-sandbox-ui`](silicon-sandbox-ui/)，后端服务位于 [`apps/api`](apps/api/)。
@@ -51,7 +53,19 @@ docker compose up -d
 
 默认会启动 PostgreSQL 与 Neo4j。
 
-### 3. 启动后端
+### 3. 内置场景模板（案件 / 舆情 / 世界杯叙事 / 审稿 / 三国）
+
+后端在 **首次启动** 时会自动建表并执行 `ScenarioRegistryService.bootstrap_defaults()`，把上述场景写入 `scenario_definitions` 及子资源（与「社会舆情基础模板」同一套机制）。也可在配置好 `.env` 后单独预置：
+
+```bash
+cd apps/api
+pip install -r requirements.txt
+python scripts/bootstrap_scenarios.py
+```
+
+使用仓库根目录 [`start-dev.sh`](start-dev.sh) 时，在 Docker 就绪后会自动重试执行该脚本（可用 `SKIP_SCENARIO_BOOTSTRAP=1` 跳过）。
+
+### 4. 启动后端
 
 ```bash
 cd apps/api
@@ -61,7 +75,7 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 
 服务默认运行在 `http://127.0.0.1:8000`。
 
-### 4. 启动前端
+### 5. 启动前端
 
 ```bash
 cd silicon-sandbox-ui
@@ -80,5 +94,6 @@ pnpm dev
 
 ## 相关文档
 
-- [`apps/api/README.md`](apps/api/README.md)
-- [`api_doc/openapi.json`](api_doc/openapi.json)
+- [**前端工作台 `silicon-sandbox-ui`**](silicon-sandbox-ui/README.md)：技术栈、本地联调、页面与脚本文档。  
+- [**后端 `apps/api`**](apps/api/README.md)：环境、多供应商 LLM、接口与运维说明。  
+- [**OpenAPI 导出**](api_doc/openapi.json)：接口机器可读定义（可导入 Postman 等）。

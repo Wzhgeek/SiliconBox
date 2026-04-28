@@ -38,13 +38,13 @@ def _status_for_value_error(exc: ValueError) -> int:
 
 
 @router.get("", response_model=ApiResponse[list[ScenarioDefinitionItem]])
-def list_scenarios_endpoint(db: Session = Depends(get_db)) -> ApiResponse[list[ScenarioDefinitionItem]]:
+async def list_scenarios_endpoint(db: Session = Depends(get_db)) -> ApiResponse[list[ScenarioDefinitionItem]]:
     service = ScenarioRegistryService(db)
     return ApiResponse(data=[ScenarioDefinitionItem.model_validate(item) for item in service.list()])
 
 
 @router.post("", response_model=ApiResponse[ScenarioDefinitionItem])
-def create_scenario_endpoint(
+async def create_scenario_endpoint(
     payload: ScenarioDefinitionCreateRequest,
     db: Session = Depends(get_db),
 ) -> ApiResponse[ScenarioDefinitionItem]:
@@ -57,7 +57,7 @@ def create_scenario_endpoint(
 
 
 @router.get("/{scenario_id}", response_model=ApiResponse[ScenarioDefinitionItem])
-def get_scenario_endpoint(scenario_id: uuid.UUID, db: Session = Depends(get_db)) -> ApiResponse[ScenarioDefinitionItem]:
+async def get_scenario_endpoint(scenario_id: uuid.UUID, db: Session = Depends(get_db)) -> ApiResponse[ScenarioDefinitionItem]:
     service = ScenarioRegistryService(db)
     item = service.get(scenario_id)
     if item is None:
@@ -66,7 +66,7 @@ def get_scenario_endpoint(scenario_id: uuid.UUID, db: Session = Depends(get_db))
 
 
 @router.patch("/{scenario_id}", response_model=ApiResponse[ScenarioDefinitionItem])
-def update_scenario_endpoint(
+async def update_scenario_endpoint(
     scenario_id: uuid.UUID,
     payload: ScenarioDefinitionUpdateRequest,
     db: Session = Depends(get_db),
@@ -80,7 +80,7 @@ def update_scenario_endpoint(
 
 
 @router.get("/{scenario_id}/validate", response_model=ApiResponse[ScenarioValidationResult])
-def validate_scenario_endpoint(scenario_id: uuid.UUID, db: Session = Depends(get_db)) -> ApiResponse[ScenarioValidationResult]:
+async def validate_scenario_endpoint(scenario_id: uuid.UUID, db: Session = Depends(get_db)) -> ApiResponse[ScenarioValidationResult]:
     service = ScenarioRegistryService(db)
     try:
         result = service.validate(scenario_id)
@@ -90,7 +90,7 @@ def validate_scenario_endpoint(scenario_id: uuid.UUID, db: Session = Depends(get
 
 
 @router.post("/{scenario_id}/publish", response_model=ApiResponse[ScenarioPublishResponse])
-def publish_scenario_endpoint(scenario_id: uuid.UUID, db: Session = Depends(get_db)) -> ApiResponse[ScenarioPublishResponse]:
+async def publish_scenario_endpoint(scenario_id: uuid.UUID, db: Session = Depends(get_db)) -> ApiResponse[ScenarioPublishResponse]:
     service = ScenarioRegistryService(db)
     try:
         item = service.publish(scenario_id)
@@ -109,7 +109,7 @@ def publish_scenario_endpoint(scenario_id: uuid.UUID, db: Session = Depends(get_
 
 
 @router.delete("/{scenario_id}", response_model=ApiResponse[dict[str, str]])
-def delete_scenario_endpoint(scenario_id: uuid.UUID, db: Session = Depends(get_db)) -> ApiResponse[dict[str, str]]:
+async def delete_scenario_endpoint(scenario_id: uuid.UUID, db: Session = Depends(get_db)) -> ApiResponse[dict[str, str]]:
     service = ScenarioRegistryService(db)
     try:
         service.delete(scenario_id)
@@ -119,7 +119,7 @@ def delete_scenario_endpoint(scenario_id: uuid.UUID, db: Session = Depends(get_d
 
 
 @router.get("/{scenario_id}/roles", response_model=ApiResponse[list[ScenarioRoleTemplateItem]])
-def list_role_templates_endpoint(scenario_id: uuid.UUID, db: Session = Depends(get_db)) -> ApiResponse[list[ScenarioRoleTemplateItem]]:
+async def list_role_templates_endpoint(scenario_id: uuid.UUID, db: Session = Depends(get_db)) -> ApiResponse[list[ScenarioRoleTemplateItem]]:
     service = ScenarioRegistryService(db)
     try:
         items = service.list_role_templates(scenario_id)
@@ -129,7 +129,7 @@ def list_role_templates_endpoint(scenario_id: uuid.UUID, db: Session = Depends(g
 
 
 @router.post("/{scenario_id}/roles", response_model=ApiResponse[ScenarioRoleTemplateItem])
-def create_role_template_endpoint(
+async def create_role_template_endpoint(
     scenario_id: uuid.UUID,
     payload: ScenarioRoleTemplateCreateRequest,
     db: Session = Depends(get_db),
@@ -143,7 +143,7 @@ def create_role_template_endpoint(
 
 
 @router.patch("/{scenario_id}/roles/{role_template_id}", response_model=ApiResponse[ScenarioRoleTemplateItem])
-def update_role_template_endpoint(
+async def update_role_template_endpoint(
     scenario_id: uuid.UUID,
     role_template_id: uuid.UUID,
     payload: ScenarioRoleTemplateUpdateRequest,
@@ -158,7 +158,7 @@ def update_role_template_endpoint(
 
 
 @router.delete("/{scenario_id}/roles/{role_template_id}", response_model=ApiResponse[dict[str, str]])
-def delete_role_template_endpoint(
+async def delete_role_template_endpoint(
     scenario_id: uuid.UUID,
     role_template_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -172,7 +172,7 @@ def delete_role_template_endpoint(
 
 
 @router.get("/{scenario_id}/rules", response_model=ApiResponse[list[ScenarioRuleConfigItem]])
-def list_rule_configs_endpoint(scenario_id: uuid.UUID, db: Session = Depends(get_db)) -> ApiResponse[list[ScenarioRuleConfigItem]]:
+async def list_rule_configs_endpoint(scenario_id: uuid.UUID, db: Session = Depends(get_db)) -> ApiResponse[list[ScenarioRuleConfigItem]]:
     service = ScenarioRegistryService(db)
     try:
         items = service.list_rule_configs(scenario_id)
@@ -182,7 +182,7 @@ def list_rule_configs_endpoint(scenario_id: uuid.UUID, db: Session = Depends(get
 
 
 @router.post("/{scenario_id}/rules", response_model=ApiResponse[ScenarioRuleConfigItem])
-def create_rule_config_endpoint(
+async def create_rule_config_endpoint(
     scenario_id: uuid.UUID,
     payload: ScenarioRuleConfigCreateRequest,
     db: Session = Depends(get_db),
@@ -196,7 +196,7 @@ def create_rule_config_endpoint(
 
 
 @router.patch("/{scenario_id}/rules/{rule_config_id}", response_model=ApiResponse[ScenarioRuleConfigItem])
-def update_rule_config_endpoint(
+async def update_rule_config_endpoint(
     scenario_id: uuid.UUID,
     rule_config_id: uuid.UUID,
     payload: ScenarioRuleConfigUpdateRequest,
@@ -211,7 +211,7 @@ def update_rule_config_endpoint(
 
 
 @router.delete("/{scenario_id}/rules/{rule_config_id}", response_model=ApiResponse[dict[str, str]])
-def delete_rule_config_endpoint(
+async def delete_rule_config_endpoint(
     scenario_id: uuid.UUID,
     rule_config_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -225,7 +225,7 @@ def delete_rule_config_endpoint(
 
 
 @router.get("/{scenario_id}/interactions", response_model=ApiResponse[list[ScenarioInteractionTemplateItem]])
-def list_interaction_templates_endpoint(
+async def list_interaction_templates_endpoint(
     scenario_id: uuid.UUID,
     db: Session = Depends(get_db),
 ) -> ApiResponse[list[ScenarioInteractionTemplateItem]]:
@@ -238,7 +238,7 @@ def list_interaction_templates_endpoint(
 
 
 @router.post("/{scenario_id}/interactions", response_model=ApiResponse[ScenarioInteractionTemplateItem])
-def create_interaction_template_endpoint(
+async def create_interaction_template_endpoint(
     scenario_id: uuid.UUID,
     payload: ScenarioInteractionTemplateCreateRequest,
     db: Session = Depends(get_db),
@@ -252,7 +252,7 @@ def create_interaction_template_endpoint(
 
 
 @router.patch("/{scenario_id}/interactions/{template_id}", response_model=ApiResponse[ScenarioInteractionTemplateItem])
-def update_interaction_template_endpoint(
+async def update_interaction_template_endpoint(
     scenario_id: uuid.UUID,
     template_id: uuid.UUID,
     payload: ScenarioInteractionTemplateUpdateRequest,
@@ -267,7 +267,7 @@ def update_interaction_template_endpoint(
 
 
 @router.delete("/{scenario_id}/interactions/{template_id}", response_model=ApiResponse[dict[str, str]])
-def delete_interaction_template_endpoint(
+async def delete_interaction_template_endpoint(
     scenario_id: uuid.UUID,
     template_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -281,7 +281,7 @@ def delete_interaction_template_endpoint(
 
 
 @router.get("/{scenario_id}/graph-policies", response_model=ApiResponse[list[ScenarioGraphPolicyItem]])
-def list_graph_policies_endpoint(
+async def list_graph_policies_endpoint(
     scenario_id: uuid.UUID,
     db: Session = Depends(get_db),
 ) -> ApiResponse[list[ScenarioGraphPolicyItem]]:
@@ -294,7 +294,7 @@ def list_graph_policies_endpoint(
 
 
 @router.post("/{scenario_id}/graph-policies", response_model=ApiResponse[ScenarioGraphPolicyItem])
-def create_graph_policy_endpoint(
+async def create_graph_policy_endpoint(
     scenario_id: uuid.UUID,
     payload: ScenarioGraphPolicyCreateRequest,
     db: Session = Depends(get_db),
@@ -308,7 +308,7 @@ def create_graph_policy_endpoint(
 
 
 @router.patch("/{scenario_id}/graph-policies/{policy_id}", response_model=ApiResponse[ScenarioGraphPolicyItem])
-def update_graph_policy_endpoint(
+async def update_graph_policy_endpoint(
     scenario_id: uuid.UUID,
     policy_id: uuid.UUID,
     payload: ScenarioGraphPolicyUpdateRequest,
@@ -323,7 +323,7 @@ def update_graph_policy_endpoint(
 
 
 @router.delete("/{scenario_id}/graph-policies/{policy_id}", response_model=ApiResponse[dict[str, str]])
-def delete_graph_policy_endpoint(
+async def delete_graph_policy_endpoint(
     scenario_id: uuid.UUID,
     policy_id: uuid.UUID,
     db: Session = Depends(get_db),
@@ -337,7 +337,7 @@ def delete_graph_policy_endpoint(
 
 
 @router.get("/{scenario_id}/report-templates", response_model=ApiResponse[list[ScenarioReportTemplateItem]])
-def list_report_templates_endpoint(
+async def list_report_templates_endpoint(
     scenario_id: uuid.UUID,
     db: Session = Depends(get_db),
 ) -> ApiResponse[list[ScenarioReportTemplateItem]]:
@@ -350,7 +350,7 @@ def list_report_templates_endpoint(
 
 
 @router.post("/{scenario_id}/report-templates", response_model=ApiResponse[ScenarioReportTemplateItem])
-def create_report_template_endpoint(
+async def create_report_template_endpoint(
     scenario_id: uuid.UUID,
     payload: ScenarioReportTemplateCreateRequest,
     db: Session = Depends(get_db),
@@ -364,7 +364,7 @@ def create_report_template_endpoint(
 
 
 @router.patch("/{scenario_id}/report-templates/{template_id}", response_model=ApiResponse[ScenarioReportTemplateItem])
-def update_report_template_endpoint(
+async def update_report_template_endpoint(
     scenario_id: uuid.UUID,
     template_id: uuid.UUID,
     payload: ScenarioReportTemplateUpdateRequest,
@@ -379,7 +379,7 @@ def update_report_template_endpoint(
 
 
 @router.delete("/{scenario_id}/report-templates/{template_id}", response_model=ApiResponse[dict[str, str]])
-def delete_report_template_endpoint(
+async def delete_report_template_endpoint(
     scenario_id: uuid.UUID,
     template_id: uuid.UUID,
     db: Session = Depends(get_db),

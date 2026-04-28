@@ -6,7 +6,11 @@ from pydantic import ConfigDict
 from pydantic import Field
 
 
-class LLMProviderCreateRequest(BaseModel):
+class LLMBaseModel(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
+
+class LLMProviderCreateRequest(LLMBaseModel):
     provider_code: str = Field(min_length=1, max_length=64)
     display_name: str = Field(min_length=1, max_length=255)
     provider_kind: str = Field(min_length=1, max_length=64)
@@ -18,7 +22,7 @@ class LLMProviderCreateRequest(BaseModel):
     config_json: dict = Field(default_factory=dict)
 
 
-class LLMProviderUpdateRequest(BaseModel):
+class LLMProviderUpdateRequest(LLMBaseModel):
     display_name: str | None = Field(default=None, min_length=1, max_length=255)
     provider_kind: str | None = Field(default=None, min_length=1, max_length=64)
     transport_kind: str | None = Field(default=None, min_length=1, max_length=64)
@@ -30,8 +34,8 @@ class LLMProviderUpdateRequest(BaseModel):
     config_json: dict | None = None
 
 
-class LLMProviderItem(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+class LLMProviderItem(LLMBaseModel):
+    model_config = ConfigDict(from_attributes=True, protected_namespaces=())
 
     id: UUID
     provider_code: str
@@ -48,7 +52,7 @@ class LLMProviderItem(BaseModel):
     updated_at: datetime
 
 
-class LLMModelCreateRequest(BaseModel):
+class LLMModelCreateRequest(LLMBaseModel):
     provider_id: UUID | None = None
     model_code: str = Field(min_length=1, max_length=128)
     display_name: str = Field(min_length=1, max_length=255)
@@ -64,7 +68,7 @@ class LLMModelCreateRequest(BaseModel):
     config_json: dict = Field(default_factory=dict)
 
 
-class LLMModelUpdateRequest(BaseModel):
+class LLMModelUpdateRequest(LLMBaseModel):
     provider_id: UUID | None = None
     display_name: str | None = Field(default=None, min_length=1, max_length=255)
     base_url: str | None = None
@@ -78,8 +82,8 @@ class LLMModelUpdateRequest(BaseModel):
     config_json: dict | None = None
 
 
-class LLMModelItem(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+class LLMModelItem(LLMBaseModel):
+    model_config = ConfigDict(from_attributes=True, protected_namespaces=())
 
     id: UUID
     provider_id: UUID | None = None
@@ -99,8 +103,8 @@ class LLMModelItem(BaseModel):
     updated_at: datetime
 
 
-class LLMModelCatalogItem(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+class LLMModelCatalogItem(LLMBaseModel):
+    model_config = ConfigDict(from_attributes=True, protected_namespaces=())
 
     id: UUID
     provider_id: UUID
@@ -116,14 +120,14 @@ class LLMModelCatalogItem(BaseModel):
     updated_at: datetime
 
 
-class LLMProviderModelDiscoverRequest(BaseModel):
+class LLMProviderModelDiscoverRequest(LLMBaseModel):
     import_all: bool = True
     overwrite_existing: bool = False
     mark_new_enabled: bool = True
     max_items: int = Field(default=200, ge=1, le=1000)
 
 
-class LLMProviderModelDiscoverResponse(BaseModel):
+class LLMProviderModelDiscoverResponse(LLMBaseModel):
     provider_id: UUID
     provider_code: str
     discovered_total: int
@@ -132,7 +136,7 @@ class LLMProviderModelDiscoverResponse(BaseModel):
     models: list[dict] = Field(default_factory=list)
 
 
-class LLMRoutingPolicyCreateRequest(BaseModel):
+class LLMRoutingPolicyCreateRequest(LLMBaseModel):
     policy_code: str = Field(min_length=1, max_length=128)
     name: str = Field(min_length=1, max_length=255)
     task_type: str = Field(min_length=1, max_length=64)
@@ -146,7 +150,7 @@ class LLMRoutingPolicyCreateRequest(BaseModel):
     config_json: dict = Field(default_factory=dict)
 
 
-class LLMRoutingPolicyUpdateRequest(BaseModel):
+class LLMRoutingPolicyUpdateRequest(LLMBaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=255)
     task_type: str | None = Field(default=None, min_length=1, max_length=64)
     mode: str | None = Field(default=None, min_length=1, max_length=64)
@@ -159,8 +163,8 @@ class LLMRoutingPolicyUpdateRequest(BaseModel):
     config_json: dict | None = None
 
 
-class LLMRoutingPolicyItem(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+class LLMRoutingPolicyItem(LLMBaseModel):
+    model_config = ConfigDict(from_attributes=True, protected_namespaces=())
 
     id: UUID
     policy_code: str
@@ -178,7 +182,7 @@ class LLMRoutingPolicyItem(BaseModel):
     updated_at: datetime
 
 
-class LLMRoutingCandidateCreateRequest(BaseModel):
+class LLMRoutingCandidateCreateRequest(LLMBaseModel):
     policy_id: UUID
     order_no: int = Field(ge=1, le=1000)
     provider_id: UUID | None = None
@@ -187,7 +191,7 @@ class LLMRoutingCandidateCreateRequest(BaseModel):
     config_json: dict = Field(default_factory=dict)
 
 
-class LLMRoutingCandidateUpdateRequest(BaseModel):
+class LLMRoutingCandidateUpdateRequest(LLMBaseModel):
     order_no: int | None = Field(default=None, ge=1, le=1000)
     provider_id: UUID | None = None
     model_id: UUID | None = None
@@ -195,8 +199,8 @@ class LLMRoutingCandidateUpdateRequest(BaseModel):
     config_json: dict | None = None
 
 
-class LLMRoutingCandidateItem(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+class LLMRoutingCandidateItem(LLMBaseModel):
+    model_config = ConfigDict(from_attributes=True, protected_namespaces=())
 
     id: UUID
     policy_id: UUID
@@ -209,14 +213,14 @@ class LLMRoutingCandidateItem(BaseModel):
     updated_at: datetime
 
 
-class LLMResolvePreviewRequest(BaseModel):
+class LLMResolvePreviewRequest(LLMBaseModel):
     task_type: str = Field(min_length=1, max_length=64)
     mode: str = Field(default="balanced", min_length=1, max_length=64)
     project_id: UUID | None = None
     include_disabled_policies: bool = False
 
 
-class LLMResolveResponse(BaseModel):
+class LLMResolveResponse(LLMBaseModel):
     task_type: str
     mode: str
     project_id: UUID | None = None
@@ -229,7 +233,7 @@ class LLMResolveResponse(BaseModel):
     resolution_meta: dict = Field(default_factory=dict)
 
 
-class LLMResolvePreviewResponse(BaseModel):
+class LLMResolvePreviewResponse(LLMBaseModel):
     task_type: str
     mode: str
     project_id: UUID | None = None
@@ -240,7 +244,7 @@ class LLMResolvePreviewResponse(BaseModel):
     fallback: dict = Field(default_factory=dict)
 
 
-class LLMModelConnectivityResponse(BaseModel):
+class LLMModelConnectivityResponse(LLMBaseModel):
     ok: bool
     message: str
     latency_ms: int | None = None

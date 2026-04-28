@@ -14,7 +14,7 @@ router = APIRouter(prefix="/jobs")
 
 
 @router.get("/{job_id}", response_model=ApiResponse[JobItem])
-def get_job_endpoint(job_id: uuid.UUID, db: Session = Depends(get_db)) -> ApiResponse[JobItem]:
+async def get_job_endpoint(job_id: uuid.UUID, db: Session = Depends(get_db)) -> ApiResponse[JobItem]:
     job = get_job(db, job_id)
     if not job:
         raise HTTPException(status_code=404, detail="job not found")

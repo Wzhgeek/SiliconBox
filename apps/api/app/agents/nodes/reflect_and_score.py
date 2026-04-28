@@ -7,6 +7,18 @@ from app.agents.llm_client import invoke_structured_json_with_raw
 from app.agents.prompts import build_reflection_prompt
 
 
+def _resolved_invoke_metadata(task: str, *, project_id, mode: str | None) -> dict:
+    metadata = build_provider_metadata(task, project_id=project_id, mode=mode)
+    if metadata.get("provider"):
+        return metadata
+    return {
+        **metadata,
+        "source": metadata.get("source") or "invoke_only",
+        "provider": "resolved_llm",
+        "model": metadata.get("model") or "unknown",
+    }
+
+
 def reflect_and_score(state: dict) -> dict:
     candidate_actions = list(state.get("candidate_actions", []))
     if not candidate_actions:
@@ -41,7 +53,7 @@ def reflect_and_score(state: dict) -> dict:
             return {
                 "reflection_notes": result.notes or [f"selected:{result.selected_action_type or 'unknown'}"],
                 "llm_raw_reflection": {
-                    **build_provider_metadata("simulation_reflection", project_id=project_id, mode=llm_mode),
+                    **_resolved_invoke_metadata("simulation_reflection", project_id=project_id, mode=llm_mode),
                     "raw_content": llm_result.raw_content,
                     "raw_json_text": llm_result.raw_json_text,
                     "parsed": result.model_dump(),
@@ -65,13 +77,15 @@ def reflect_and_score(state: dict) -> dict:
 
     top_action = candidate_actions[0]
     risk_score = _estimate_risk(state["agent_context"]["role_type"], top_action["action_type"])
+    local_metrics = ((state.get("agent_context") or {}).get("observation") or {}).get("local_metrics", {})
+    stagnation = int(local_metrics.get("stagnation_rounds", 0) or 0)
     return {
         "reflection_notes": [f"selected:{top_action['action_type']}"],
         "llm_raw_reflection": {"provider": "fallback" if llm_enabled else "llm_disabled", "error": llm_error},
         "final_decision": {
             "summary": f"优先执行 {top_action['action_type']}",
             "selected_action_type": top_action["action_type"],
-            "rationale": "按当前置信度和场景约束，优先执行最高优先级动作。",
+            "rationale": _fallback_rationale(state["agent_context"]["role_type"], top_action["action_type"], stagnation),
             "priority_score": round(min(1.0, top_action.get("confidence", 0.0) + 0.1), 2),
             "risk_score": risk_score,
             "confidence": top_action.get("confidence", 0.0),
@@ -79,11 +93,23 @@ def reflect_and_score(state: dict) -> dict:
     }
 
 
+def _fallback_rationale(role: str, action_type: str, stagnation: int) -> str:
+    """Context-aware fallback rationale based on role and stagnation."""
+    stagnation_hint = f"，目前停滞{stagnation}轮" if stagnation > 0 else ""
+    if role in {"investigator", "prosecutor", "detective"}:
+        return f"根据当前调查进展{stagnation_hint}，按优先顺序执行{action_type}以获取新线索。"
+    if role == "suspect":
+        return f"评估自身处境{stagnation_hint}，选择{action_type}以控制事态发展。"
+    if role == "witness":
+        return f"根据已知信息{stagnation_hint}，决定{action_type}配合或应对当前局势。"
+    return f"基于现有判断{stagnation_hint}，优先执行{action_type}。"
+
+
 def _build_fast_path_decision(state: dict, candidate_actions: list[dict]) -> dict | None:
     top_action = candidate_actions[0]
     second_confidence = candidate_actions[1].get("confidence", 0.0) if len(candidate_actions) > 1 else 0.0
     top_confidence = top_action.get("confidence", 0.0)
-    if len(candidate_actions) == 1 or top_confidence >= 0.9 or (top_confidence - second_confidence) >= 0.22:
+    if len(candidate_actions) == 1 or top_confidence >= 0.80 or (top_confidence - second_confidence) >= 0.15:
         return {
             "reflection_notes": [f"fast_path_selected:{top_action['action_type']}"],
             "llm_raw_reflection": {"provider": "not_used", "reason": "confidence_fast_path"},

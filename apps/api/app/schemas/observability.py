@@ -5,8 +5,12 @@ from pydantic import BaseModel
 from pydantic import ConfigDict
 
 
-class LLMCallTraceItem(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+class ObservabilityBaseModel(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
+
+class LLMCallTraceItem(ObservabilityBaseModel):
+    model_config = ConfigDict(from_attributes=True, protected_namespaces=())
 
     id: UUID
     project_id: UUID | None = None
@@ -31,8 +35,8 @@ class LLMCallTraceItem(BaseModel):
     created_at: datetime
 
 
-class SimulationRunMetricItem(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+class SimulationRunMetricItem(ObservabilityBaseModel):
+    model_config = ConfigDict(from_attributes=True, protected_namespaces=())
 
     run_id: UUID
     decision_phase_ms: int
@@ -47,8 +51,8 @@ class SimulationRunMetricItem(BaseModel):
     created_at: datetime
 
 
-class ScenarioConfigErrorItem(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+class ScenarioConfigErrorItem(ObservabilityBaseModel):
+    model_config = ConfigDict(from_attributes=True, protected_namespaces=())
 
     id: UUID
     scenario_id: UUID | None = None

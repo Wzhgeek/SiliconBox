@@ -17,3 +17,7 @@ silicon-sandbox-ui/.DS_Store
 
 plan/silicon-sandbox-current-backend-capabilities-v1.0.md
 plan/silicon-sandbox-current-backend-capabilities-v1.0.pdf
+
+# 后端运行时日志（避免 origin/main 误提交开发日志再次进入版本库）
+.api_dev.log
+apps/api/.api_dev.log

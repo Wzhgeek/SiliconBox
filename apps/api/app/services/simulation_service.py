@@ -2,11 +2,14 @@ import uuid
 from collections import defaultdict
 from collections import OrderedDict
 from collections.abc import Callable
+from datetime import datetime
+from datetime import timezone
 from time import perf_counter
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.models.scenario import SimulationRunMetric
 from app.repositories.agent import list_agents
 from app.repositories.extraction import list_entities
@@ -23,8 +26,11 @@ from app.repositories.simulation import delete_simulation_run
 from app.repositories.simulation import list_run_timeline_events
 from app.repositories.simulation import list_world_states
 from app.simulation.orchestrator import SimulationOrchestrator
-from app.simulation.schemas import SimulationRunConfig
 from app.simulation.scenario_templates import get_scenario_template
+from app.simulation.schemas import SimulationRunConfig
+from app.simulation.snapshot_utils import compute_snapshot_delta
+from app.simulation.snapshot_utils import ensure_snapshots_reconstructed
+from app.simulation.snapshot_utils import reconstruct_snapshot
 from app.services.scenario_registry_service import ScenarioRegistryService
 
 
@@ -82,6 +88,8 @@ class SimulationService:
             if not branch_source:
                 raise ValueError("based_on_branch_id not found")
 
+        started_at = datetime.now(timezone.utc)
+
         run = create_simulation_run(
             self.db,
             project_id=project.id,
@@ -111,10 +119,13 @@ class SimulationService:
                 },
             },
             summary_json={},
+            status="running",
             current_round=0,
             stop_reason=None,
             parent_run_id=parent_run_id,
             based_on_branch_id=based_on_branch_id,
+            started_at=started_at,
+            finished_at=None,
             commit=False,
         )
         config = SimulationRunConfig(
@@ -133,21 +144,53 @@ class SimulationService:
         )
         orchestrator = SimulationOrchestrator()
         started = perf_counter()
-        states, events, branches, summary = orchestrator.run(
-            project_id=project.id,
-            run_id=run.id,
-            config=config,
-            agents=agents,
-            entities=entities,
-            relationships=relationships,
-            llm_mode=llm_mode,
-            event_callback=event_callback,
-        )
+        try:
+            states, events, branches, summary = orchestrator.run(
+                project_id=project.id,
+                run_id=run.id,
+                config=config,
+                agents=agents,
+                entities=entities,
+                relationships=relationships,
+                llm_mode=llm_mode,
+                event_callback=event_callback,
+            )
+        except Exception as exc:
+            run.status = "failed"
+            run.stop_reason = "failed"
+            run.finished_at = datetime.now(timezone.utc)
+            run.summary_json = {
+                "error": {
+                    "type": type(exc).__name__,
+                    "message": str(exc),
+                },
+                "provider": provider_mode,
+                "llm_mode": llm_mode,
+            }
+            if autocommit:
+                self.db.commit()
+            else:
+                self.db.flush()
+            raise
         total_elapsed_ms = int((perf_counter() - started) * 1000)
 
         if branch_source:
             for state in states:
                 state.branch_id = branch_source.id
+
+        # --- Incremental snapshot storage ---
+        if get_settings().sim_incremental_snapshot and len(states) > 1:
+            base_snapshot = states[0].snapshot_json
+            accumulated_deltas: list[dict] = []
+            for i in range(1, len(states)):
+                current_snapshot = states[i].snapshot_json
+                # Reconstruct full previous snapshot from base + accumulated deltas.
+                # Do NOT read states[i-1].snapshot_json directly — it was already
+                # replaced with a delta in the previous iteration.
+                previous_snapshot = reconstruct_snapshot(base_snapshot, accumulated_deltas)
+                delta = compute_snapshot_delta(previous_snapshot, current_snapshot)
+                states[i].snapshot_json = delta
+                accumulated_deltas.append(delta)
 
         create_simulation_timeline_events(self.db, events, commit=False)
         create_world_states(self.db, states, commit=False)
@@ -155,11 +198,8 @@ class SimulationService:
         run.current_round = int((summary or {}).get("total_rounds", len(states)))
         run.stop_reason = str((summary or {}).get("stop_reason") or "completed")
         run.summary_json = summary
-        if autocommit:
-            self.db.commit()
-            self.db.refresh(run)
-        else:
-            self.db.flush()
+        run.status = "success"
+        run.finished_at = datetime.now(timezone.utc)
         phase_timings = (summary or {}).get("phase_timings_ms", {})
         self.db.add(
             SimulationRunMetric(
@@ -176,8 +216,11 @@ class SimulationService:
                 fallback_counts=(summary or {}).get("fallback_counts", {}),
             )
         )
-        self.db.commit()
-        self.db.refresh(run)
+        if autocommit:
+            self.db.commit()
+            self.db.refresh(run)
+        else:
+            self.db.flush()
         return {
             "run_id": run.id,
             "status": run.status,
@@ -199,9 +242,11 @@ class SimulationService:
         if cached is not None:
             _RUN_DETAIL_CACHE.move_to_end(cache_key)
             return cached
+        states = list_world_states(self.db, run_id)
+        ensure_snapshots_reconstructed(states)
         detail = {
             "run": run,
-            "states": list_world_states(self.db, run_id),
+            "states": states,
             "events": list_run_timeline_events(self.db, run_id),
             "scenario": {
                 "scenario_id": str(run.scenario_id) if run.scenario_id else None,
@@ -213,11 +258,22 @@ class SimulationService:
         self._remember(_RUN_DETAIL_CACHE, cache_key, detail)
         return detail
 
-    def list_runs(self, project_id: uuid.UUID, *, limit: int = 50) -> list:
+    def list_runs(
+        self,
+        project_id: uuid.UUID,
+        *,
+        cursor: str | None = None,
+        limit: int = 50,
+    ):
+        """List simulation runs with optional cursor-based pagination.
+
+        Returns (items, has_more, next_cursor) when cursor is provided,
+        or just a list of items when cursor is None (backwards compatible).
+        """
         project = get_project(self.db, project_id)
         if not project:
             raise ValueError("project not found")
-        return list_simulation_runs(self.db, project_id=project_id, limit=limit)
+        return list_simulation_runs(self.db, project_id=project_id, cursor=cursor, limit=limit)
 
     def update_run(self, project_id: uuid.UUID, run_id: uuid.UUID, *, run_name: str | None = None):
         run = get_simulation_run(self.db, run_id)
@@ -337,7 +393,11 @@ class SimulationService:
                 "edge_count": int(counts_row["relationship_count"] or 0),
             },
             "latest_run": dict(latest_run) if latest_run else None,
-            "latest_round_summary": (latest_run["summary_json"] or {}).get("round_summaries", [])[-1] if latest_run else None,
+            "latest_round_summary": (
+                round_summaries[-1] if (round_summaries := (
+                    ((latest_run["summary_json"] or {}) if latest_run else {}).get("round_summaries", []) or []
+                )) else None
+            ),
             "latest_report": (
                 {
                     **dict(latest_report),
@@ -379,6 +439,7 @@ class SimulationService:
         trajectory = []
         if runs:
             states = list_world_states(self.db, runs[0]["id"])
+            ensure_snapshots_reconstructed(states)
             latest_snapshot = states[-1].snapshot_json if states else {}
             latest_state = next(
                 (item for item in latest_snapshot.get("agent_states", []) if item.get("agent_id") == str(agent_id)),
@@ -448,6 +509,7 @@ class SimulationService:
         rounds = []
         if runs:
             states = list_world_states(self.db, runs[0]["id"])
+            ensure_snapshots_reconstructed(states)
             for state in states:
                 for log in state.snapshot_json.get("agent_cognition_logs", []):
                     if log.get("agent_id") != str(agent_id):

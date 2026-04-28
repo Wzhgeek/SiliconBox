@@ -10,7 +10,7 @@ from app.schemas.extraction import TimelineEventItem
 
 class SimulationCreateRequest(BaseModel):
     run_name: str | None = None
-    max_rounds: int = Field(default=3, ge=1, le=10)
+    max_rounds: int = Field(default=3, ge=1)
     provider: str | None = "llm"
     mode: str | None = "balanced"
 

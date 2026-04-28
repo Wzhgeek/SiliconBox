@@ -7,6 +7,8 @@ from sqlalchemy.orm import Session
 from app.models.extraction import Entity
 from app.models.extraction import Relationship
 from app.models.timeline import TimelineEvent
+from app.services.graph_dedup import entity_dedup_key
+from app.services.graph_dedup import relationship_dedup_key
 
 
 def clear_project_extraction_data(db: Session, project_id: uuid.UUID) -> None:
@@ -17,14 +19,49 @@ def clear_project_extraction_data(db: Session, project_id: uuid.UUID) -> None:
 
 
 def create_entities(db: Session, entities: list[Entity]) -> list[Entity]:
-    db.add_all(entities)
+    created: list[Entity] = []
+    for entity in entities:
+        created.append(create_entity(db, entity, commit=False))
     db.commit()
-    for item in entities:
+    for item in created:
         db.refresh(item)
-    return entities
+    return created
 
 
 def create_entity(db: Session, entity: Entity, commit: bool = True) -> Entity:
+    entity.dedup_key = entity_dedup_key(
+        entity_type=entity.entity_type,
+        name=entity.name,
+        summary=entity.summary,
+        entity_code=entity.entity_code,
+    )
+    existing = db.scalar(
+        select(Entity).where(
+            Entity.project_id == entity.project_id,
+            Entity.dedup_key == entity.dedup_key,
+        )
+    )
+    if existing is not None:
+        existing.summary = entity.summary or existing.summary
+        existing.description = entity.description or existing.description
+        existing.confidence_score = entity.confidence_score if entity.confidence_score is not None else existing.confidence_score
+        existing.source_document_ids = list(
+            {
+                *list(existing.source_document_ids or []),
+                *list(entity.source_document_ids or []),
+            }
+        )
+        existing.attrs_json = {
+            **(existing.attrs_json or {}),
+            **(entity.attrs_json or {}),
+        }
+        db.add(existing)
+        if commit:
+            db.commit()
+            db.refresh(existing)
+        else:
+            db.flush()
+        return existing
     db.add(entity)
     if commit:
         db.commit()
@@ -35,14 +72,50 @@ def create_entity(db: Session, entity: Entity, commit: bool = True) -> Entity:
 
 
 def create_relationships(db: Session, relationships: list[Relationship]) -> list[Relationship]:
-    db.add_all(relationships)
+    created: list[Relationship] = []
+    for relationship in relationships:
+        created.append(create_relationship(db, relationship, commit=False))
     db.commit()
-    for item in relationships:
+    for item in created:
         db.refresh(item)
-    return relationships
+    return created
 
 
 def create_relationship(db: Session, relationship: Relationship, commit: bool = True) -> Relationship:
+    relationship.dedup_key = relationship_dedup_key(
+        from_entity_id=str(relationship.from_entity_id),
+        to_entity_id=str(relationship.to_entity_id),
+        relation_type=relationship.relation_type,
+        directionality=relationship.directionality,
+    )
+    existing = db.scalar(
+        select(Relationship).where(
+            Relationship.project_id == relationship.project_id,
+            Relationship.dedup_key == relationship.dedup_key,
+        )
+    )
+    if existing is not None:
+        existing.weight = relationship.weight if relationship.weight is not None else existing.weight
+        existing.confidence_score = (
+            relationship.confidence_score if relationship.confidence_score is not None else existing.confidence_score
+        )
+        existing.source_document_ids = list(
+            {
+                *list(existing.source_document_ids or []),
+                *list(relationship.source_document_ids or []),
+            }
+        )
+        existing.attrs_json = {
+            **(existing.attrs_json or {}),
+            **(relationship.attrs_json or {}),
+        }
+        db.add(existing)
+        if commit:
+            db.commit()
+            db.refresh(existing)
+        else:
+            db.flush()
+        return existing
     db.add(relationship)
     if commit:
         db.commit()
@@ -63,6 +136,12 @@ def get_relationship(db: Session, project_id: uuid.UUID, relationship_id: uuid.U
 
 
 def update_entity(db: Session, entity: Entity) -> Entity:
+    entity.dedup_key = entity_dedup_key(
+        entity_type=entity.entity_type,
+        name=entity.name,
+        summary=entity.summary,
+        entity_code=entity.entity_code,
+    )
     db.add(entity)
     db.commit()
     db.refresh(entity)
@@ -70,6 +149,12 @@ def update_entity(db: Session, entity: Entity) -> Entity:
 
 
 def update_relationship(db: Session, relationship: Relationship) -> Relationship:
+    relationship.dedup_key = relationship_dedup_key(
+        from_entity_id=str(relationship.from_entity_id),
+        to_entity_id=str(relationship.to_entity_id),
+        relation_type=relationship.relation_type,
+        directionality=relationship.directionality,
+    )
     db.add(relationship)
     db.commit()
     db.refresh(relationship)

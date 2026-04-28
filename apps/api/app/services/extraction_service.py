@@ -1,3 +1,4 @@
+import logging
 import uuid
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -17,6 +18,8 @@ from app.repositories.project import create_job
 from app.repositories.project import get_project
 from app.repositories.project import list_documents
 from app.services.graph_service import GraphService
+
+logger = logging.getLogger(__name__)
 
 # 与 sql/silicon-sandbox-postgres-init-v1.0.sql 中 CHECK 一致
 _DB_ENTITY_TYPES = frozenset({"person", "org", "place", "event", "evidence", "resource"})
@@ -272,7 +275,9 @@ class ExtractionService:
             entity_rows.append(entity)
             entity_id_by_name[item["name"]] = entity_id
 
-        create_entities(self.db, entity_rows)
+        persisted_entities = create_entities(self.db, entity_rows)
+        for item, persisted in zip(result["entities"], persisted_entities, strict=False):
+            entity_id_by_name[item["name"]] = persisted.id
 
         relationship_rows: list[Relationship] = []
         for index, item in enumerate(result["relationships"], start=1):
@@ -352,7 +357,7 @@ class ExtractionService:
         try:
             GraphService(self.db).sync_project_graph(project.id)
         except Exception:
-            pass
+            logger.warning("Failed to sync project graph for project_id=%s", project.id)
         return {
             "job_id": job.id,
             "status": job.status,
@@ -375,7 +380,7 @@ class ExtractionService:
         max_relationships: int = 20,
         max_timeline_events: int = 20,
     ) -> Iterator[dict[str, Any]]:
-        """按 LLM batch 顺序产出进度事件，最后持久化并产出 done（SSE 用）。"""
+        """按 LLM batch 顺序产出逐节点/逐边 SSE 事件，最后持久化并产出 done。"""
         project = get_project(self.db, project_id)
         if not project:
             raise ValueError("project not found")
@@ -414,8 +419,9 @@ class ExtractionService:
                 int(max_timeline_events),
             )
 
-        total_batches = 0
         partial_results: list[dict] = []
+        prev_entity_names: set[str] = set()
+        prev_edge_keys: set[tuple[str, str, str]] = set()
         try:
             batches = extractor._build_batches(prepared)
             n = max(len(batches), 1)
@@ -437,12 +443,56 @@ class ExtractionService:
                     max_relationships=int(max_relationships),
                     max_timeline_events=0,
                 )
-                graph = _preview_graph_data(capped["entities"], capped["relationships"])
+
+                # Build name-to-id mapping for all current entities
+                name_to_id: dict[str, str] = {}
+                for e in capped["entities"]:
+                    name = (e.get("name") or "").strip()
+                    if name:
+                        nid = str(uuid.uuid5(uuid.NAMESPACE_URL, f"extract-stream:{name}"))
+                        name_to_id[name] = nid
+
+                # Yield new nodes (delta from previous batches)
+                nodes_added = 0
+                for e in capped["entities"]:
+                    name = (e.get("name") or "").strip()
+                    if not name or name in prev_entity_names:
+                        continue
+                    node = self._single_preview_node(e)
+                    if not node:
+                        continue
+                    yield {"type": "node_added", "node": node}
+                    nodes_added += 1
+                    prev_entity_names.add(name)
+
+                # Yield new edges (delta from previous batches)
+                edges_added = 0
+                for r in capped["relationships"]:
+                    fn = (r.get("from_name") or "").strip()
+                    tn = (r.get("to_name") or "").strip()
+                    if not fn or not tn:
+                        continue
+                    if fn not in name_to_id or tn not in name_to_id:
+                        continue
+                    rt = _normalize_relation_type_for_db(r.get("relation_type"))
+                    edge_key = (fn, tn, rt)
+                    if edge_key in prev_edge_keys:
+                        continue
+                    source_id = name_to_id[fn]
+                    target_id = name_to_id[tn]
+                    edge = self._single_preview_edge(r, source_id, target_id)
+                    if not edge:
+                        continue
+                    yield {"type": "edge_added", "edge": edge}
+                    edges_added += 1
+                    prev_edge_keys.add(edge_key)
+
                 yield {
-                    "type": "progress",
+                    "type": "batch_complete",
                     "batch_index": total_batches,
                     "total_batches": n,
-                    "graph": graph,
+                    "nodes_added": nodes_added,
+                    "edges_added": edges_added,
                 }
 
             timeline_events: list = []
@@ -481,6 +531,35 @@ class ExtractionService:
             "entity_count": done["entity_count"],
             "relationship_count": done["relationship_count"],
             "timeline_event_count": done["timeline_event_count"],
+        }
+
+    @staticmethod
+    def _single_preview_node(node: dict) -> dict[str, Any]:
+        """将实体 dict 转换为预览节点 dict（id/label/type/attrs）。"""
+        name = (node.get("name") or "").strip()
+        if not name:
+            return {}
+        et = _normalize_entity_type_for_db(node.get("entity_type"))
+        nid = str(uuid.uuid5(uuid.NAMESPACE_URL, f"extract-stream:{name}"))
+        return {
+            "id": nid,
+            "label": name,
+            "type": et,
+            "attrs": {**(node.get("attrs_json") or {}), "extract_preview": True},
+        }
+
+    @staticmethod
+    def _single_preview_edge(edge: dict, source_id: str, target_id: str) -> dict[str, Any]:
+        """将关系 dict 转换为预览边 dict（id/source/target/type/weight/attrs）。"""
+        rt = _normalize_relation_type_for_db(edge.get("relation_type"))
+        eid = str(uuid.uuid5(uuid.NAMESPACE_URL, f"extract-stream-edge:{source_id}:{target_id}:{rt}"))
+        return {
+            "id": eid,
+            "source": source_id,
+            "target": target_id,
+            "type": rt,
+            "weight": edge.get("weight"),
+            "attrs": {**(edge.get("attrs_json") or {}), "extract_preview": True},
         }
 
     @staticmethod

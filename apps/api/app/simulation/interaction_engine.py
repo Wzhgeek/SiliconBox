@@ -1,10 +1,18 @@
 from __future__ import annotations
 
+import json
+import logging
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import as_completed
 
 from app.simulation.scenario_adapters import get_scenario_adapter
 from app.simulation.schemas import InteractionSession
 from app.simulation.schemas import InteractionTurn
+
+logger = logging.getLogger(__name__)
+
+_DIALOGUE_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="dialogue")
 
 
 class InteractionEngine:
@@ -16,34 +24,73 @@ class InteractionEngine:
         accepted_actions: list,
         decision_results_by_agent: dict[str, object],
         agents_by_id: dict[str, object],
+        use_llm_dialogue: bool = False,
+        project_id=None,
+        llm_mode: str = "balanced",
     ) -> list[InteractionSession]:
         adapter = get_scenario_adapter(scenario_type)
-        sessions: list[InteractionSession] = []
         target_groups: dict[str, list] = defaultdict(list)
         broad_actions: list = []
+        agents_by_entity_id: dict[str, object] = {
+            str(agent.entity_id): agent for agent in agents_by_id.values()
+        }
         for action in accepted_actions:
             if action.target_entity_id:
                 target_groups[action.target_entity_id].append(action)
             else:
                 broad_actions.append(action)
 
-        session_index = 1
-        for target_entity_id, actions in target_groups.items():
-            sessions.append(
-                self._build_targeted_session(
-                    session_id=f"round-{round_no}-session-{session_index}",
+        if use_llm_dialogue and len(target_groups) > 1:
+            futures = {}
+            for idx, (target_entity_id, actions) in enumerate(target_groups.items(), start=1):
+                future = _DIALOGUE_EXECUTOR.submit(
+                    self._build_targeted_session,
+                    session_id=f"round-{round_no}-session-{idx}",
                     round_no=round_no,
                     target_entity_id=target_entity_id,
                     actions=actions,
                     adapter=adapter,
                     decision_results_by_agent=decision_results_by_agent,
                     agents_by_id=agents_by_id,
+                    agents_by_entity_id=agents_by_entity_id,
+                    use_llm_dialogue=use_llm_dialogue,
+                    project_id=project_id,
+                    llm_mode=llm_mode,
                 )
-            )
-            session_index += 1
+                futures[future] = idx
+            targeted_sessions: list[tuple[int, InteractionSession]] = []
+            for future in as_completed(futures):
+                idx = futures[future]
+                try:
+                    targeted_sessions.append((idx, future.result()))
+                except Exception as exc:
+                    logger.warning("Parallel targeted session %d failed: %s: %s", idx, type(exc).__name__, exc)
+            targeted_sessions.sort(key=lambda x: x[0])
+            sessions = [s for _, s in targeted_sessions]
+            next_index = len(target_groups) + 1
+        else:
+            sessions = []
+            next_index = 1
+            for target_entity_id, actions in target_groups.items():
+                sessions.append(
+                    self._build_targeted_session(
+                        session_id=f"round-{round_no}-session-{next_index}",
+                        round_no=round_no,
+                        target_entity_id=target_entity_id,
+                        actions=actions,
+                        adapter=adapter,
+                        decision_results_by_agent=decision_results_by_agent,
+                        agents_by_id=agents_by_id,
+                        agents_by_entity_id=agents_by_entity_id,
+                        use_llm_dialogue=use_llm_dialogue,
+                        project_id=project_id,
+                        llm_mode=llm_mode,
+                    )
+                )
+                next_index += 1
 
         public_session = self._build_public_session(
-            session_id=f"round-{round_no}-session-{session_index}",
+            session_id=f"round-{round_no}-session-{next_index}",
             round_no=round_no,
             actions=broad_actions,
             adapter=adapter,
@@ -64,46 +111,103 @@ class InteractionEngine:
         adapter,
         decision_results_by_agent: dict[str, object],
         agents_by_id: dict[str, object],
+        agents_by_entity_id: dict[str, object],
+        use_llm_dialogue: bool = False,
+        project_id=None,
+        llm_mode: str = "balanced",
     ) -> InteractionSession:
         participants: list[str] = []
         turns: list[InteractionTurn] = []
         shared_information: list[dict] = []
+        target_agent = agents_by_entity_id.get(target_entity_id)
+
+        # Phase 1: Build all actor turns and collect inputs for LLM responds
+        actor_turn_data: list[tuple[int, object, object, str, list[str], str, str]] = []
         for turn_index, action in enumerate(actions, start=1):
             actor = agents_by_id[action.actor_agent_id]
-            target_agent = next(
-                (item for item in agents_by_id.values() if str(getattr(item, "entity_id", "")) == str(target_entity_id)),
-                None,
-            )
             decision_result = decision_results_by_agent.get(action.actor_agent_id)
             utterance = (getattr(decision_result, "utterance", None) or "").strip() if decision_result else ""
             info_bits = [str(item).strip() for item in (getattr(decision_result, "information_share", []) or []) if str(item).strip()] if decision_result else []
             if not utterance:
                 utterance = adapter.fallback_line(role_type=actor.role_type, action_type=action.action_type, info_bits=info_bits)
-            audience_ids = [str(target_agent.id)] if target_agent is not None else []
-            turns.append(
-                InteractionTurn(
-                    turn_index=turn_index,
-                    speaker_agent_id=str(actor.id),
-                    speaker_role=actor.role_type,
-                    audience_agent_ids=audience_ids,
-                    text=utterance,
-                    intent=adapter.intent_for_action(action.action_type),
-                    shared_information=info_bits[:3],
-                    hidden_intent=adapter.hidden_intent_for_role(actor.role_type, action.action_type),
-                    visibility="private" if target_agent is not None else "group",
+            actor_intent = adapter.intent_for_action(action.action_type)
+            actor_turn_data.append((turn_index, action, actor, utterance, info_bits, actor_intent, decision_result))
+
+        # Phase 2: Batch-parallel LLM responds (all at once, then all followups)
+        if use_llm_dialogue and target_agent is not None and len(actor_turn_data) > 1:
+            respond_futures = {}
+            for idx, (turn_index, action, actor, utterance, info_bits, actor_intent, _) in enumerate(actor_turn_data):
+                future = _DIALOGUE_EXECUTOR.submit(
+                    self._llm_respond,
+                    actor=actor,
+                    target_agent=target_agent,
+                    actor_utterance=utterance,
+                    actor_action_type=action.action_type,
+                    actor_intent=actor_intent,
+                    adapter=adapter,
+                    project_id=project_id,
+                    llm_mode=llm_mode,
                 )
-            )
-            shared_information.extend(
-                {
-                    "speaker_agent_id": str(actor.id),
-                    "content": item,
-                }
-                for item in info_bits[:3]
-            )
-            participants.append(str(actor.id))
-            if target_agent is not None:
+                respond_futures[future] = idx
+
+            reply_texts: list[str | None] = [None] * len(actor_turn_data)
+            for future in as_completed(respond_futures):
+                idx = respond_futures[future]
+                try:
+                    reply_texts[idx] = future.result(timeout=30)
+                except Exception as exc:
+                    logger.warning("Batch LLM respond %d failed: %s: %s", idx, type(exc).__name__, exc)
+                    reply_texts[idx] = adapter.response_line(target_agent.role_type, actor_turn_data[idx][2].role_type, actor_turn_data[idx][4].action_type)
+
+            # Batch followups (depend on reply_texts)
+            followup_futures: dict = {}
+            for idx, (turn_index, action, actor, utterance, info_bits, actor_intent, _) in enumerate(actor_turn_data):
+                if turn_index < len(actions):
+                    future = _DIALOGUE_EXECUTOR.submit(
+                        self._llm_followup,
+                        actor=actor,
+                        target_agent=target_agent,
+                        prior_actor_utterance=utterance,
+                        target_response=reply_texts[idx] or "",
+                        action_type=action.action_type,
+                        adapter=adapter,
+                        project_id=project_id,
+                        llm_mode=llm_mode,
+                    )
+                    followup_futures[future] = idx
+            followup_texts: list[str | None] = [None] * len(actor_turn_data)
+            for future in as_completed(followup_futures):
+                idx = followup_futures[future]
+                try:
+                    followup_texts[idx] = future.result(timeout=30)
+                except Exception:
+                    pass
+
+            # Assemble turns from batch results
+            for idx, (turn_index, action, actor, utterance, info_bits, actor_intent, _) in enumerate(actor_turn_data):
+                audience_ids = [str(target_agent.id)] if target_agent is not None else []
+                turns.append(
+                    InteractionTurn(
+                        turn_index=turn_index,
+                        speaker_agent_id=str(actor.id),
+                        speaker_role=actor.role_type,
+                        audience_agent_ids=audience_ids,
+                        text=utterance,
+                        intent=actor_intent,
+                        shared_information=info_bits[:3],
+                        hidden_intent=adapter.hidden_intent_for_role(actor.role_type, action.action_type),
+                        visibility="private" if target_agent is not None else "group",
+                    )
+                )
+                shared_information.extend(
+                    {"speaker_agent_id": str(actor.id), "content": item}
+                    for item in info_bits[:3]
+                )
+                participants.append(str(actor.id))
                 participants.append(str(target_agent.id))
-                reply_text = adapter.response_line(target_agent.role_type, action.action_type)
+                reply_text = reply_texts[idx]
+                if reply_text is None:
+                    reply_text = adapter.response_line(target_agent.role_type, action.action_type)
                 turns.append(
                     InteractionTurn(
                         turn_index=len(turns) + 1,
@@ -117,6 +221,104 @@ class InteractionEngine:
                         visibility="private",
                     )
                 )
+                followup = followup_texts[idx]
+                if followup:
+                    turns.append(
+                        InteractionTurn(
+                            turn_index=len(turns) + 1,
+                            speaker_agent_id=str(actor.id),
+                            speaker_role=actor.role_type,
+                            audience_agent_ids=[str(target_agent.id)],
+                            text=followup,
+                            intent="follow_up",
+                            shared_information=[],
+                            hidden_intent=adapter.hidden_intent_for_role(actor.role_type, action.action_type),
+                            visibility="private",
+                        )
+                    )
+        else:
+            # Fallback: sequential (single action or no LLM dialogue)
+            for turn_index, action in enumerate(actions, start=1):
+                actor = agents_by_id[action.actor_agent_id]
+                decision_result = decision_results_by_agent.get(action.actor_agent_id)
+                utterance = (getattr(decision_result, "utterance", None) or "").strip() if decision_result else ""
+                info_bits = [str(item).strip() for item in (getattr(decision_result, "information_share", []) or []) if str(item).strip()] if decision_result else []
+                if not utterance:
+                    utterance = adapter.fallback_line(role_type=actor.role_type, action_type=action.action_type, info_bits=info_bits)
+                audience_ids = [str(target_agent.id)] if target_agent is not None else []
+                turns.append(
+                    InteractionTurn(
+                        turn_index=turn_index,
+                        speaker_agent_id=str(actor.id),
+                        speaker_role=actor.role_type,
+                        audience_agent_ids=audience_ids,
+                        text=utterance,
+                        intent=adapter.intent_for_action(action.action_type),
+                        shared_information=info_bits[:3],
+                        hidden_intent=adapter.hidden_intent_for_role(actor.role_type, action.action_type),
+                        visibility="private" if target_agent is not None else "group",
+                    )
+                )
+                shared_information.extend(
+                    {"speaker_agent_id": str(actor.id), "content": item}
+                    for item in info_bits[:3]
+                )
+                participants.append(str(actor.id))
+                if target_agent is not None:
+                    participants.append(str(target_agent.id))
+                    if use_llm_dialogue:
+                        reply_text = self._llm_respond(
+                            actor=actor,
+                            target_agent=target_agent,
+                            actor_utterance=utterance,
+                            actor_action_type=action.action_type,
+                            actor_intent=adapter.intent_for_action(action.action_type),
+                            adapter=adapter,
+                            project_id=project_id,
+                            llm_mode=llm_mode,
+                        )
+                    else:
+                        reply_text = adapter.response_line(target_agent.role_type, action.action_type)
+                    turns.append(
+                        InteractionTurn(
+                            turn_index=len(turns) + 1,
+                            speaker_agent_id=str(target_agent.id),
+                            speaker_role=target_agent.role_type,
+                            audience_agent_ids=[str(actor.id)],
+                            text=reply_text,
+                            intent="respond",
+                            shared_information=[],
+                            hidden_intent=adapter.hidden_intent_for_role(target_agent.role_type, "respond"),
+                            visibility="private",
+                        )
+                    )
+
+                    if use_llm_dialogue and turn_index < len(actions):
+                        followup = self._llm_followup(
+                            actor=actor,
+                            target_agent=target_agent,
+                            prior_actor_utterance=utterance,
+                            target_response=reply_text,
+                            action_type=action.action_type,
+                            adapter=adapter,
+                            project_id=project_id,
+                            llm_mode=llm_mode,
+                        )
+                        if followup:
+                            turns.append(
+                                InteractionTurn(
+                                    turn_index=len(turns) + 1,
+                                    speaker_agent_id=str(actor.id),
+                                    speaker_role=actor.role_type,
+                                    audience_agent_ids=[str(target_agent.id)],
+                                    text=followup,
+                                    intent="follow_up",
+                                    shared_information=[],
+                                    hidden_intent=adapter.hidden_intent_for_role(actor.role_type, action.action_type),
+                                    visibility="private",
+                                )
+                            )
+
         unique_participants = list(dict.fromkeys(participants))
         participant_roles = [agents_by_id[agent_id].role_type for agent_id in unique_participants if agent_id in agents_by_id]
         session_type = adapter.targeted_session_type(len(unique_participants))
@@ -197,3 +399,129 @@ class InteractionEngine:
                 "public_signal_strength": round(min(1.0, 0.15 * len(turns)), 2),
             },
         )
+
+    def _llm_respond(
+        self,
+        *,
+        actor,
+        target_agent,
+        actor_utterance: str,
+        actor_action_type: str,
+        actor_intent: str,
+        adapter,
+        project_id=None,
+        llm_mode: str = "balanced",
+    ) -> str:
+        try:
+            from app.agents.llm_client import invoke_structured_json_with_raw, get_agent_llm
+            from app.agents.contracts import DialogueResponseOutput
+            from app.agents.prompts import build_dialogue_response_prompt
+
+            target_persona = dict(getattr(target_agent, "persona_json", None) or {})
+            display_name = str(
+                target_persona.get("display_name")
+                or target_persona.get("entity_name")
+                or getattr(target_agent, "role_type", "")
+            ).strip()
+            private_truth = target_persona.get("private_truth") or {}
+            private_text = private_truth.get("text", "") if isinstance(private_truth, dict) else str(private_truth or "")
+            is_perpetrator = private_truth.get("is_perpetrator", False) if isinstance(private_truth, dict) else False
+
+            actor_persona = dict(getattr(actor, "persona_json", None) or {})
+            actor_display = str(
+                actor_persona.get("display_name")
+                or actor_persona.get("entity_name")
+                or getattr(actor, "role_type", "")
+            ).strip()
+
+            prompt = build_dialogue_response_prompt(
+                target_name=display_name,
+                target_role=getattr(target_agent, "role_type", ""),
+                target_goals=list(getattr(target_agent, "goals_json", None) or []),
+                target_beliefs=list(getattr(target_agent, "belief_json", None) or []) or list(getattr(target_agent, "beliefs_json", None) or []),
+                private_truth=private_text,
+                is_perpetrator=is_perpetrator,
+                actor_name=actor_display,
+                actor_role=getattr(actor, "role_type", ""),
+                actor_utterance=actor_utterance,
+                actor_action_type=actor_action_type,
+                actor_intent=actor_intent,
+            )
+
+            llm = get_agent_llm("dialogue", project_id=project_id, mode=llm_mode)
+            if llm is None:
+                return adapter.response_line(getattr(target_agent, "role_type", ""), actor_action_type)
+
+            result = invoke_structured_json_with_raw(
+                DialogueResponseOutput,
+                prompt,
+                task="dialogue",
+                project_id=project_id,
+                mode=llm_mode,
+            )
+            if result and result.parsed and result.parsed.response_text:
+                return result.parsed.response_text
+        except Exception as exc:
+            logger.warning("LLM dialogue response failed, falling back to template: %s: %s", type(exc).__name__, exc)
+
+        return adapter.response_line(getattr(target_agent, "role_type", ""), actor_action_type)
+
+    def _llm_followup(
+        self,
+        *,
+        actor,
+        target_agent,
+        prior_actor_utterance: str,
+        target_response: str,
+        action_type: str,
+        adapter,
+        project_id=None,
+        llm_mode: str = "balanced",
+    ) -> str | None:
+        try:
+            from app.agents.llm_client import invoke_structured_json_with_raw, get_agent_llm
+            from app.agents.contracts import DialogueResponseOutput
+            from app.agents.prompts import build_dialogue_followup_prompt
+
+            actor_persona = dict(getattr(actor, "persona_json", None) or {})
+            actor_display = str(
+                actor_persona.get("display_name")
+                or actor_persona.get("entity_name")
+                or getattr(actor, "role_type", "")
+            ).strip()
+
+            target_persona = dict(getattr(target_agent, "persona_json", None) or {})
+            target_display = str(
+                target_persona.get("display_name")
+                or target_persona.get("entity_name")
+                or getattr(target_agent, "role_type", "")
+            ).strip()
+
+            prompt = build_dialogue_followup_prompt(
+                actor_name=actor_display,
+                actor_role=getattr(actor, "role_type", ""),
+                actor_goals=list(getattr(actor, "goals_json", None) or []),
+                target_name=target_display,
+                target_role=getattr(target_agent, "role_type", ""),
+                actor_prior=prior_actor_utterance,
+                target_response=target_response,
+                action_type=action_type,
+            )
+
+            llm = get_agent_llm("dialogue", project_id=project_id, mode=llm_mode)
+            if llm is None:
+                return None
+
+            result = invoke_structured_json_with_raw(
+                DialogueResponseOutput,
+                prompt,
+                task="dialogue",
+                project_id=project_id,
+                mode=llm_mode,
+            )
+            if result and result.parsed and result.parsed.response_text:
+                return result.parsed.response_text
+        except Exception as exc:
+            logger.warning("LLM dialogue followup failed (non-fatal): %s: %s", type(exc).__name__, exc)
+
+        return None

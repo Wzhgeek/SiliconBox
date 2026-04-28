@@ -451,26 +451,28 @@ Agent 详情面板建议展示：
 
 ## 5. 建议新增前端文件
 
+> **仓库现状**：原 `apps/web`（Next）已从本仓库移除，前端统一在 **`silicon-sandbox-ui`**（Vite + React）维护。下列路径按该目录表达；落地时以现有 `src/pages/`、`src/components/` 划分为准。
+
 为了尽量不动现有组件结构，建议新增以下文件：
 
-- `apps/web/src/components/DashboardView.tsx`
-- `apps/web/src/components/DocumentManager.tsx`
-- `apps/web/src/components/GraphManager.tsx`
-- `apps/web/src/components/AgentDetailPanel.tsx`
-- `apps/web/src/components/AgentEditorDialog.tsx`
-- `apps/web/src/components/AgentInteractionsPanel.tsx`
-- `apps/web/src/components/ReportsView.tsx`
-- `apps/web/src/components/ReportDetailPanel.tsx`
-- `apps/web/src/components/ReportChatPanel.tsx`
-- `apps/web/src/components/SimulationStreamPanel.tsx`
+- `silicon-sandbox-ui/src/components/DashboardView.tsx`
+- `silicon-sandbox-ui/src/components/DocumentManager.tsx`
+- `silicon-sandbox-ui/src/components/GraphManager.tsx`
+- `silicon-sandbox-ui/src/components/AgentDetailPanel.tsx`
+- `silicon-sandbox-ui/src/components/AgentEditorDialog.tsx`
+- `silicon-sandbox-ui/src/components/AgentInteractionsPanel.tsx`
+- `silicon-sandbox-ui/src/components/ReportsView.tsx`
+- `silicon-sandbox-ui/src/components/ReportDetailPanel.tsx`
+- `silicon-sandbox-ui/src/components/ReportChatPanel.tsx`
+- `silicon-sandbox-ui/src/components/SimulationStreamPanel.tsx`
 
 现有文件保留并增强：
 
-- `apps/web/src/lib/api.ts`
-- `apps/web/src/app/projects/[id]/page.tsx`
-- `apps/web/src/components/GraphView.tsx`
-- `apps/web/src/components/AgentsView.tsx`
-- `apps/web/src/components/SimulationView.tsx`
+- `silicon-sandbox-ui/src/lib/api.ts`
+- `silicon-sandbox-ui/src/pages/ProjectDetailPage.tsx`（或等价路由页）
+- `silicon-sandbox-ui/src/components/GraphView.tsx`
+- `silicon-sandbox-ui/src/components/AgentsView.tsx`（若尚未拆分，可对应 Agents 相关区块）
+- `silicon-sandbox-ui/src/components/SimulationView.tsx`
 
 ---
 

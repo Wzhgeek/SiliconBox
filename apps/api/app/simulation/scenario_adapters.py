@@ -15,9 +15,10 @@ class BaseScenarioAdapter:
     rule_flags: dict[str, float | int | bool] = {}
     termination_rules: dict[str, float | int | str] = {
         "min_information_gain": 0,
-        "low_gain_threshold": 1,
-        "low_gain_rounds_to_stop": 2,
-        "exploration_trigger_rounds": 1,
+        "low_gain_threshold": 2,
+        "low_gain_rounds_to_stop": 3,
+        "exploration_trigger_rounds": 2,
+        "goal_threshold": 0,
     }
 
     def to_template(self) -> dict:
@@ -80,11 +81,11 @@ class BaseScenarioAdapter:
 
     def fallback_line(self, role_type: str, action_type: str, info_bits: list[str]) -> str:
         if info_bits:
-            return f"{role_type} 表示：{'；'.join(info_bits[:2])}"
-        return f"{role_type} 正在根据当前局势推进 {action_type}。"
+            return f"{role_type} 透露：{'；'.join(info_bits[:2])}"
+        return f"{role_type} 面对当前局势，选择采取「{action_type}」来推进自己的立场。"
 
     def response_line(self, role_type: str, action_type: str) -> str:
-        return f"{role_type} 对当前交流做出了即时回应。"
+        return f"{role_type} 听完后略微沉吟，给出了自己的回应。"
 
     def intent_for_action(self, action_type: str) -> str:
         return "inform"
@@ -296,9 +297,9 @@ class CaseReasoningAdapter(BaseScenarioAdapter):
 
     def actions_for_role(self, role_type: str) -> list[str]:
         mapping = {
-            "investigator": ["collect", "verify", "question"],
-            "witness": ["speak", "withhold", "clarify"],
-            "suspect": ["hide", "deny", "contact"],
+            "investigator": ["collect", "verify", "question", "cross_examine", "surveil"],
+            "witness": ["speak", "withhold", "clarify", "corroborate", "deflect"],
+            "suspect": ["hide", "deny", "contact", "counter_claim", "mislead"],
         }
         return mapping.get(role_type, [])
 
@@ -335,12 +336,18 @@ class CaseReasoningAdapter(BaseScenarioAdapter):
             "collect": "我需要继续收集线索，暂时不下结论。",
             "verify": "这些细节还需要进一步核验。",
             "question": "你的说法里还有关键点没有解释清楚。",
+            "cross_examine": "等一下，你刚才说的和之前对不上——你能再解释一遍吗？",
+            "surveil": "让我先观察一下情况，不急于表态。",
             "speak": "我可以补充一些目前看到的信息。",
             "clarify": "我需要澄清刚才那段信息的上下文。",
+            "corroborate": "我这边也有类似的信息可以佐证这个说法。",
             "respond": "我会对当前问题做出回应，但有所保留。",
             "hide": "这件事我现在不方便展开。",
             "deny": "我不认可这个指向和判断。",
             "withhold": "我暂时只说到这里。",
+            "deflect": "你提到的这些和当前讨论似乎关系不大吧？",
+            "mislead": "这件事其实没那么简单——我看到的版本不太一样。",
+            "counter_claim": "你的判断我不同意，我有相反的证据链可以说明问题。",
             "contact": "我需要先与相关人沟通后再回应。",
             "coordinate": "我们需要统一一下当前的应对方式。",
         }
@@ -349,10 +356,16 @@ class CaseReasoningAdapter(BaseScenarioAdapter):
     def response_line(self, role_type: str, action_type: str) -> str:
         mapping = {
             "question": f"{role_type} 回应得很谨慎，只透露了部分细节。",
+            "cross_examine": f"{role_type} 被追问后面露难色，停顿了一会儿才开口。",
+            "surveil": f"{role_type} 没有直接回应，而是先观察四周。",
             "collect": f"{role_type} 对被持续关注表现出明显戒备。",
             "verify": f"{role_type} 试图重述先前的事实链。",
             "hide": f"{role_type} 的态度变得更封闭。",
             "deny": f"{role_type} 继续否认相关指控。",
+            "deflect": f"{role_type} 试图把话题引向别的方向。",
+            "mislead": f"{role_type} 的回应听起来有些矛盾，似乎有所保留。",
+            "counter_claim": f"{role_type} 提出了一个完全不同的解释。",
+            "corroborate": f"{role_type} 点头表示认同，并补充了一些细节。",
         }
         return mapping.get(action_type, super().response_line(role_type, action_type))
 
@@ -361,12 +374,18 @@ class CaseReasoningAdapter(BaseScenarioAdapter):
             "collect": "probe",
             "verify": "probe",
             "question": "probe",
+            "cross_examine": "probe",
+            "surveil": "probe",
             "speak": "inform",
             "clarify": "clarify",
+            "corroborate": "inform",
             "respond": "respond",
             "hide": "conceal",
             "deny": "defend",
             "withhold": "conceal",
+            "deflect": "conceal",
+            "mislead": "deceive",
+            "counter_claim": "defend",
             "contact": "coordinate",
             "coordinate": "coordinate",
         }
@@ -374,7 +393,8 @@ class CaseReasoningAdapter(BaseScenarioAdapter):
 
     def hidden_intent_for_role(self, role_type: str, action_type: str) -> str | None:
         if role_type == "suspect":
-            return "protect_self" if action_type in {"hide", "deny", "withhold"} else "shape_narrative"
+            hidden_actions = {"hide", "deny", "withhold", "deflect", "mislead", "counter_claim"}
+            return "protect_self" if action_type in hidden_actions else "shape_narrative"
         if role_type == "investigator":
             return "surface_inconsistency"
         if role_type == "witness":
@@ -382,22 +402,22 @@ class CaseReasoningAdapter(BaseScenarioAdapter):
         return None
 
     def graph_relation_type(self, *, role_type: str, action_type: str) -> str | None:
-        if action_type in {"speak", "clarify", "respond"}:
+        if action_type in {"speak", "clarify", "respond", "corroborate"}:
             return "informs"
-        if action_type in {"collect", "verify", "question"}:
+        if action_type in {"collect", "verify", "question", "cross_examine", "surveil"}:
             return "investigates"
-        if action_type in {"hide", "deny", "withhold"}:
+        if action_type in {"hide", "deny", "withhold", "deflect", "mislead", "counter_claim"}:
             return "withholds_from" if role_type in {"suspect", "witness"} else "pressure_up"
         if action_type in {"contact", "coordinate"}:
             return "contacts"
         return None
 
     def graph_weight_delta(self, action_type: str) -> float:
-        if action_type in {"collect", "verify", "question"}:
+        if action_type in {"collect", "verify", "question", "cross_examine", "surveil"}:
             return 0.2
-        if action_type in {"speak", "clarify", "respond"}:
+        if action_type in {"speak", "clarify", "respond", "corroborate"}:
             return 0.18
-        if action_type in {"hide", "deny", "withhold"}:
+        if action_type in {"hide", "deny", "withhold", "deflect", "mislead", "counter_claim"}:
             return 0.14
         return 0.12
 
@@ -504,8 +524,8 @@ class SocialOpinionAdapter(BaseScenarioAdapter):
     termination_rules = {
         "min_information_gain": 0,
         "low_gain_threshold": 1,
-        "low_gain_rounds_to_stop": 2,
-        "exploration_trigger_rounds": 1,
+        "low_gain_rounds_to_stop": 3,
+        "exploration_trigger_rounds": 2,
         "goal_metric": "attention_level",
         "goal_threshold": 12,
     }
@@ -680,10 +700,620 @@ class SocialOpinionAdapter(BaseScenarioAdapter):
         return None
 
 
+class WorldCupSimAdapter(BaseScenarioAdapter):
+    """叙事向虚构赛会推演：媒体张力、声量与教练表态；非现实预测。"""
+
+    scenario_type = "world_cup_sim"
+    code = "world_cup_sim_core_v1"
+    name = "世界杯叙事推演基础模板"
+    description = "虚构赛会故事线：强调赛前态、媒体回旋与看台风浪；数值仅为叙事服务，不承诺真实赛果或版权赛事映射。"
+    initial_metrics = {
+        "tension_level": 0.1,
+        "match_tension": 0.2,
+        "broadcast_heat": 0,
+    }
+    role_round_quota = {
+        "coach": 2,
+        "media": 3,
+        "supporter": 2,
+    }
+    rule_flags = {
+        "narrative_only": True,
+    }
+    termination_rules = {
+        "min_information_gain": 0,
+        "low_gain_threshold": 1,
+        "low_gain_rounds_to_stop": 2,
+        "exploration_trigger_rounds": 1,
+        "goal_metric": "broadcast_heat",
+        "goal_threshold": 10,
+    }
+
+    def build_role_assignments(self, entities: list) -> dict[str, str]:
+        assignments: dict[str, str] = {}
+        people = [e for e in entities if e.entity_type == "person"]
+        for entity in people:
+            n, s = entity.name, entity.summary or ""
+            if self._has_keyword(n, s, ["教练", "主帅", "国家队", "教头"]):
+                assignments.setdefault(str(entity.id), "coach")
+            elif self._has_keyword(n, s, ["记者", "媒体", "电视台", "解说", "名嘴"]):
+                assignments.setdefault(str(entity.id), "media")
+            elif self._has_keyword(n, s, ["球迷", "观众", "支持者", "看台上的"]):
+                assignments.setdefault(str(entity.id), "supporter")
+        order = ("coach", "media", "supporter")
+        idx = 0
+        for entity in people:
+            eid = str(entity.id)
+            if eid in assignments:
+                continue
+            assignments[eid] = order[idx % len(order)]
+            idx += 1
+        return assignments
+
+    def infer_role(self, name: str, entity_type: str, summary: str = "") -> str | None:
+        n, s = name, summary or ""
+        if self._has_keyword(n, s, ["教练", "主帅", "教头"]):
+            return "coach"
+        if self._has_keyword(n, s, ["记者", "媒体", "解说"]):
+            return "media"
+        if self._has_keyword(n, s, ["球迷", "观众", "支持"]):
+            return "supporter"
+        if entity_type == "person":
+            return "supporter"
+        return None
+
+    def goals_for_role(self, role_type: str) -> list[str]:
+        m = {
+            "coach": ["set_tactic_narrative", "manage_dressing_room_message", "control_lineup_story"],
+            "media": ["shape_headlines", "hunt_for_quotes", "amplify_angles"],
+            "supporter": ["rally_crowd_story", "travel_lore", "emotional_swings"],
+        }
+        return m.get(role_type, [])
+
+    def beliefs_for_role(self, role_type: str, *, is_perpetrator: bool = False) -> list[str]:
+        m = {
+            "coach": ["press_says_everything", "momentum_shifts_bring_questions"],
+            "media": ["narrative_beats_sell_ads", "contrast_sells"],
+            "supporter": ["tribe_identity_over_scoreline"],
+        }
+        return m.get(role_type, [])
+
+    def traits_for_role(self, role_type: str) -> list[str]:
+        m = {
+            "coach": ["tactical", "cautious_public_voice"],
+            "media": ["loud", "cynical"],
+            "supporter": ["loyal", "volatile"],
+        }
+        return m.get(role_type, [])
+
+    def actions_for_role(self, role_type: str) -> list[str]:
+        m = {
+            "coach": ["adjust", "press_conference", "substitute"],
+            "media": ["hype", "interview", "headline"],
+            "supporter": ["chant", "react", "travel_story"],
+        }
+        return m.get(role_type, [])
+
+    def role_directive(self, role_type: str) -> str:
+        m = {
+            "coach": "用赛场叙述稳住军心、解释战术取舍，不承诺真实赛果。",
+            "media": "抢时间线、拼标题、放大冲突与金句。",
+            "supporter": "在人群情绪与旅途故事里体现忠诚与戏谑。",
+        }
+        return m.get(role_type, "推进虚构赛会叙事，避免绑定真实世界比分。")
+
+    def hidden_facts(self, role_type: str, is_perpetrator: bool, entity_name: str) -> list[str]:
+        if role_type == "coach":
+            return [f"{entity_name} 内部掌握若干未公开的伤病与布阵信息（虚构），对外叙述需有取舍。"]
+        return []
+
+    def targeted_session_topic(self) -> str:
+        return "围绕赛会前采访、更衣室口径与看台风向的私域试探"
+
+    def public_session_topic(self) -> str:
+        return "赛会观感的公开站队、口号与名场面重述"
+
+    def report_title(self, project_name: str, run_name: str) -> str:
+        return f"{project_name} - {run_name} 赛会叙事纪要"
+
+    def event_title(self, *, role_type: str, action_type: str, round_no: int) -> str:
+        return f"{role_type}：赛会叙事动作「{action_type}」"
+
+    def event_description(
+        self,
+        *,
+        role_type: str,
+        action_type: str,
+        reason: str,
+        decision_summary: str | None,
+        decision_rationale: str | None,
+        priority_score: float | None,
+        risk_score: float | None,
+        transcript: list[dict],
+    ) -> str:
+        b = super().event_description(
+            role_type=role_type,
+            action_type=action_type,
+            reason=reason,
+            decision_summary=decision_summary,
+            decision_rationale=decision_rationale,
+            priority_score=priority_score,
+            risk_score=risk_score,
+            transcript=transcript,
+        )
+        return f"赛会叙事场景中，{b}"
+
+    def round_narrative(
+        self,
+        *,
+        round_no: int,
+        agent_summaries: list[dict],
+        accepted_action_count: int,
+        event_count: int,
+        graph_change_explanation: dict,
+        information_gain: dict,
+    ) -> str:
+        lead = "；".join(
+            f"{item.get('display_name') or item.get('agent_label')}->{item.get('selected_action_type') or '—'}"
+            for item in agent_summaries[:3]
+        )
+        return (
+            f"第{round_no}轮虚构赛会叙事：有效动作{accepted_action_count}，形成事件{event_count}。"
+            f" {lead or '各方仍在酝酿表态。'}"
+            f" {graph_change_explanation.get('summary') or '声量与立场图谱轻微摆动。'}"
+        )
+
+    def graph_relation_type(self, *, role_type: str, action_type: str) -> str | None:
+        m = {
+            "headline": "hypes",
+            "hype": "hypes",
+            "interview": "quotes",
+            "press_conference": "sets_tone",
+            "chant": "amplifies",
+        }
+        if action_type in m:
+            return m[action_type]
+        if action_type in {"adjust", "substitute"}:
+            return "signals"
+        return "relates_narrative"
+
+    def graph_weight_delta(self, action_type: str) -> float:
+        if action_type in {"headline", "hype", "interview", "press_conference"}:
+            return 0.18
+        if action_type in {"chant", "react", "travel_story"}:
+            return 0.14
+        return 0.12
+
+    def intent_for_action(self, action_type: str) -> str:
+        m = {
+            "adjust": "coordinate",
+            "press_conference": "broadcast",
+            "substitute": "narrate",
+            "hype": "persuade",
+            "interview": "probe",
+            "headline": "broadcast",
+            "chant": "amplify",
+            "react": "persuade",
+            "travel_story": "inform",
+        }
+        return m.get(action_type, "inform")
+
+    def hidden_intent_for_role(self, role_type: str, action_type: str) -> str | None:
+        if role_type == "media":
+            return "maximize_noise"
+        if role_type == "coach":
+            return "control_dressing_room_story"
+        if role_type == "supporter":
+            return "strengthen_belonging"
+        return None
+
+    def inferred_graph_node(self, action) -> tuple[str, str, dict] | None:
+        if action.action_type not in {"headline", "stratagem", "hype"}:
+            return None
+        r = (getattr(action, "reason", "") or "").strip()
+        label = f"名场面：{r[:56]}" if r else "赛会名场面"
+        return (label, "narrative_beat", {"source": "world_cup_sim", "action": action.action_type})
+
+    def _has_keyword(self, name: str, summary: str | None, keywords: list[str]) -> bool:
+        hay = f"{name} {summary or ''}"
+        return any(k in hay for k in keywords)
+
+
+class PeerReviewAdapter(BaseScenarioAdapter):
+    """叙事向同行评议：多轮 rebuttal 与程序裁决（沙盒、非真实发表）。"""
+
+    scenario_type = "peer_review"
+    code = "peer_review_core_v1"
+    name = "论文审稿叙事推演基础模板"
+    description = "虚构的投稿—审稿—程序会议叙事；用于讨论意见分歧与修回节奏，不替代真实同行评议结论。"
+    initial_metrics = {
+        "tension_level": 0.1,
+        "friction_index": 0.15,
+        "review_depth": 0,
+    }
+    role_round_quota = {
+        "author": 2,
+        "reviewer": 3,
+        "area_chair": 2,
+    }
+    rule_flags = {"sandbox": True}
+    termination_rules = {
+        "min_information_gain": 0,
+        "low_gain_threshold": 1,
+        "low_gain_rounds_to_stop": 2,
+        "exploration_trigger_rounds": 1,
+        "goal_metric": "review_depth",
+        "goal_threshold": 9,
+    }
+
+    def build_role_assignments(self, entities: list) -> dict[str, str]:
+        assignments: dict[str, str] = {}
+        people = [e for e in entities if e.entity_type == "person"]
+        for entity in people:
+            n, s = entity.name, entity.summary or ""
+            if self._has_keyword(n, s, ["一作", "作者", "通信作者", "Corresponding", "提交稿"]):
+                assignments.setdefault(str(entity.id), "author")
+            if self._has_keyword(n, s, ["审稿", "Reviewer", "外审", "小同行"]):
+                assignments.setdefault(str(entity.id), "reviewer")
+            if self._has_keyword(n, s, ["领域主席", "AC", "PC chair", "程序", "元审稿"]):
+                assignments.setdefault(str(entity.id), "area_chair")
+        order = ("area_chair", "reviewer", "author")
+        i = 0
+        for entity in people:
+            eid = str(entity.id)
+            if eid in assignments:
+                continue
+            assignments[eid] = order[i % len(order)]
+            i += 1
+        return assignments
+
+    def infer_role(self, name: str, entity_type: str, summary: str = "") -> str | None:
+        n, s = name, summary or ""
+        if self._has_keyword(n, s, ["作者", "一作", "Corresponding", "团队"]):
+            return "author"
+        if self._has_keyword(n, s, ["审稿", "Reviewer", "评审"]):
+            return "reviewer"
+        if self._has_keyword(n, s, ["AC", "主席", "元审稿", "程序委"]):
+            return "area_chair"
+        return "reviewer" if entity_type == "person" else None
+
+    def goals_for_role(self, role_type: str) -> list[str]:
+        m = {
+            "author": ["address_weaknesses", "keep_claim_scope", "manage_rebuttal_pacing"],
+            "reviewer": ["assess_merit", "raise_questions", "suggest_citations_or_controls"],
+            "area_chair": ["balance_factions", "synthesize", "settle_meta_decision"],
+        }
+        return m.get(role_type, [])
+
+    def beliefs_for_role(self, role_type: str, *, is_perpetrator: bool = False) -> list[str]:
+        m = {
+            "author": ["rebuttals_shape_final_score"],
+            "reviewer": ["noise_and_signal_mixed", "citations_are_weapons_and_shields"],
+            "area_chair": ["outliers_need_managed_visibility"],
+        }
+        return m.get(role_type, [])
+
+    def traits_for_role(self, role_type: str) -> list[str]:
+        m = {
+            "author": ["defensive", "iterative"],
+            "reviewer": ["skeptical", "precise"],
+            "area_chair": ["neutral", "summary_minded"],
+        }
+        return m.get(role_type, [])
+
+    def actions_for_role(self, role_type: str) -> list[str]:
+        m = {
+            "author": ["revise", "rebut", "acknowledge"],
+            "reviewer": ["score", "question_merit", "suggest_cite"],
+            "area_chair": ["synthesize", "ruling", "escalate"],
+        }
+        return m.get(role_type, [])
+
+    def role_directive(self, role_type: str) -> str:
+        m = {
+            "author": "在虚构流程里解释修改与边界，不宣称真实可发表结论。",
+            "reviewer": "把质疑指向论据链与可重复性，避免做人身攻击。",
+            "area_chair": "统筹分歧、给出程序化裁决口径。",
+        }
+        return m.get(role_type, "按学术沙盒规范推进审阅叙事。")
+
+    def targeted_session_topic(self) -> str:
+        return "审稿人之间或作者与审稿人之间的有限可见交锋"
+
+    def public_session_topic(self) -> str:
+        return "可公开的共识稿面与总体态势（不泄露盲审身份）"
+
+    def report_title(self, project_name: str, run_name: str) -> str:
+        return f"{project_name} - {run_name} 审稿沙盒叙事纪要"
+
+    def event_title(self, *, role_type: str, action_type: str, round_no: int) -> str:
+        return f"{role_type}：审阅程序动作「{action_type}」"
+
+    def round_narrative(
+        self,
+        *,
+        round_no: int,
+        agent_summaries: list[dict],
+        accepted_action_count: int,
+        event_count: int,
+        graph_change_explanation: dict,
+        information_gain: dict,
+    ) -> str:
+        lead = "；".join(
+            f"{item.get('display_name') or item.get('agent_label')}->{item.get('selected_action_type') or '—'}"
+            for item in agent_summaries[:3]
+        )
+        return (
+            f"第{round_no}轮审稿沙盒：程序事件{event_count}，可执行审阅类动作{accepted_action_count}。"
+            f" {lead or '各方仍在字斟句酌。'}"
+        )
+
+    def graph_relation_type(self, *, role_type: str, action_type: str) -> str | None:
+        m = {
+            "score": "assesses",
+            "question_merit": "criticizes",
+            "suggest_cite": "cites_suggestion",
+            "rebut": "responds_to",
+            "revise": "updates",
+            "ruling": "binds",
+            "synthesize": "merges",
+        }
+        if action_type in m:
+            return m[action_type]
+        return "peer_opinion"
+
+    def graph_weight_delta(self, action_type: str) -> float:
+        if action_type in {"ruling", "synthesize", "rebut"}:
+            return 0.2
+        if action_type in {"score", "question_merit", "suggest_cite", "revise"}:
+            return 0.16
+        return 0.12
+
+    def intent_for_action(self, action_type: str) -> str:
+        m = {
+            "revise": "inform",
+            "rebut": "defend",
+            "acknowledge": "acknowledge",
+            "score": "judge",
+            "question_merit": "probe",
+            "suggest_cite": "inform",
+            "synthesize": "integrate",
+            "ruling": "decide",
+            "escalate": "escalate",
+        }
+        return m.get(action_type, "inform")
+
+    def hidden_intent_for_role(self, role_type: str, action_type: str) -> str | None:
+        if role_type == "author":
+            return "protect_narrative_scope" if action_type in {"rebut", "acknowledge"} else "signal_cooperation"
+        if role_type == "reviewer":
+            return "stress_test_claims"
+        if role_type == "area_chair":
+            return "close_procedural_tension"
+        return None
+
+    def inferred_graph_node(self, action) -> tuple[str, str, dict] | None:
+        if action.action_type not in {"question_merit", "ruling", "synthesize"}:
+            return None
+        r = (getattr(action, "reason", "") or "").strip()
+        return (
+            f"争点：{r[:50]}" if r else "审稿争点",
+            "peer_issue",
+            {"source": "peer_review", "action": action.action_type},
+        )
+
+    def _has_keyword(self, name: str, summary: str | None, keywords: list[str]) -> bool:
+        hay = f"{name} {summary or ''}"
+        return any(k in hay for k in keywords)
+
+
+class ThreeKingdomsAdapter(BaseScenarioAdapter):
+    """叙事向三国体演义：立场合纵、用计与使节；偏小说腔亦可。"""
+
+    scenario_type = "three_kingdoms"
+    code = "three_kingdoms_core_v1"
+    name = "三国演义叙事推演基础模板"
+    description = "势力叙事的沙盘：纵横、计策、军情与说辞，强调演义笔调与反事实可能，非正史考据器。"
+    initial_metrics = {
+        "tension_level": 0.1,
+        "realm_tension": 0.2,
+        "plot_momentum": 0,
+    }
+    role_round_quota = {
+        "warlord": 2,
+        "advisor": 3,
+        "envoy": 2,
+    }
+    rule_flags = {"narrative_romance": True}
+    termination_rules = {
+        "min_information_gain": 0,
+        "low_gain_threshold": 1,
+        "low_gain_rounds_to_stop": 3,
+        "exploration_trigger_rounds": 2,
+        "goal_metric": "plot_momentum",
+        "goal_threshold": 10,
+    }
+
+    def build_role_assignments(self, entities: list) -> dict[str, str]:
+        assignments: dict[str, str] = {}
+        people = [e for e in entities if e.entity_type == "person"]
+        for entity in people:
+            n, s = entity.name, entity.summary or ""
+            if self._has_keyword(n, s, ["公", "侯", "将军", "主公", "丞相", "刺史", "太守"]):
+                assignments.setdefault(str(entity.id), "warlord")
+            if self._has_keyword(
+                n,
+                s,
+                ["军师", "策士", "先生", "谋士", "中郎", "司马", "祭酒"],
+            ):
+                assignments.setdefault(str(entity.id), "advisor")
+            if self._has_keyword(n, s, ["使", "来使", "说客", "使者", "行人间"]):
+                assignments.setdefault(str(entity.id), "envoy")
+        order = ("warlord", "advisor", "envoy")
+        i = 0
+        for entity in people:
+            eid = str(entity.id)
+            if eid in assignments:
+                continue
+            assignments[eid] = order[i % len(order)]
+            i += 1
+        return assignments
+
+    def infer_role(self, name: str, entity_type: str, summary: str = "") -> str | None:
+        n, s = name, summary or ""
+        if self._has_keyword(n, s, ["军师", "谋士", "策士", "先生"]):
+            return "advisor"
+        if self._has_keyword(n, s, ["使", "说客", "使者", "来使"]):
+            return "envoy"
+        if self._has_keyword(n, s, ["公", "将军", "主公"]):
+            return "warlord"
+        if entity_type == "person":
+            return "advisor"
+        return None
+
+    def goals_for_role(self, role_type: str) -> list[str]:
+        m = {
+            "warlord": ["secure_territory_story", "manage_loyalty", "signal_strength_or_weakness"],
+            "advisor": ["choose_stratagem", "deceive_or_clarify", "sequence_moves"],
+            "envoy": ["alliance", "deter", "intelligence_parsing"],
+        }
+        return m.get(role_type, [])
+
+    def beliefs_for_role(self, role_type: str, *, is_perpetrator: bool = False) -> list[str]:
+        m = {
+            "warlord": ["fog_of_war_is_thick", "lone_genius_is_myth", "logistics_bites"],
+            "advisor": ["cunning_has_cost", "rhetoric_shapes_reality_a_little"],
+            "envoy": ["treaty_language_is_flexible"],
+        }
+        return m.get(role_type, [])
+
+    def traits_for_role(self, role_type: str) -> list[str]:
+        m = {
+            "warlord": ["ambitious", "paranoid_tinge"],
+            "advisor": ["cunning", "literate"],
+            "envoy": ["suave", "fearful"],
+        }
+        return m.get(role_type, [])
+
+    def actions_for_role(self, role_type: str) -> list[str]:
+        m = {
+            "warlord": ["march", "parley", "fortify"],
+            "advisor": ["stratagem", "briefing", "dissuade"],
+            "envoy": ["alliance", "truce", "intelligence"],
+        }
+        return m.get(role_type, [])
+
+    def role_directive(self, role_type: str) -> str:
+        m = {
+            "warlord": "在演义语气下权衡扩张与自守，不机械重复史书原文。",
+            "advisor": "献可执行之计，可虚可实，为叙事张目。",
+            "envoy": "合纵连横，在唇舌间搬弄利害与礼法。",
+        }
+        return m.get(role_type, "推进三国体叙事，允许反事实，勿当严谨编年。")
+
+    def hidden_facts(self, role_type: str, is_perpetrator: bool, entity_name: str) -> list[str]:
+        if role_type == "advisor" and is_perpetrator:
+            return [f"{entity_name} 私下保留一条可翻转局势的机谋（ fiction ），可择机抛出。"]
+        if role_type == "warlord":
+            return [f"{entity_name} 帐后尚有未宣明的粮道隐忧。"]
+        return []
+
+    def targeted_session_topic(self) -> str:
+        return "两军/两党之间的密议与说辞互探"
+
+    def public_session_topic(self) -> str:
+        return "会盟/阵前可公开表露的节义与机锋"
+
+    def report_title(self, project_name: str, run_name: str) -> str:
+        return f"{project_name} - {run_name} 三分叙事纪要"
+
+    def event_title(self, *, role_type: str, action_type: str, round_no: int) -> str:
+        return f"{role_type}：演义向动作「{action_type}」"
+
+    def round_narrative(
+        self,
+        *,
+        round_no: int,
+        agent_summaries: list[dict],
+        accepted_action_count: int,
+        event_count: int,
+        graph_change_explanation: dict,
+        information_gain: dict,
+    ) -> str:
+        lead = "；".join(
+            f"{item.get('display_name') or item.get('agent_label')}->{item.get('selected_action_type') or '—'}"
+            for item in agent_summaries[:3]
+        )
+        return (
+            f"第{round_no}轮：演义事端{event_count}，可执行权谋/行军类动作{accepted_action_count}。"
+            f" {lead or '山河依旧，风云未发。'}"
+        )
+
+    def graph_relation_type(self, *, role_type: str, action_type: str) -> str | None:
+        m = {
+            "alliance": "allies",
+            "truce": "truce_with",
+            "intelligence": "learns",
+            "stratagem": "plots",
+            "march": "threatens",
+            "parley": "negotiates",
+        }
+        if action_type in m:
+            return m[action_type]
+        return "historical_tie"
+
+    def graph_weight_delta(self, action_type: str) -> float:
+        if action_type in {"march", "alliance", "stratagem"}:
+            return 0.2
+        if action_type in {"truce", "intelligence", "parley", "fortify", "briefing", "dissuade"}:
+            return 0.16
+        return 0.12
+
+    def intent_for_action(self, action_type: str) -> str:
+        m = {
+            "march": "threaten",
+            "parley": "persuade",
+            "fortify": "defend",
+            "stratagem": "deceive",
+            "briefing": "inform",
+            "dissuade": "deter",
+            "alliance": "coordinate",
+            "truce": "negotiate",
+            "intelligence": "probe",
+        }
+        return m.get(action_type, "inform")
+
+    def hidden_intent_for_role(self, role_type: str, action_type: str) -> str | None:
+        if role_type == "advisor":
+            return "outwit_opponent" if action_type in {"stratagem", "dissuade"} else "frame_choices"
+        if role_type == "warlord":
+            return "secure_throne_narrative"
+        if role_type == "envoy":
+            return "bargain_treaty_surface"
+        return None
+
+    def inferred_graph_node(self, action) -> tuple[str, str, dict] | None:
+        if action.action_type not in {"stratagem", "march", "alliance"}:
+            return None
+        r = (getattr(action, "reason", "") or "").strip()
+        return (
+            f"机谋/行军：{r[:48]}" if r else "演义机变",
+            "romance_beat",
+            {"source": "three_kingdoms", "action": action.action_type},
+        )
+
+    def _has_keyword(self, name: str, summary: str | None, keywords: list[str]) -> bool:
+        hay = f"{name} {summary or ''}"
+        return any(k in hay for k in keywords)
+
+
 def get_builtin_scenario_adapter(scenario_type: str) -> BaseScenarioAdapter:
     registry = {
         "case_reasoning": CaseReasoningAdapter(),
         "social_opinion": SocialOpinionAdapter(),
+        "world_cup_sim": WorldCupSimAdapter(),
+        "peer_review": PeerReviewAdapter(),
+        "three_kingdoms": ThreeKingdomsAdapter(),
     }
     return registry.get(scenario_type, BaseScenarioAdapter())
 

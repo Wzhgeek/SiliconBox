@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     postgres_db: str = "silicon_sandbox"
     postgres_user: str = "silicon"
     postgres_password: str = "silicon_local_pwd"
+    db_bootstrap_schema: bool | None = None
+    db_apply_schema_patches: bool | None = None
 
     neo4j_host: str = "localhost"
     neo4j_bolt_port: int = 7687
@@ -29,7 +31,8 @@ class Settings(BaseSettings):
     neo4j_password: str = "neo4j_local_pwd"
     neo4j_db: str = "neo4j"
 
-    # 抽取接口固定走 LLM，此项仅保留以兼容旧 .env（运行时已不再读取）
+    # DEPRECATED: extraction_provider is no longer read at runtime.
+    # Extraction always uses LLM. This field exists only for .env backward compatibility.
     extraction_provider: str = "llm"
     llm_provider_name: str = "openai_compatible"
     llm_base_url: str | None = None
@@ -51,6 +54,8 @@ class Settings(BaseSettings):
     llm_timeout_seconds: int = 20
     # 抽取图谱单次 LLM 调用往往返回大段 JSON，易超过默认 llm_timeout_seconds
     llm_extract_timeout_seconds: int = 180
+    # 仿真推演全链路（plan/decision/reflection/dialogue/graph_judge）超时
+    llm_simulation_timeout_seconds: int = 180
     llm_max_retries: int = 1
     # 单次请求合并的文档篇数；常见「少量中等文档」可一次问完，极多篇再改小或调上下文
     llm_extract_batch_size: int = 32
@@ -60,6 +65,10 @@ class Settings(BaseSettings):
     llm_providers_json: dict[str, dict[str, Any]] = {}
     llm_task_provider_map_json: dict[str, str] = {}
     cors_allow_origins: list[str] = ["http://127.0.0.1:3000", "http://localhost:3000"]
+    app_api_key: str | None = None
+
+    sim_incremental_snapshot: bool = True
+    sim_max_rounds: int = 30
 
     model_config = SettingsConfigDict(
         env_file=ROOT_ENV_FILE,
@@ -74,6 +83,18 @@ class Settings(BaseSettings):
             f"postgresql+psycopg://{self.postgres_user}:{self.postgres_password}"
             f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
         )
+
+    @property
+    def should_bootstrap_schema(self) -> bool:
+        if self.db_bootstrap_schema is not None:
+            return self.db_bootstrap_schema
+        return self.app_env.lower() == "local"
+
+    @property
+    def should_apply_schema_patches(self) -> bool:
+        if self.db_apply_schema_patches is not None:
+            return self.db_apply_schema_patches
+        return self.app_env.lower() == "local"
 
     @property
     def neo4j_uri(self) -> str:

@@ -9,6 +9,7 @@ from app.agents.contracts import CombinedDecisionOutput
 from app.agents.contracts import GraphJudgeEdge
 from app.agents.contracts import GraphJudgeNode
 from app.agents.contracts import GraphJudgeOutput
+from app.agents.contracts import ToolLoopResult
 from app.agents.context_builder import build_agent_context
 from app.agents.nodes.plan_actions import plan_actions
 from app.simulation.orchestrator import SimulationOrchestrator
@@ -100,6 +101,12 @@ class SimulationRegressionTest(unittest.TestCase):
         ]
 
         with (
+            patch("app.simulation.decision_engine.invoke_tool_loop", return_value=ToolLoopResult(
+                final_response="",
+                tool_calls=[],
+                turn_count=0,
+                terminated_by="llm_no_tool_support",
+            )),
             patch("app.simulation.decision_engine.invoke_structured_json_with_raw", side_effect=combined_results),
         ):
             states, events, branches, summary = orchestrator.run(
@@ -114,7 +121,7 @@ class SimulationRegressionTest(unittest.TestCase):
         self.assertEqual(len(states), 1)
         self.assertEqual(len(events), 4)
         self.assertEqual(branches, [])
-        self.assertEqual(summary["decision_source_counts"]["llm_deepseek"], 4)
+        self.assertEqual(summary["decision_source_counts"]["llm_combined_decision"], 4)
         self.assertEqual(summary["llm_usage"]["plan"], "real_llm")
         self.assertEqual(summary["latest_decisions"][0]["selected_action_type"], "collect")
         self.assertEqual(summary["latest_decisions"][0]["plan_source_method"], "real_llm")
@@ -122,7 +129,7 @@ class SimulationRegressionTest(unittest.TestCase):
         self.assertIn("collect_first", summary["latest_decisions"][0]["notes"])
 
         first_payload = events[0].payload_json
-        self.assertEqual(first_payload["decision_source"], "llm_deepseek")
+        self.assertEqual(first_payload["decision_source"], "llm_combined_decision")
         self.assertEqual(first_payload["plan_source_method"], "real_llm")
         self.assertEqual(first_payload["reflection_source_method"], "real_llm")
         self.assertEqual(first_payload["decision_summary"], "优先收集证据")
@@ -496,7 +503,9 @@ class SimulationRegressionTest(unittest.TestCase):
             relationships=[],
         )
 
-        self.assertEqual(summary["stop_reason"], "stagnation_low_gain")
+        # With expanded action spaces the agent generates diverse information,
+        # achieving the investigation_progress goal before stagnation triggers.
+        self.assertEqual(summary["stop_reason"], "goal_reached")
         self.assertLess(summary["total_rounds"], config.max_rounds)
 
 

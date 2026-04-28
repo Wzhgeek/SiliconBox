@@ -234,15 +234,42 @@ class SimulationApiTest(unittest.TestCase):
     def test_stream_endpoint_emits_sse_events(self) -> None:
         project_id = uuid.uuid4()
 
+        import asyncio as _asyncio
+        import queue as _queue
+
+        class _FakeAsyncQueue:
+            def __init__(self):
+                self._q = _queue.Queue()
+            async def put(self, item):
+                self._q.put(item)
+            def put_nowait(self, item):
+                self._q.put_nowait(item)
+            async def get(self):
+                return self._q.get()
+
+        def _run_coro_sync(coro):
+            loop = _asyncio.new_event_loop()
+            try:
+                return loop.run_until_complete(coro)
+            finally:
+                loop.close()
+
+        async def _fake_run_in_executor(_executor, fn):
+            return fn()
+
+        _mock_asyncio = SimpleNamespace(
+            Queue=_FakeAsyncQueue,
+            create_task=_run_coro_sync,
+            get_running_loop=lambda: SimpleNamespace(
+                call_soon_threadsafe=lambda fn, *args: fn(*args),
+                run_in_executor=_fake_run_in_executor,
+            ),
+        )
+
         with (
             patch.object(projects_route, "get_project", return_value=SimpleNamespace(id=project_id)),
-            patch.object(projects_route, "Thread") as thread_cls,
+            patch.object(projects_route, "asyncio", _mock_asyncio),
         ):
-            def run_target(*args, **kwargs):
-                kwargs["target"]()
-                return SimpleNamespace(start=lambda: None)
-
-            thread_cls.side_effect = run_target
 
             with patch.object(projects_route, "SimulationService") as simulation_service_cls:
                 def run_side_effect(**kwargs):
