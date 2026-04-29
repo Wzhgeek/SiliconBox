@@ -128,6 +128,7 @@ export default function ProjectDetailPage() {
                     simMode={ctx.simMode}
                     graphNodeLabelById={ctx.graphNodeLabelById}
                     evoGraphRepaintKey={ctx.evoGraphRepaintKey}
+                    graphLayoutKey={`${ctx.runId ?? ""}:${ctx.evolutionCurrentRound ?? 0}`}
                     onTapNode={ctx.handleGraphTapNode}
                     onSelectRound={ctx.handleSelectEvolutionRound}
                     onGoCreateReport={() => ctx.setActiveTab("reports")}

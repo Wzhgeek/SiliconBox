@@ -172,6 +172,26 @@ def get_simulation_run(db: Session, run_id: uuid.UUID) -> SimulationRun | None:
     return db.get(SimulationRun, run_id)
 
 
+def get_running_simulation_run(db: Session, project_id: uuid.UUID) -> SimulationRun | None:
+    """Return the most recent running simulation run for the project, if any."""
+    stmt = text(
+        """
+        SELECT
+          id, project_id, parent_run_id, based_on_branch_id, run_name, scenario_type, scenario_id,
+          scenario_version_no, status,
+          max_rounds, current_round, stop_reason, config_json, summary_json, created_at, started_at, finished_at
+        FROM simulation_runs
+        WHERE project_id = :project_id AND status = 'running'
+        ORDER BY created_at DESC
+        LIMIT 1
+        """
+    )
+    row = db.execute(stmt, {"project_id": str(project_id)}).mappings().first()
+    if not row:
+        return None
+    return _row_to_simulation_run(row)
+
+
 def update_simulation_run(db: Session, item: SimulationRun) -> SimulationRun:
     db.add(item)
     db.commit()
@@ -181,6 +201,30 @@ def update_simulation_run(db: Session, item: SimulationRun) -> SimulationRun:
 
 def delete_simulation_run(db: Session, item: SimulationRun) -> None:
     db.delete(item)
+    db.commit()
+
+
+def update_simulation_run_status(
+    db: Session,
+    *,
+    run_id: uuid.UUID,
+    status: str,
+    stop_reason: str | None = None,
+    finished_at: datetime | None = None,
+) -> None:
+    """Update simulation run status using raw SQL (cross-session safe)."""
+    sets = ["status = :status"]
+    params: dict = {"run_id": str(run_id), "status": status}
+    if stop_reason is not None:
+        sets.append("stop_reason = :stop_reason")
+        params["stop_reason"] = stop_reason
+    if finished_at is not None:
+        sets.append("finished_at = :finished_at")
+        params["finished_at"] = finished_at
+    db.execute(
+        text(f"UPDATE simulation_runs SET {', '.join(sets)} WHERE id = :run_id"),
+        params,
+    )
     db.commit()
 
 

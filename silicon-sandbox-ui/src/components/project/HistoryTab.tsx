@@ -145,7 +145,11 @@ export function HistoryTab({
                 <div className="shrink-0 h-[320px] sm:h-[360px] px-3 py-2 border-b border-border bg-background isolate">
                   <div className="h-full w-full rounded-lg border border-border overflow-hidden bg-card relative">
                     <Suspense fallback={<GraphViewFallback compact />}>
-                      <GraphView graph={replayGraph} compact />
+                      <GraphView
+                        graph={replayGraph}
+                        compact
+                        layoutKey={`${runId ?? ""}:${replayRound ?? "—"}`}
+                      />
                     </Suspense>
                   </div>
                 </div>

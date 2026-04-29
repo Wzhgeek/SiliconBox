@@ -1,5 +1,8 @@
 import uuid
 from collections import Counter
+from collections.abc import Callable
+from datetime import datetime
+from datetime import timezone
 
 from sqlalchemy.orm import Session
 
@@ -12,7 +15,11 @@ from app.repositories.agent import create_agents
 from app.repositories.extraction import list_entities
 from app.repositories.extraction import list_relationships
 from app.repositories.extraction import list_timeline_events
+from app.repositories.project import create_job
 from app.repositories.project import get_project
+from app.repositories.project import update_job_status
+from app.services.cancellation import register_operation
+from app.services.cancellation import unregister_operation
 from app.simulation.scenario_adapters import get_scenario_adapter
 
 
@@ -27,6 +34,7 @@ class AgentInitializationService:
         provider: str | None,
         mode: str | None = None,
         max_agents: int | None = None,
+        is_cancelled_cb: Callable[[], bool] | None = None,
     ) -> dict:
         project = get_project(self.db, project_id)
         if not project:
@@ -44,11 +52,79 @@ class AgentInitializationService:
         if prov not in {"llm", "default", ""}:
             raise ValueError(f"unsupported agent init provider {provider!r}; use llm")
 
+        entity_id_to_name = {str(item.id): item.name for item in entities}
+        relation_degree: Counter[str] = Counter()
+        for rel in relationships:
+            relation_degree[str(rel.from_entity_id)] += 1
+            relation_degree[str(rel.to_entity_id)] += 1
+
+        pid = str(project_id)
+        register_operation(pid)
+        try:
+            return self._run_with_cancellation(
+                project_id=project_id,
+                project=project,
+                entities=entities,
+                relationships=relationships,
+                timeline=timeline,
+                adapter=adapter,
+                scenario_template=scenario_template,
+                entity_id_to_name=entity_id_to_name,
+                relation_degree=relation_degree,
+                prov=prov,
+                mode=mode,
+                max_agents=max_agents,
+                is_cancelled_cb=is_cancelled_cb,
+            )
+        finally:
+            unregister_operation(pid)
+
+    def _run_with_cancellation(
+        self,
+        *,
+        project_id: uuid.UUID,
+        project,
+        entities: list,
+        relationships: list,
+        timeline: list,
+        adapter,
+        scenario_template: dict,
+        entity_id_to_name: dict,
+        relation_degree: Counter,
+        prov: str,
+        mode: str | None,
+        max_agents: int | None,
+        is_cancelled_cb: Callable[[], bool] | None,
+    ) -> dict:
+        # Create a Job record for observability
+        agent_job = create_job(
+            self.db,
+            project_id=project_id,
+            job_type="agent_init",
+            status="running",
+            request_json={
+                "provider": prov,
+                "mode": mode or "balanced",
+                "max_agents": max_agents,
+            },
+            started_at=datetime.now(timezone.utc),
+        )
+
+        # Checkpoint #1: before LLM call
+        if is_cancelled_cb is not None and is_cancelled_cb():
+            update_job_status(
+                self.db,
+                job_id=agent_job.id,
+                status="cancelled",
+                finished_at=datetime.now(timezone.utc),
+            )
+            return {"cancelled": True, "agent_count": 0, "provider": prov, "roles": []}
+
         clear_project_agents(self.db, project_id)
 
-        entity_id_to_name = {str(item.id): item.name for item in entities}
         rels_by_entity: dict[str, list[dict]] = {}
-        relation_degree: Counter[str] = Counter()
+        knowledge_by_entity: dict[str, list[str]] = {}
+        timeline_mentions: Counter[str] = Counter()
         for rel in relationships:
             rels_by_entity.setdefault(str(rel.from_entity_id), []).append(
                 {
@@ -57,15 +133,10 @@ class AgentInitializationService:
                     "type": rel.relation_type,
                 }
             )
-            relation_degree[str(rel.from_entity_id)] += 1
-            relation_degree[str(rel.to_entity_id)] += 1
-
-        knowledge_by_entity: dict[str, list[str]] = {}
-        timeline_mentions: Counter[str] = Counter()
         for event in timeline:
-            for entity_id in event.related_entity_ids:
-                knowledge_by_entity.setdefault(entity_id, []).append(event.event_code)
-                timeline_mentions[entity_id] += 1
+            for eid in event.related_entity_ids:
+                knowledge_by_entity.setdefault(eid, []).append(event.event_code)
+                timeline_mentions[eid] += 1
 
         entities_payload = [
             {
@@ -111,11 +182,25 @@ class AgentInitializationService:
                 mode=mode,
             )
         except Exception as exc:
-            # 让 API 返回可读错误，而不是直接 500 打断前端
             msg = str(exc)
+            agent_job.status = "failed"
+            agent_job.error_message = f"{type(exc).__name__}: {exc}"
+            agent_job.finished_at = datetime.now(timezone.utc)
+            self.db.commit()
             if type(exc).__name__ in {"APITimeoutError", "TimeoutError"} or "Request timed out" in msg or "timed out" in msg:
                 raise TimeoutError("agent_init_llm_timeout") from exc
             raise ValueError(f"agent_init_llm_failed: {type(exc).__name__}: {exc}") from exc
+
+        # Checkpoint #2: after LLM call, before persistence
+        if is_cancelled_cb is not None and is_cancelled_cb():
+            update_job_status(
+                self.db,
+                job_id=agent_job.id,
+                status="cancelled",
+                finished_at=datetime.now(timezone.utc),
+            )
+            return {"cancelled": True, "agent_count": 0, "provider": prov, "roles": []}
+
         parsed = llm_result.parsed
         allowed_ids = {str(e.id) for e in entities}
         agent_rows: list[Agent] = []
@@ -152,8 +237,8 @@ class AgentInitializationService:
                 "narrative_role": role_type,
                 "investigation_objective": adapter.scenario_objective(role_type),
                 "suspicion_profile": {
-                    "relation_degree": relation_degree.get(eid, 0),
-                    "timeline_mentions": timeline_mentions.get(eid, 0),
+                    "relation_degree": relation_degree.get(str(entity.id), 0),
+                    "timeline_mentions": timeline_mentions.get(str(entity.id), 0),
                     "is_primary_suspect": is_perp,
                 },
                 "private_truth": {
@@ -174,8 +259,8 @@ class AgentInitializationService:
                     goals_json=list(block.goals or [])[:24],
                     beliefs_json=list(block.beliefs or [])[:24],
                     traits_json=list(block.traits or [])[:16],
-                    knowledge_scope_json=knowledge_by_entity.get(eid, []),
-                    relations_json=rels_by_entity.get(eid, []),
+                    knowledge_scope_json=knowledge_by_entity.get(str(entity.id), []),
+                    relations_json=rels_by_entity.get(str(entity.id), []),
                     action_space_json=list(block.actions or [])[:16],
                     persona_json=persona_json,
                     init_source="llm",
@@ -183,6 +268,10 @@ class AgentInitializationService:
             )
 
         if not agent_rows:
+            agent_job.status = "failed"
+            agent_job.error_message = "LLM returned no valid agents"
+            agent_job.finished_at = datetime.now(timezone.utc)
+            self.db.commit()
             raise ValueError("LLM returned no valid agents; check extraction quality and model output")
 
         # 若用户指定 max_agents：尽量保留主嫌（若存在），其余按 LLM 输出顺序截断
@@ -202,6 +291,13 @@ class AgentInitializationService:
                 agent_rows = kept
 
         create_agents(self.db, agent_rows)
+        agent_job.status = "success"
+        agent_job.finished_at = datetime.now(timezone.utc)
+        agent_job.result_json = {
+            "agent_count": len(agent_rows),
+            "roles": sorted(set(roles)),
+        }
+        self.db.commit()
         return {
             "agent_count": len(agent_rows),
             "provider": "llm",

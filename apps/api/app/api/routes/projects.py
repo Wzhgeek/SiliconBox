@@ -3,6 +3,8 @@ import logging
 import shutil
 import uuid
 import json
+from datetime import datetime
+from datetime import timezone
 from pathlib import Path
 from urllib.parse import quote
 
@@ -33,8 +35,12 @@ from app.repositories.project import get_document
 from app.repositories.project import get_project
 from app.repositories.project import list_documents
 from app.repositories.project import list_projects
+from app.repositories.project import list_running_jobs
 from app.repositories.project import project_summary_counts
+from app.repositories.project import update_job_status
 from app.repositories.project import update_project
+from app.repositories.simulation import get_running_simulation_run
+from app.repositories.simulation import update_simulation_run_status
 from app.schemas.common import ApiResponse
 from app.schemas.extraction import EntityItem
 from app.schemas.extraction import ExtractRequest
@@ -47,6 +53,7 @@ from app.schemas.extraction import GraphNodeCreateRequest
 from app.schemas.extraction import GraphNodeUpdateRequest
 from app.schemas.extraction import GraphResponse
 from app.schemas.extraction import TimelineEventItem
+from app.schemas.project import CancelOperationResponse
 from app.schemas.project import DocumentCreateResponse
 from app.schemas.project import DocumentItem
 from app.schemas.project import ProjectDashboard
@@ -94,6 +101,11 @@ from app.schemas.branch import InterventionCreateRequest
 from app.schemas.branch import InterventionCreateResponse
 from app.schemas.branch import InterventionItem
 from app.services.branch_service import BranchService
+from app.services.cancellation import is_cancelled
+from app.services.cancellation import make_is_cancelled_cb
+from app.services.cancellation import register_operation
+from app.services.cancellation import request_cancellation
+from app.services.cancellation import unregister_operation
 from app.services.demo_data import ensure_demo_storage
 from app.services.demo_data import get_demo_document_payload
 from app.schemas.report import ReportChatRequest
@@ -259,6 +271,61 @@ async def delete_project_endpoint(
     if storage_dir.exists():
         shutil.rmtree(storage_dir, ignore_errors=True)
     return ApiResponse(data={"project_id": str(project_id), "status": "deleted"})
+
+
+@router.post("/{project_id}/cancel", response_model=ApiResponse[CancelOperationResponse])
+async def cancel_operations_endpoint(
+    project_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> ApiResponse[CancelOperationResponse]:
+    """Cancel any running operation for a project (simulation, extraction, agent init).
+
+    Uses in-memory threading.Event for real-time signalling and also
+    updates DB records for persistence / front-end visibility.
+    """
+    project = get_project(db, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="project not found")
+
+    pid = str(project_id)
+    cancelled_simulations = 0
+    cancelled_jobs = 0
+    now = datetime.now(timezone.utc)
+
+    # Cancel running simulation runs
+    running_run = get_running_simulation_run(db, project_id)
+    if running_run:
+        update_simulation_run_status(
+            db,
+            run_id=running_run.id,
+            status="cancelled",
+            stop_reason="user_cancelled",
+            finished_at=now,
+        )
+        cancelled_simulations += 1
+
+    # Cancel running jobs
+    running_jobs = list_running_jobs(db, project_id)
+    for job in running_jobs:
+        update_job_status(
+            db,
+            job_id=job.id,
+            status="cancelled",
+            finished_at=now,
+        )
+        cancelled_jobs += 1
+
+    # Signal in-memory cancellation
+    request_cancellation(pid)
+
+    return ApiResponse(
+        data=CancelOperationResponse(
+            project_id=project_id,
+            status="cancelled",
+            cancelled_simulations=cancelled_simulations,
+            cancelled_jobs=cancelled_jobs,
+        )
+    )
 
 
 @router.post("/{project_id}/documents", response_model=ApiResponse[DocumentCreateResponse])
@@ -439,6 +506,8 @@ async def extract_project_stream_endpoint(
     """SSE：按 LLM 批次推送当前合并图谱，结束后写库并发送 done。"""
 
     async def event_source():
+        pid = str(project_id)
+        register_operation(pid)
         service = ExtractionService(db)
         try:
             for chunk in service.iter_extract_stream(
@@ -449,6 +518,7 @@ async def extract_project_stream_endpoint(
                 max_entities=payload.max_entities,
                 max_relationships=payload.max_relationships,
                 max_timeline_events=payload.max_timeline_events,
+                is_cancelled_cb=make_is_cancelled_cb(pid),
             ):
                 yield f"data: {json.dumps(chunk, ensure_ascii=False, default=str)}\n\n"
         except NotImplementedError as exc:
@@ -457,6 +527,8 @@ async def extract_project_stream_endpoint(
             yield f"data: {json.dumps({'type': 'error', 'message': str(exc)}, ensure_ascii=False)}\n\n"
         except Exception as exc:
             yield f"data: {json.dumps({'type': 'error', 'message': f'{type(exc).__name__}: {exc}'}, ensure_ascii=False)}\n\n"
+        finally:
+            unregister_operation(pid)
 
     return StreamingResponse(
         event_source(),
@@ -681,11 +753,14 @@ async def init_agents_endpoint(
             provider=payload.provider,
             mode=payload.mode,
             max_agents=payload.max_agents,
+            is_cancelled_cb=make_is_cancelled_cb(str(project_id)),
         )
     except TimeoutError as exc:
         raise HTTPException(status_code=504, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if result.get("cancelled"):
+        return ApiResponse(data=AgentInitResponse(agent_count=0, provider="llm", roles=[]))
     return ApiResponse(data=AgentInitResponse(**result))
 
 
@@ -1045,6 +1120,8 @@ async def stream_simulation_endpoint(
 
     def _worker() -> None:
         worker_db = SessionLocal()
+        pid = str(project_id)
+        register_operation(pid)
         try:
             service = SimulationService(worker_db)
             validated_rounds = _validated_rounds(payload.max_rounds)
@@ -1056,16 +1133,35 @@ async def stream_simulation_endpoint(
                 provider=payload.provider,
                 mode=payload.mode,
                 event_callback=lambda msg: result_queue.put(msg),
+                is_cancelled_cb=make_is_cancelled_cb(pid),
             )
-            result_queue.put(
-                {
-                    "type": "simulation_result",
-                    "result": {
-                        "run_id": str(result["run_id"]),
-                        **{k: v for k, v in result.items() if k != "run_id"},
-                    },
+            if result.get("cancelled"):
+                cancelled = {
+                    "type": "simulation_cancelled",
+                    "project_id": str(project_id),
+                    "partial_run_id": str(result.get("run_id", "")),
+                    "partial_rounds": result.get("current_round", 0),
                 }
-            )
+                result_queue.put(cancelled)
+                result_queue.put(
+                    {
+                        "type": "simulation_result",
+                        "result": {
+                            "run_id": str(result["run_id"]),
+                            **{k: v for k, v in result.items() if k != "run_id"},
+                        },
+                    }
+                )
+            else:
+                result_queue.put(
+                    {
+                        "type": "simulation_result",
+                        "result": {
+                            "run_id": str(result["run_id"]),
+                            **{k: v for k, v in result.items() if k != "run_id"},
+                        },
+                    }
+                )
         except NotImplementedError as exc:
             result_queue.put({"type": "error", "detail": str(exc), "status_code": 501})
         except ValueError as exc:
@@ -1075,6 +1171,7 @@ async def stream_simulation_endpoint(
                 {"type": "error", "detail": f"{type(exc).__name__}: {exc}", "status_code": 500}
             )
         finally:
+            unregister_operation(pid)
             worker_db.close()
             result_queue.put(None)
 

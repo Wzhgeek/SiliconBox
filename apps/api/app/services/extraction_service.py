@@ -1,7 +1,10 @@
 import logging
 import uuid
+from collections.abc import Callable
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from datetime import timezone
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -17,6 +20,10 @@ from app.repositories.extraction import create_timeline_events
 from app.repositories.project import create_job
 from app.repositories.project import get_project
 from app.repositories.project import list_documents
+from app.repositories.project import update_job_status
+from app.services.cancellation import is_cancelled
+from app.services.cancellation import register_operation
+from app.services.cancellation import unregister_operation
 from app.services.graph_service import GraphService
 
 logger = logging.getLogger(__name__)
@@ -195,6 +202,7 @@ class ExtractionService:
         max_entities: int = 20,
         max_relationships: int = 20,
         max_timeline_events: int = 20,
+        is_cancelled_cb: Callable[[], bool] | None = None,
     ) -> dict:
         project = get_project(self.db, project_id)
         if not project:
@@ -211,21 +219,53 @@ class ExtractionService:
             raise ValueError(self._build_no_content_error(documents))
 
         extractor = LLMExtractor(project_id=project_id, mode=mode)
-        result = extractor.extract(
-            scenario_type=project.scenario_type,
-            documents=[
-                {
-                    "id": str(doc.id),
-                    "name": doc.name,
-                    "content_text": doc.content_text,
-                    "file_type": doc.file_type,
-                }
-                for doc in extractable_documents
-            ],
-            max_entities=max_entities,
-            max_relationships=max_relationships,
-            max_timeline_events=max_timeline_events,
+
+        job = create_job(
+            self.db,
+            project_id=project.id,
+            job_type="extract",
+            status="running",
+            request_json={
+                "document_ids": [str(d.id) for d in extractable_documents],
+                "provider": extractor.provider_name,
+                "mode": mode or "balanced",
+                "max_entities": max_entities,
+                "max_relationships": max_relationships,
+                "max_timeline_events": max_timeline_events,
+            },
+            started_at=datetime.now(timezone.utc),
         )
+
+        pid = str(project_id)
+        register_operation(pid)
+        try:
+            result = extractor.extract(
+                scenario_type=project.scenario_type,
+                documents=[
+                    {
+                        "id": str(doc.id),
+                        "name": doc.name,
+                        "content_text": doc.content_text,
+                        "file_type": doc.file_type,
+                    }
+                    for doc in extractable_documents
+                ],
+                max_entities=max_entities,
+                max_relationships=max_relationships,
+                max_timeline_events=max_timeline_events,
+                is_cancelled_cb=is_cancelled_cb,
+            )
+        except Exception:
+            update_job_status(
+                self.db,
+                job_id=job.id,
+                status="failed",
+                finished_at=datetime.now(timezone.utc),
+            )
+            raise
+        finally:
+            unregister_operation(pid)
+
         return self._persist_extraction_output(
             project=project,
             documents=extractable_documents,
@@ -235,6 +275,7 @@ class ExtractionService:
             max_entities=max_entities,
             max_relationships=max_relationships,
             max_timeline_events=max_timeline_events,
+            job=job,
         )
 
     def _persist_extraction_output(
@@ -248,6 +289,8 @@ class ExtractionService:
         max_entities: int,
         max_relationships: int,
         max_timeline_events: int,
+        job=None,
+        cancelled: bool = False,
     ) -> dict:
         extraction_source_method = str((result.get("meta") or {}).get("source_method") or extractor.provider_name)
         project_id = project.id
@@ -332,28 +375,40 @@ class ExtractionService:
         if timeline_rows:
             create_timeline_events(self.db, timeline_rows)
 
-        job = create_job(
-            self.db,
-            project_id=project.id,
-            job_type="extract",
-            status="success",
-            progress=100,
-            request_json={
-                "provider": extractor.provider_name,
-                "mode": mode or "balanced",
-                "source_method": extraction_source_method,
-                "document_ids": source_document_ids,
-                "max_entities": max_entities,
-                "max_relationships": max_relationships,
-                "max_timeline_events": max_timeline_events,
-            },
-            result_json={
+        job_status = "cancelled" if cancelled else "success"
+        if job is None:
+            job = create_job(
+                self.db,
+                project_id=project.id,
+                job_type="extract",
+                status=job_status,
+                progress=100 if not cancelled else int(len(entity_rows) / max(max_entities, 1) * 100),
+                request_json={
+                    "provider": extractor.provider_name,
+                    "mode": mode or "balanced",
+                    "source_method": extraction_source_method,
+                    "document_ids": source_document_ids,
+                    "max_entities": max_entities,
+                    "max_relationships": max_relationships,
+                    "max_timeline_events": max_timeline_events,
+                },
+                result_json={
+                    "entity_count": len(entity_rows),
+                    "relationship_count": len(relationship_rows),
+                    "timeline_event_count": len(timeline_rows),
+                    "source_method": extraction_source_method,
+                },
+                finished_at=datetime.now(timezone.utc) if cancelled else None,
+            )
+        else:
+            job.status = job_status
+            job.finished_at = datetime.now(timezone.utc)
+            job.result_json = {
                 "entity_count": len(entity_rows),
                 "relationship_count": len(relationship_rows),
                 "timeline_event_count": len(timeline_rows),
                 "source_method": extraction_source_method,
-            },
-        )
+            }
         try:
             GraphService(self.db).sync_project_graph(project.id)
         except Exception:
@@ -379,6 +434,7 @@ class ExtractionService:
         max_entities: int = 20,
         max_relationships: int = 20,
         max_timeline_events: int = 20,
+        is_cancelled_cb: Callable[[], bool] | None = None,
     ) -> Iterator[dict[str, Any]]:
         """按 LLM batch 顺序产出逐节点/逐边 SSE 事件，最后持久化并产出 done。"""
         project = get_project(self.db, project_id)
@@ -409,6 +465,23 @@ class ExtractionService:
         if not prepared:
             raise ValueError("no documents available for extraction")
 
+        stream_job = create_job(
+            self.db,
+            project_id=project.id,
+            job_type="extract",
+            status="running",
+            request_json={
+                "document_ids": [str(d.id) for d in extractable_documents],
+                "provider": extractor.provider_name,
+                "mode": mode or "balanced",
+                "stream": True,
+                "max_entities": max_entities,
+                "max_relationships": max_relationships,
+                "max_timeline_events": max_timeline_events,
+            },
+            started_at=datetime.now(timezone.utc),
+        )
+
         executor = ThreadPoolExecutor(max_workers=2)
         fut_tl = None
         if int(max_timeline_events) > 0:
@@ -422,12 +495,17 @@ class ExtractionService:
         partial_results: list[dict] = []
         prev_entity_names: set[str] = set()
         prev_edge_keys: set[tuple[str, str, str]] = set()
+        stream_cancelled = False
         try:
             batches = extractor._build_batches(prepared)
             n = max(len(batches), 1)
             batch_max_e = max(1, (int(max_entities) + n - 1) // n)
             batch_max_r = max(1, (int(max_relationships) + n - 1) // n)
             for batch in batches:
+                # Check cancellation before processing the next batch
+                if is_cancelled_cb is not None and is_cancelled_cb():
+                    stream_cancelled = True
+                    break
                 one = extractor._extract_single_batch_graph_only(
                     scenario_type=project.scenario_type,
                     batch=batch,
@@ -513,25 +591,60 @@ class ExtractionService:
             result = extractor._package_for_persist(capped_last, batch_count=len(batches))
         finally:
             executor.shutdown(wait=False)
-        done = self._persist_extraction_output(
-            project=project,
-            documents=extractable_documents,
-            result=result,
-            extractor=extractor,
-            mode=mode,
-            max_entities=max_entities,
-            max_relationships=max_relationships,
-            max_timeline_events=max_timeline_events,
-        )
-        yield {
-            "type": "done",
-            "job_id": str(done["job_id"]),
-            "status": done["status"],
-            "provider": done["provider"],
-            "entity_count": done["entity_count"],
-            "relationship_count": done["relationship_count"],
-            "timeline_event_count": done["timeline_event_count"],
-        }
+
+        # Cancel the timeline future if stream was cancelled
+        if stream_cancelled and fut_tl is not None:
+            fut_tl.cancel()
+
+        if stream_cancelled:
+            # Persist partial extraction results (whatever batches completed)
+            done = self._persist_extraction_output(
+                project=project,
+                documents=extractable_documents,
+                result=result if not stream_cancelled else extractor._package_for_persist(
+                    extractor._apply_hard_limits(
+                        extractor._merge_partial_results(partial_results),
+                        max_entities=int(max_entities),
+                        max_relationships=int(max_relationships),
+                        max_timeline_events=0,
+                    ),
+                    batch_count=len(partial_results),
+                ),
+                extractor=extractor,
+                mode=mode,
+                max_entities=max_entities,
+                max_relationships=max_relationships,
+                max_timeline_events=max_timeline_events,
+                job=stream_job,
+                cancelled=True,
+            )
+            yield {
+                "type": "cancelled",
+                "job_id": str(done["job_id"]),
+                "entity_count": done["entity_count"],
+                "relationship_count": done["relationship_count"],
+            }
+        else:
+            done = self._persist_extraction_output(
+                project=project,
+                documents=extractable_documents,
+                result=result,
+                extractor=extractor,
+                mode=mode,
+                max_entities=max_entities,
+                max_relationships=max_relationships,
+                max_timeline_events=max_timeline_events,
+                job=stream_job,
+            )
+            yield {
+                "type": "done",
+                "job_id": str(done["job_id"]),
+                "status": done["status"],
+                "provider": done["provider"],
+                "entity_count": done["entity_count"],
+                "relationship_count": done["relationship_count"],
+                "timeline_event_count": done["timeline_event_count"],
+            }
 
     @staticmethod
     def _single_preview_node(node: dict) -> dict[str, Any]:

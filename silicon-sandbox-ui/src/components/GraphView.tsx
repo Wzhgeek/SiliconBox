@@ -61,6 +61,7 @@ export default function GraphView({
   onTapNode,
   compact = false,
   repaintKey,
+  layoutKey,
   staggerMs = 0,
 }: {
   graph: GraphData | null;
@@ -69,6 +70,11 @@ export default function GraphView({
   compact?: boolean;
   /** Tab 切换等场景下容器曾不可见时，递增以触发 cy.resize + fit */
   repaintKey?: number;
+  /**
+   * 轮次/运行切换时传入稳定键（如 `${runId}:${round}`）。变化时会清空节点坐标缓存并强制重新布局，
+   * 避免从大轮次切回小轮次时仍沿用旧坐标，出现「视觉上孤立、无连线」的假象。
+   */
+  layoutKey?: string | number;
   /** >0 时新节点逐个淡入动画（毫秒间隔），0 表示一次性全部出现 */
   staggerMs?: number;
 }) {
@@ -76,6 +82,7 @@ export default function GraphView({
   const cyRef = useRef<cytoscapeType.Core | null>(null);
   const positionsRef = useRef<Map<string, cytoscapeType.Position>>(new Map());
   const initializedRef = useRef(false);
+  const lastLayoutKeyRef = useRef<string | null>(null);
   const stats = useMemo(() => {
     if (!graph) return null;
     const s = graph.stats ?? {};
@@ -186,6 +193,15 @@ export default function GraphView({
       return;
     }
 
+    if (layoutKey !== undefined) {
+      const k = String(layoutKey);
+      if (lastLayoutKeyRef.current !== k) {
+        lastLayoutKeyRef.current = k;
+        positionsRef.current.clear();
+        initializedRef.current = false;
+      }
+    }
+
     const newNodeIds = new Set(graph.nodes.map((n) => String(n.id)));
     const newEdgeIds = new Set(graph.edges.map((e) => String(e.id)));
 
@@ -198,7 +214,10 @@ export default function GraphView({
 
     // Remove elements that no longer exist.
     for (const n of existingNodes) {
-      if (!newNodeIds.has(String(n.id()))) n.remove();
+      if (!newNodeIds.has(String(n.id()))) {
+        positionsRef.current.delete(String(n.id()));
+        n.remove();
+      }
     }
     for (const e of existingEdges) {
       if (!newEdgeIds.has(String(e.id()))) e.remove();
@@ -264,24 +283,51 @@ export default function GraphView({
         positionsRef.current.set(String(n.id()), n.position());
       });
 
-      /* ── 逐节点淡入动画 ── */
+      /* ── 分簇淡入动画 ── */
+      /* 将每条新边与它的两个端点节点组成一个"簇"，同一簇的元素同时淡入。
+         这样可以避免节点已显示但边还未显示的"孤立点"问题。 */
       if (staggerMs > 0 && (nodesToAdd.length > 1 || (nodesToAdd.length === 1 && edgesToAdd.length > 0))) {
-        const newNodes = nodesToAdd.map((n) => cy.getElementById(n.data.id)).filter((n) => n.length > 0);
-        newNodes.forEach((n) => n.style({ opacity: 0, "border-opacity": 0 }));
-        const newEdges = edgesToAdd.map((e) => cy.getElementById(e.data.id)).filter((e) => e.length > 0);
-        newEdges.forEach((e) => e.style({ opacity: 0 }));
-        const allItems = [...newNodes, ...newEdges];
-        allItems.forEach((item, i) => {
+        const newNodeEls = nodesToAdd.map((n) => cy.getElementById(n.data.id)).filter((n) => n.length > 0);
+        newNodeEls.forEach((n) => n.style({ opacity: 0, "border-opacity": 0 }));
+        const newEdgeEls = edgesToAdd.map((e) => cy.getElementById(e.data.id)).filter((e) => e.length > 0);
+        newEdgeEls.forEach((e) => e.style({ opacity: 0 }));
+
+        // Build groups: each edge + its source/target nodes that are also new
+        const newElsById = new Map<string, cytoscapeType.NodeSingular | cytoscapeType.EdgeSingular>();
+        for (const el of [...newNodeEls, ...newEdgeEls]) {
+          newElsById.set(String(el.id()), el);
+        }
+        const groups: (cytoscapeType.NodeSingular | cytoscapeType.EdgeSingular)[][] = [];
+        const groupedEdgeIds = new Set<string>();
+        for (const edge of newEdgeEls) {
+          const src = edge.data("source");
+          const tgt = edge.data("target");
+          const group: (cytoscapeType.NodeSingular | cytoscapeType.EdgeSingular)[] = [edge];
+          if (newElsById.has(src)) group.push(newElsById.get(src)!);
+          if (newElsById.has(tgt)) group.push(newElsById.get(tgt)!);
+          groups.push(group);
+          groupedEdgeIds.add(String(edge.id()));
+        }
+        // Remaining nodes that aren't connected to any new edge
+        const lonelyNodes = newNodeEls.filter((n) => !groupedEdgeIds.has(n?.id?.() ?? ""));
+        for (const n of lonelyNodes) {
+          groups.push([n]);
+        }
+
+        // Stagger each group, keeping all elements within a group together
+        groups.forEach((group, i) => {
           setTimeout(() => {
-            item.animate(
-              { style: { opacity: 1, "border-opacity": 1 } },
-              { duration: 250, easing: "ease-out" },
-            );
+            for (const item of group) {
+              item.animate(
+                { style: { opacity: 1, "border-opacity": 1 } },
+                { duration: 250, easing: "ease-out" },
+              );
+            }
           }, i * staggerMs);
         });
       }
     } else if (removedNodeCount > 0 || removedEdgeCount > 0) {
-      // 回退到更小轮次时，给保留元素一个轻量过渡，避免“硬切”。
+      // 未传 layoutKey 时：拓扑收缩仅做淡入淡出；若仍误用旧坐标，下面在 layoutKey 分支已强制重布局。
       const remainNodes = cy.nodes();
       const remainEdges = cy.edges();
       remainNodes.style({ opacity: 0.18, "border-opacity": 0.2 });
@@ -302,7 +348,7 @@ export default function GraphView({
     } catch {
       /* ignore */
     }
-  }, [graph, elements]);
+  }, [graph, elements, layoutKey]);
 
   useEffect(() => {
     const cy = cyRef.current;

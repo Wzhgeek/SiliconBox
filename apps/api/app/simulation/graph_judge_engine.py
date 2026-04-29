@@ -245,14 +245,26 @@ class GraphJudgeEngine:
                 node_id_by_fp[node_fp] = node_id
             existing_node_ids.add(node_id)
 
-        def resolve_node_id(raw_id: str) -> str:
+        def resolve_node_id(raw_id: str) -> str | None:
+            """Resolve a raw node ID from LLM output to an actual node ID.
+            Returns None if the ID cannot be resolved to any known node,
+            preventing phantom edge references."""
             if raw_id in existing_node_ids:
                 return raw_id
-            return node_id_by_label.get(raw_id, raw_id)
+            resolved = node_id_by_label.get(raw_id)
+            if resolved:
+                return resolved
+            # Log and skip unrecognized node references
+            _phantom_ids.add(raw_id)
+            return None
 
+        _phantom_ids: set[str] = set()
         for edge in parsed.new_edges:
             source_id = resolve_node_id(edge.source)
             target_id = resolve_node_id(edge.target)
+            if source_id is None or target_id is None:
+                result.notes.append(f"skipped_edge_phantom_node:{edge.edge_type}")
+                continue
             key = (source_id, target_id, edge.edge_type)
             if key in pending_edges_by_key:
                 continue
@@ -271,6 +283,9 @@ class GraphJudgeEngine:
         for edge in parsed.updated_edges:
             source_id = resolve_node_id(edge.source)
             target_id = resolve_node_id(edge.target)
+            if source_id is None or target_id is None:
+                result.notes.append(f"skipped_updated_edge_phantom_node:{edge.edge_type}")
+                continue
             key = (source_id, target_id, edge.edge_type)
             if key in pending_edges_by_key:
                 pending_edges_by_key[key].weight = edge.weight
@@ -291,6 +306,8 @@ class GraphJudgeEngine:
                     attrs={**(edge.attrs or {}), "source_type": "graph_judge_llm"},
                 )
             )
+        if _phantom_ids:
+            result.notes.append(f"unresolvable_phantom_ids:{','.join(sorted(_phantom_ids))}")
         if not result.notes:
             result.notes.append("llm_graph_judge_applied")
         return result

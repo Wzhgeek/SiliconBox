@@ -23,6 +23,7 @@ def build_plan_actions_prompt(agent_context: dict, observation_summary: dict | N
     else:
         display_name = str(agent_context.get("agent_id", "你") or "").strip()
     role_type = str(agent_context.get("role_type", "角色") or "")
+    memory = agent_context.get("memory_trace", {})
     prompt_context = {
         **agent_context,
         "observation": {
@@ -36,6 +37,12 @@ def build_plan_actions_prompt(agent_context: dict, observation_summary: dict | N
             "evidence_map": observation.get("evidence_map", {}),
         },
     }
+    # Include the agent's own history so it can avoid repeating itself
+    if memory:
+        prompt_context["memory_trace"] = {
+            "last_actions": list(memory.get("last_actions", []))[-5:],
+            "decision_history": list(memory.get("decision_history", []))[-5:],
+        }
     evidence_hint = ""
     if observation_summary:
         synopsis = observation_summary.get("evidence_synopsis", [])
@@ -57,6 +64,7 @@ def build_plan_actions_prompt(agent_context: dict, observation_summary: dict | N
         "你的 persona.private_truth 是你心底知道的秘密，别人并不知道。你可以用它来指导决策，但除非行动本身需要暴露，否则不要直接说出来。"
         "reason 请写 2-5 句：先说你注意到了什么关键信息，再分析人物之间的关系（可以用「可能/倾向/不排除」），最后说下一步想验证什么。"
         "utterance/information_share 如果有，请尽量包含具体人名、关系和细节——越真实越好。"
+        "注意你的 action_space 可能已被调整以避免同一动作重复多轮，请优先关注你之前没做过的动作。"
         "如果当前局势陷入停滞（exploration_mode=true 或 stagnation_rounds>0），请避免重复上一轮的动作，尝试一个新的方向并说明理由。"
         f"{evidence_hint}"
         "直接输出 JSON，不需要额外解释。格式："
@@ -96,6 +104,7 @@ def build_combined_decision_prompt(agent_context: dict) -> str:
     else:
         display_name = str(agent_context.get("agent_id", "你") or "").strip()
     role_type = str(agent_context.get("role_type", "角色") or "")
+    memory = agent_context.get("memory_trace", {})
     prompt_context = {
         **agent_context,
         "observation": {
@@ -109,6 +118,11 @@ def build_combined_decision_prompt(agent_context: dict) -> str:
             "evidence_map": observation.get("evidence_map", {}),
         },
     }
+    if memory:
+        prompt_context["memory_trace"] = {
+            "last_actions": list(memory.get("last_actions", []))[-5:],
+            "decision_history": list(memory.get("decision_history", []))[-5:],
+        }
     return (
         f"你是{display_name}，{role_type}。请在一步之内完成两件事：先考虑你的候选行动，再从其中选出你最终要做的行动。"
         f"你不是在执行程序——你就在情境中，请像真实人物一样思考。"
@@ -118,6 +132,7 @@ def build_combined_decision_prompt(agent_context: dict) -> str:
         "utterance 请用第一人称写一句你会说的话——自然、具体，包含人名或关系更好。"
         "information_share 输出 3-8 条你本轮会分享的信息点。可以包含推测，用 confidence 表达确定程度。"
         "reason/rationale 建议各 2-5 句，写出你的观察、推理和不确定之处。这有助于后续抽取新线索。"
+        "注意查看 memory_trace.decision_history，了解你之前已经说过的观点和做过的动作，避免重复。"
         "如果局势陷入停滞（exploration_mode=true 或 stagnation_rounds>0），避免重复上一轮动作，尝试探索型行动。"
         "直接输出 JSON，不需要额外解释。格式："
         '{"candidate_actions":[{"action_type":"...","reason":"...","confidence":0.0,"expected_effects":["..."],"preconditions":["..."],"parameters":{},"target_entity_id":null,"target_event_id":null}],'
@@ -707,6 +722,7 @@ def build_dialogue_response_prompt(
     actor_utterance: str,
     actor_action_type: str,
     actor_intent: str,
+    dialogue_history: str | None = None,
 ) -> str:
     goals_text = "；".join(target_goals[:4]) if target_goals else "保持自身立场"
     beliefs_text = "；".join(target_beliefs[:4]) if target_beliefs else ""
@@ -716,19 +732,25 @@ def build_dialogue_response_prompt(
         if is_perpetrator:
             truth_section += "\n你是核心嫌疑人——你的回复必须保护自身、引导误判，但保持自然。"
 
+    history_section = ""
+    if dialogue_history:
+        history_section = f"\n\n你在之前轮次的发言记录（请避免重复这些内容）：\n{dialogue_history}"
+
     return (
         f"你是{target_name}（{target_role}），正在被{actor_name}（{actor_role}）质询。\n"
         f"你的目标：{goals_text}\n"
         f"你的信念：{beliefs_text}\n"
-        f"{truth_section}\n\n"
+        f"{truth_section}"
+        f"{history_section}\n\n"
         f"对方刚才说：「{actor_utterance}」\n"
         f"对方的行为类型：{actor_action_type}，意图：{actor_intent}\n\n"
         f"请作为{target_name}给出一段自然、有信息量的回应（50-150字）。"
         f"回应应：\n"
-        f"1. 符合你的角色立场和目标\n"
-        f"2. 可能透露部分信息或有意回避\n"
-        f"3. 不是泛泛的敷衍，而是有实质内容的\n"
-        f"4. 可以包含1-2个你愿意透露的关键信息点\n\n"
+        f"1. 请先查看你之前已经说过的话，不要重复相同的内容\n"
+        f"2. 符合你的角色立场和目标\n"
+        f"3. 可以透露新的细节或信息，或者对之前没被提及的方面展开\n"
+        f"4. 不是泛泛的敷衍，而是有实质内容的\n"
+        f"5. 可以包含1-2个你之前没提过的关键信息点\n\n"
         '输出JSON: {"response_text": "你的回应内容", "intent": "respond/deflect/conceal/inform", '
         '"information_revealed": ["透露的信息1"], "emotional_tone": "calm/nervous/defensive/confident"}'
     )
@@ -744,17 +766,23 @@ def build_dialogue_followup_prompt(
     actor_prior: str,
     target_response: str,
     action_type: str,
+    dialogue_history: str | None = None,
 ) -> str:
     goals_text = "；".join(actor_goals[:4]) if actor_goals else "推进调查"
 
+    history_section = ""
+    if dialogue_history:
+        history_section = f"\n你在之前轮次的追问记录（不要重复这些）：\n{dialogue_history}"
+
     return (
         f"你是{actor_name}（{actor_role}），正在进行{action_type}动作。\n"
-        f"你的目标：{goals_text}\n\n"
+        f"你的目标：{goals_text}\n"
+        f"{history_section}\n\n"
         f"你之前说：「{actor_prior}」\n"
         f"对方{target_name}（{target_role}）回应：「{target_response}」\n\n"
         f"请给出一段简短的追问或反应（30-80字），可以：\n"
-        f"- 追问对方话语中的矛盾或模糊之处\n"
-        f"- 提出新的问题\n"
-        f"- 对对方的信息表示确认或质疑\n\n"
+        f"- 追问对方话语中还没被深挖过的矛盾点\n"
+        f"- 提出之前没问过的新问题\n"
+        f"- 避免重复你之前已经问过的问题\n\n"
         '输出JSON: {"response_text": "你的追问内容", "intent": "probe/confirm/challenge/inform"}'
     )

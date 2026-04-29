@@ -1,5 +1,5 @@
 import { Suspense, lazy } from "react";
-import { Network, Bot, BarChart3, Loader2 } from "lucide-react";
+import { Bot, BarChart3, Loader2, Activity } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -20,6 +20,8 @@ interface EvolutionTabProps {
   simMode: LLMMode;
   graphNodeLabelById: Record<string, string>;
   evoGraphRepaintKey: number;
+  /** 传给图谱：随 run / 轮次变化，避免切换轮次后沿用旧坐标产生「孤立点」假象 */
+  graphLayoutKey: string;
   onTapNode: (node: { id: string; type: string; label: string }) => void;
   onSelectRound: (roundNo: number) => void;
   onGoCreateReport: () => void;
@@ -27,7 +29,7 @@ interface EvolutionTabProps {
 
 export function EvolutionTab({
   evolutionGraph, evolutionEntries, evolutionRunning, evolutionCurrentRound,
-  steps, simMode, graphNodeLabelById, evoGraphRepaintKey,
+  steps, simMode, graphNodeLabelById, evoGraphRepaintKey, graphLayoutKey,
   onTapNode, onSelectRound, onGoCreateReport,
 }: EvolutionTabProps) {
   if (!evolutionRunning && evolutionGraph == null && evolutionEntries.length === 0 && steps.simulate.status !== "loading") {
@@ -43,7 +45,7 @@ export function EvolutionTab({
       <div className="flex items-center justify-between gap-3">
         <div className="space-y-1">
           <h2 className="text-lg font-semibold flex items-center gap-2">
-            <Network className="w-5 h-5 text-emerald-500" />实时图谱演化
+            <Activity className="w-5 h-5 text-emerald-500" />实时图谱演化
           </h2>
           <div className="text-xs text-muted-foreground">
             先展示初始化图谱，再按第 1 轮、第 2 轮持续刷新；当前仿真模式为 {MODE_OPTIONS.find((opt) => opt.value === simMode)?.label}。
@@ -73,7 +75,13 @@ export function EvolutionTab({
         <div className="min-w-0">
           <div className="h-[640px]">
             <Suspense fallback={<GraphViewFallback />}>
-              <GraphView graph={evolutionGraph} onTapNode={onTapNode} repaintKey={evoGraphRepaintKey} staggerMs={evolutionRunning ? 120 : 0} />
+              <GraphView
+                graph={evolutionGraph}
+                onTapNode={onTapNode}
+                repaintKey={evoGraphRepaintKey}
+                layoutKey={graphLayoutKey}
+                staggerMs={evolutionRunning ? 120 : 0}
+              />
             </Suspense>
           </div>
         </div>

@@ -60,6 +60,7 @@ class SimulationOrchestrator:
         relationships: list,
         llm_mode: str = "balanced",
         event_callback: Callable[[dict], None] | None = None,
+        is_cancelled_cb: Callable[[], bool] | None = None,
     ) -> tuple[list[WorldState], list[TimelineEvent], list[HypothesisBranch], dict]:
         current_state = self._initial_state(config=config, agents=agents, entities=entities, relationships=relationships)
         try:
@@ -73,6 +74,7 @@ class SimulationOrchestrator:
                 llm_mode=llm_mode,
                 event_callback=event_callback,
                 current_state=current_state,
+                is_cancelled_cb=is_cancelled_cb,
             )
         finally:
             self.decision_engine.shutdown()
@@ -92,6 +94,7 @@ class SimulationOrchestrator:
         llm_mode: str = "balanced",
         event_callback: Callable[[dict], None] | None = None,
         current_state: WorldStateSnapshot,
+        is_cancelled_cb: Callable[[], bool] | None = None,
     ) -> tuple[list[WorldState], list[TimelineEvent], list[HypothesisBranch], dict]:
         world_state_rows: list[WorldState] = []
         timeline_rows: list[TimelineEvent] = []
@@ -124,7 +127,14 @@ class SimulationOrchestrator:
             str(agent.id): [] for agent in agents
         }
         stop_reason = "completed"
+        decision_results: list = []  # initialize for case where loop is skipped (cancellation)
+        next_state = current_state
         for _ in range(config.max_rounds):
+            # Check for user-initiated cancellation before processing the round
+            if is_cancelled_cb is not None and is_cancelled_cb():
+                stop_reason = "user_cancelled"
+                break
+
             round_no = current_state.round_no
             if event_callback:
                 try:
@@ -205,6 +215,7 @@ class SimulationOrchestrator:
                     use_llm_dialogue=config.use_llm_plan,
                     project_id=project_id,
                     llm_mode=llm_mode,
+                    agent_states=current_state.agent_states,
                 )
                 phase_timings["interaction"] += int((perf_counter() - phase_started) * 1000)
                 phase_started = perf_counter()

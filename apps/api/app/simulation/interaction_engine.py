@@ -27,6 +27,7 @@ class InteractionEngine:
         use_llm_dialogue: bool = False,
         project_id=None,
         llm_mode: str = "balanced",
+        agent_states: list[dict] | None = None,
     ) -> list[InteractionSession]:
         adapter = get_scenario_adapter(scenario_type)
         target_groups: dict[str, list] = defaultdict(list)
@@ -34,6 +35,20 @@ class InteractionEngine:
         agents_by_entity_id: dict[str, object] = {
             str(agent.entity_id): agent for agent in agents_by_id.values()
         }
+        # Build per-entity dialogue history for repetition prevention
+        dialogue_history_by_entity: dict[str, str] = {}
+        if agent_states:
+            for st in agent_states:
+                eid = str(st.get("entity_id", ""))
+                dhist = list(st.get("dialogue_history", []))[-5:]
+                if dhist:
+                    lines = [
+                        f"第{entry.get('round','?')}轮: 「{entry.get('utterance','')[:100]}」"
+                        for entry in dhist
+                        if entry.get("utterance")
+                    ]
+                    if lines:
+                        dialogue_history_by_entity[eid] = "\n".join(lines)
         for action in accepted_actions:
             if action.target_entity_id:
                 target_groups[action.target_entity_id].append(action)
@@ -56,6 +71,7 @@ class InteractionEngine:
                     use_llm_dialogue=use_llm_dialogue,
                     project_id=project_id,
                     llm_mode=llm_mode,
+                    dialogue_history_by_entity=dialogue_history_by_entity,
                 )
                 futures[future] = idx
             targeted_sessions: list[tuple[int, InteractionSession]] = []
@@ -85,6 +101,7 @@ class InteractionEngine:
                         use_llm_dialogue=use_llm_dialogue,
                         project_id=project_id,
                         llm_mode=llm_mode,
+                        dialogue_history_by_entity=dialogue_history_by_entity,
                     )
                 )
                 next_index += 1
@@ -115,6 +132,7 @@ class InteractionEngine:
         use_llm_dialogue: bool = False,
         project_id=None,
         llm_mode: str = "balanced",
+        dialogue_history_by_entity: dict[str, str] | None = None,
     ) -> InteractionSession:
         participants: list[str] = []
         turns: list[InteractionTurn] = []
@@ -134,6 +152,7 @@ class InteractionEngine:
             actor_turn_data.append((turn_index, action, actor, utterance, info_bits, actor_intent, decision_result))
 
         # Phase 2: Batch-parallel LLM responds (all at once, then all followups)
+        target_dialogue_history = (dialogue_history_by_entity or {}).get(target_entity_id, "")
         if use_llm_dialogue and target_agent is not None and len(actor_turn_data) > 1:
             respond_futures = {}
             for idx, (turn_index, action, actor, utterance, info_bits, actor_intent, _) in enumerate(actor_turn_data):
@@ -147,6 +166,7 @@ class InteractionEngine:
                     adapter=adapter,
                     project_id=project_id,
                     llm_mode=llm_mode,
+                    dialogue_history=target_dialogue_history,
                 )
                 respond_futures[future] = idx
 
@@ -159,10 +179,20 @@ class InteractionEngine:
                     logger.warning("Batch LLM respond %d failed: %s: %s", idx, type(exc).__name__, exc)
                     reply_texts[idx] = adapter.response_line(target_agent.role_type, actor_turn_data[idx][2].role_type, actor_turn_data[idx][4].action_type)
 
+            # Build actor dialogue history for followups (what each actor previously asked)
+            actor_dialogue_by_id: dict[str, str] = {}
+            if dialogue_history_by_entity:
+                for _, _, actor_obj, _, _, _, _ in actor_turn_data:
+                    aid = str(actor_obj.id)
+                    ahist = dialogue_history_by_entity.get(str(getattr(actor_obj, "entity_id", "")), "")
+                    if ahist:
+                        actor_dialogue_by_id[aid] = ahist
+
             # Batch followups (depend on reply_texts)
             followup_futures: dict = {}
             for idx, (turn_index, action, actor, utterance, info_bits, actor_intent, _) in enumerate(actor_turn_data):
                 if turn_index < len(actions):
+                    actor_history = actor_dialogue_by_id.get(action.actor_agent_id, "")
                     future = _DIALOGUE_EXECUTOR.submit(
                         self._llm_followup,
                         actor=actor,
@@ -173,6 +203,7 @@ class InteractionEngine:
                         adapter=adapter,
                         project_id=project_id,
                         llm_mode=llm_mode,
+                        dialogue_history=target_dialogue_history,
                     )
                     followup_futures[future] = idx
             followup_texts: list[str | None] = [None] * len(actor_turn_data)
@@ -276,6 +307,7 @@ class InteractionEngine:
                             adapter=adapter,
                             project_id=project_id,
                             llm_mode=llm_mode,
+                            dialogue_history=target_dialogue_history,
                         )
                     else:
                         reply_text = adapter.response_line(target_agent.role_type, action.action_type)
@@ -303,6 +335,7 @@ class InteractionEngine:
                             adapter=adapter,
                             project_id=project_id,
                             llm_mode=llm_mode,
+                            dialogue_history=target_dialogue_history,
                         )
                         if followup:
                             turns.append(
@@ -411,6 +444,7 @@ class InteractionEngine:
         adapter,
         project_id=None,
         llm_mode: str = "balanced",
+        dialogue_history: str | None = None,
     ) -> str:
         try:
             from app.agents.llm_client import invoke_structured_json_with_raw, get_agent_llm
@@ -446,6 +480,7 @@ class InteractionEngine:
                 actor_utterance=actor_utterance,
                 actor_action_type=actor_action_type,
                 actor_intent=actor_intent,
+                dialogue_history=dialogue_history,
             )
 
             llm = get_agent_llm("dialogue", project_id=project_id, mode=llm_mode)
@@ -477,6 +512,7 @@ class InteractionEngine:
         adapter,
         project_id=None,
         llm_mode: str = "balanced",
+        dialogue_history: str | None = None,
     ) -> str | None:
         try:
             from app.agents.llm_client import invoke_structured_json_with_raw, get_agent_llm
@@ -506,6 +542,7 @@ class InteractionEngine:
                 actor_prior=prior_actor_utterance,
                 target_response=target_response,
                 action_type=action_type,
+                dialogue_history=dialogue_history,
             )
 
             llm = get_agent_llm("dialogue", project_id=project_id, mode=llm_mode)

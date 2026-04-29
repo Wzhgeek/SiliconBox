@@ -24,6 +24,10 @@ _GRAPH_RESPONSE_CACHE: OrderedDict[tuple[str, str, int | None, str, int, int], G
 _GRAPH_RESPONSE_CACHE_LIMIT = 64
 
 
+def _edge_semantic_key(source: str, target: str, edge_type: str) -> tuple[str, str, str]:
+    return (str(source), str(target), str(edge_type))
+
+
 class SimulationGraphService:
     def __init__(self, db: Session):
         self.db = db
@@ -123,6 +127,64 @@ class SimulationGraphService:
             for rel in relationships
             if str(rel.from_entity_id) in entity_id_set and str(rel.to_entity_id) in entity_id_set
         ]
+        edge_id_set: set[str] = set()
+        edge_semantic_set: set[tuple[str, str, str]] = set()
+        deduped_edges: list[GraphEdge] = []
+        for edge in edges:
+            semantic_key = _edge_semantic_key(edge.source, edge.target, edge.type)
+            if edge.id in edge_id_set or semantic_key in edge_semantic_set:
+                continue
+            edge_id_set.add(edge.id)
+            edge_semantic_set.add(semantic_key)
+            deduped_edges.append(edge)
+        edges = deduped_edges
+
+        # Append snapshot-only nodes that aren't in the entities table
+        # (e.g. judge-proposed nodes, testimony nodes, evidence nodes created during simulation)
+        all_node_ids: set[str] = set(entity_id_set)
+        for sn in snapshot_nodes:
+            sn_id = str(sn.get("id") or "")
+            sn_type = str(sn.get("type") or "")
+            sn_label = str(sn.get("label") or "")
+            # Skip entity-mapped nodes (already in the entities-based list) and event nodes
+            # (handled separately below). Only add dynamic snapshot nodes.
+            if sn_id in all_node_ids:
+                continue
+            if sn_type == "simulation_event" or sn_id.startswith("event:"):
+                continue
+            all_node_ids.add(sn_id)
+            nodes.append(
+                GraphNode(
+                    id=sn_id,
+                    label=sn_label,
+                    type=sn_type,
+                    attrs=dict(sn.get("attrs") or {}),
+                )
+            )
+
+        # Append snapshot edges that connect to snapshot-only nodes
+        for se in snapshot_edges:
+            se_id = str(se.get("id") or "")
+            se_source = str(se.get("source") or "")
+            se_target = str(se.get("target") or "")
+            se_type = str(se.get("type") or "related_to")
+            semantic_key = _edge_semantic_key(se_source, se_target, se_type)
+            if se_id in edge_id_set or semantic_key in edge_semantic_set:
+                continue
+            if se_source not in all_node_ids or se_target not in all_node_ids:
+                continue
+            edge_id_set.add(se_id)
+            edge_semantic_set.add(semantic_key)
+            edges.append(
+                GraphEdge(
+                    id=se_id,
+                    source=se_source,
+                    target=se_target,
+                    type=se_type,
+                    weight=float(se.get("weight") or 1.0),
+                    attrs=dict(se.get("attrs") or {}),
+                )
+            )
 
         relationship_deltas: list[dict[str, Any]] = []
         for state in states:
@@ -133,12 +195,18 @@ class SimulationGraphService:
             source = agent_entity_map.get(str(delta.get("from_agent_id") or ""))
             target = str(delta.get("to_entity_id") or "")
             impact = str(delta.get("impact") or "dynamic")
-            if not source or not target or source not in entity_id_set or target not in entity_id_set:
+            semantic_key = _edge_semantic_key(source, target, impact)
+            if not source or not target or source not in all_node_ids or target not in all_node_ids:
+                continue
+            if semantic_key in edge_semantic_set:
                 continue
             delta_counts[(source, target, impact)] += 1
+            edge_id = f"delta:{index}"
+            edge_id_set.add(edge_id)
+            edge_semantic_set.add(semantic_key)
             edges.append(
                 GraphEdge(
-                    id=f"delta:{index}",
+                    id=edge_id,
                     source=source,
                     target=target,
                     type=impact,
@@ -153,6 +221,9 @@ class SimulationGraphService:
 
         for event in events:
             event_node_id = f"event:{event.id}"
+            if event_node_id in all_node_ids:
+                continue
+            all_node_ids.add(event_node_id)
             nodes.append(
                 GraphNode(
                     id=event_node_id,
@@ -170,11 +241,17 @@ class SimulationGraphService:
             )
             for related_entity_id in event.related_entity_ids or []:
                 related_entity_key = str(related_entity_id)
-                if related_entity_key not in entity_id_set:
+                if related_entity_key not in all_node_ids:
                     continue
+                edge_id = f"event-link:{event.id}:{related_entity_key}"
+                semantic_key = _edge_semantic_key(event_node_id, related_entity_key, "involves")
+                if edge_id in edge_id_set or semantic_key in edge_semantic_set:
+                    continue
+                edge_id_set.add(edge_id)
+                edge_semantic_set.add(semantic_key)
                 edges.append(
                     GraphEdge(
-                        id=f"event-link:{event.id}:{related_entity_key}",
+                        id=edge_id,
                         source=event_node_id,
                         target=related_entity_key,
                         type="involves",

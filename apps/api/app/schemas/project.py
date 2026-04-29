@@ -85,6 +85,13 @@ class DocumentFileResponse(BaseModel):
     mode: str
 
 
+class CancelOperationResponse(BaseModel):
+    project_id: UUID
+    status: str = "cancelled"
+    cancelled_simulations: int = 0
+    cancelled_jobs: int = 0
+
+
 class JobItem(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

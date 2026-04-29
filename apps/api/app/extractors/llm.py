@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import as_completed
 
@@ -28,6 +29,7 @@ class LLMExtractor(BaseExtractor):
         max_entities: int = 20,
         max_relationships: int = 20,
         max_timeline_events: int = 20,
+        is_cancelled_cb: Callable[[], bool] | None = None,
     ) -> dict:
         prepared_docs = self._prepare_documents(documents)
         batches = self._build_batches(prepared_docs)
@@ -57,9 +59,23 @@ class LLMExtractor(BaseExtractor):
                 ): idx
                 for idx, batch in enumerate(batches)
             }
+            cancelled = False
             for future in as_completed(fut_map):
+                if not cancelled and is_cancelled_cb is not None and is_cancelled_cb():
+                    cancelled = True
+                    # Cancel remaining futures (best-effort)
+                    for f in fut_map:
+                        f.cancel()
                 idx = fut_map[future]
-                partial_results[idx] = future.result()
+                if future.cancelled():
+                    continue
+                try:
+                    partial_results[idx] = future.result()
+                except Exception:
+                    partial_results[idx] = None
+            # Also cancel timeline future if extraction was cancelled
+            if cancelled and fut_tl is not None:
+                fut_tl.cancel()
             merged = self._merge_partial_results([item for item in partial_results if item])
             if fut_tl is not None:
                 try:

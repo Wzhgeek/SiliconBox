@@ -206,6 +206,45 @@ def get_job(db: Session, job_id: uuid.UUID) -> Job | None:
     return db.get(Job, job_id)
 
 
+def update_job_status(
+    db: Session,
+    *,
+    job_id: uuid.UUID,
+    status: str,
+    progress: float | None = None,
+    error_message: str | None = None,
+    finished_at: datetime | None = None,
+) -> None:
+    """Update job status using raw SQL (cross-session safe)."""
+    sets = ["status = :status"]
+    params: dict = {"job_id": str(job_id), "status": status}
+    if progress is not None:
+        sets.append("progress = :progress")
+        params["progress"] = progress
+    if error_message is not None:
+        sets.append("error_message = :error_message")
+        params["error_message"] = error_message
+    if finished_at is not None:
+        sets.append("finished_at = :finished_at")
+        params["finished_at"] = finished_at
+    db.execute(
+        text(f"UPDATE jobs SET {', '.join(sets)} WHERE id = :job_id"),
+        params,
+    )
+    db.commit()
+
+
+def list_running_jobs(db: Session, project_id: uuid.UUID, job_type: str | None = None) -> list[Job]:
+    """List running jobs for a project, optionally filtered by job_type."""
+    stmt = select(Job).where(
+        Job.project_id == project_id,
+        Job.status == "running",
+    )
+    if job_type:
+        stmt = stmt.where(Job.job_type == job_type)
+    return list(db.scalars(stmt).all())
+
+
 def project_summary_counts(db: Session, project_id: uuid.UUID) -> dict[str, int]:
     counts = db.execute(
         text(

@@ -14,7 +14,9 @@ from app.models.scenario import SimulationRunMetric
 from app.repositories.agent import list_agents
 from app.repositories.extraction import list_entities
 from app.repositories.extraction import list_relationships
+from app.repositories.project import create_job
 from app.repositories.project import get_project
+from app.repositories.project import update_job_status
 from app.repositories.branch import get_branch
 from app.repositories.simulation import create_simulation_run
 from app.repositories.simulation import create_world_states
@@ -25,6 +27,8 @@ from app.repositories.simulation import update_simulation_run
 from app.repositories.simulation import delete_simulation_run
 from app.repositories.simulation import list_run_timeline_events
 from app.repositories.simulation import list_world_states
+from app.services.cancellation import register_operation
+from app.services.cancellation import unregister_operation
 from app.simulation.orchestrator import SimulationOrchestrator
 from app.simulation.scenario_templates import get_scenario_template
 from app.simulation.schemas import SimulationRunConfig
@@ -57,6 +61,7 @@ class SimulationService:
         intervention_context: dict | None = None,
         autocommit: bool = True,
         event_callback: Callable[[dict], None] | None = None,
+        is_cancelled_cb: Callable[[], bool] | None = None,
     ) -> dict:
         provider_mode = provider or "llm"
         llm_mode = (mode or "balanced").strip() or "balanced"
@@ -142,8 +147,27 @@ class SimulationService:
             based_on_branch_id=str(based_on_branch_id) if based_on_branch_id else None,
             intervention_context=intervention_context or {},
         )
+        # Create a Job record for observability
+        job = create_job(
+            self.db,
+            project_id=project.id,
+            job_type="simulation",
+            status="running",
+            request_json={
+                "run_id": str(run.id),
+                "run_name": run.run_name,
+                "max_rounds": max_rounds,
+                "provider": provider_mode,
+                "mode": llm_mode,
+            },
+            started_at=started_at,
+        )
+
+        pid = str(project_id)
+        register_operation(pid)
         orchestrator = SimulationOrchestrator()
         started = perf_counter()
+        is_cancelled = False
         try:
             states, events, branches, summary = orchestrator.run(
                 project_id=project.id,
@@ -154,7 +178,9 @@ class SimulationService:
                 relationships=relationships,
                 llm_mode=llm_mode,
                 event_callback=event_callback,
+                is_cancelled_cb=is_cancelled_cb,
             )
+            is_cancelled = (summary or {}).get("stop_reason") == "user_cancelled"
         except Exception as exc:
             run.status = "failed"
             run.stop_reason = "failed"
@@ -167,12 +193,51 @@ class SimulationService:
                 "provider": provider_mode,
                 "llm_mode": llm_mode,
             }
+            job.status = "failed"
+            job.error_message = f"{type(exc).__name__}: {exc}"
+            job.finished_at = datetime.now(timezone.utc)
             if autocommit:
                 self.db.commit()
             else:
                 self.db.flush()
             raise
+        finally:
+            unregister_operation(pid)
         total_elapsed_ms = int((perf_counter() - started) * 1000)
+
+        if is_cancelled:
+            # Save accumulated partial data before marking as cancelled
+            if branch_source:
+                for state in states:
+                    state.branch_id = branch_source.id
+            if states:
+                create_world_states(self.db, states, commit=False)
+            if events:
+                create_simulation_timeline_events(self.db, events, commit=False)
+            if branches:
+                self.db.add_all(branches)
+            run.current_round = int((summary or {}).get("total_rounds", len(states)))
+            run.stop_reason = "user_cancelled"
+            run.summary_json = summary
+            run.status = "cancelled"
+            run.finished_at = datetime.now(timezone.utc)
+            job.status = "cancelled"
+            job.finished_at = datetime.now(timezone.utc)
+            if autocommit:
+                self.db.commit()
+                self.db.refresh(run)
+            else:
+                self.db.flush()
+            return {
+                "run_id": run.id,
+                "status": run.status,
+                "current_round": run.current_round,
+                "total_events": len(events),
+                "provider": provider_mode,
+                "mode": llm_mode,
+                "elapsed_ms": total_elapsed_ms,
+                "cancelled": True,
+            }
 
         if branch_source:
             for state in states:
@@ -200,6 +265,8 @@ class SimulationService:
         run.summary_json = summary
         run.status = "success"
         run.finished_at = datetime.now(timezone.utc)
+        job.status = "success"
+        job.finished_at = datetime.now(timezone.utc)
         phase_timings = (summary or {}).get("phase_timings_ms", {})
         self.db.add(
             SimulationRunMetric(

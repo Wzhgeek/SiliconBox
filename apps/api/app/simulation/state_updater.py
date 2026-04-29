@@ -1,8 +1,16 @@
 from __future__ import annotations
 
+import logging
+
 from app.simulation.schemas import WorldStateSnapshot
 from app.services.graph_dedup import graph_edge_fingerprint
 from app.services.graph_dedup import graph_node_fingerprint
+
+logger = logging.getLogger(__name__)
+
+
+def _edge_semantic_key(source: str | None, target: str | None, edge_type: str | None) -> tuple[str, str, str]:
+    return (str(source or ""), str(target or ""), str(edge_type or ""))
 
 
 def _append_history(history: list, entry: dict, *, max_entries: int = 5) -> list:
@@ -449,7 +457,21 @@ class StateUpdater:
     ) -> dict:
         source = current_state.graph_snapshot or {"nodes": [], "edges": [], "metadata": {}}
         nodes = list(source.get("nodes") or [])
-        edges = list(source.get("edges") or [])
+        raw_edges = list(source.get("edges") or [])
+        edges: list[dict] = []
+        seen_edge_ids: set[str] = set()
+        seen_semantic_keys: set[tuple[str, str, str]] = set()
+        for edge in raw_edges:
+            edge_id = str(edge.get("id") or "")
+            semantic_key = _edge_semantic_key(edge.get("source"), edge.get("target"), edge.get("type"))
+            if edge_id and edge_id in seen_edge_ids:
+                continue
+            if semantic_key in seen_semantic_keys:
+                continue
+            if edge_id:
+                seen_edge_ids.add(edge_id)
+            seen_semantic_keys.add(semantic_key)
+            edges.append(edge)
         metadata = dict(source.get("metadata") or {})
         graph_snapshot = {"nodes": nodes, "edges": edges, "metadata": metadata}
 
@@ -493,11 +515,13 @@ class StateUpdater:
         # Reuse _fp cached by graph_judge_engine
         edge_map: dict[str, dict] = {}
         edge_fp_map: dict[str, dict] = {}
+        edge_semantic_map: dict[tuple[str, str, str], dict] = {}
         for item in edges:
             item_id = item.get("id")
             if not item_id:
                 continue
             edge_map[item_id] = item
+            edge_semantic_map[_edge_semantic_key(item.get("source"), item.get("target"), item.get("type"))] = item
             edge_fp = item.get("_fp") or graph_edge_fingerprint(
                 source=item.get("source"),
                 target=item.get("target"),
@@ -513,7 +537,8 @@ class StateUpdater:
                 continue
             impact = delta.get("impact") or "dynamic"
             edge_id = f"dynamic:{delta_from_id}:{delta_to_id}:{impact}"
-            existing = edge_map.get(edge_id)
+            semantic_key = _edge_semantic_key(delta_from_id, delta_to_id, impact)
+            existing = edge_map.get(edge_id) or edge_semantic_map.get(semantic_key)
             if existing:
                 existing["weight"] = round(float(existing.get("weight") or 0) + 0.1, 2)
                 existing["attrs"] = {
@@ -536,6 +561,7 @@ class StateUpdater:
             }
             edges.append(new_edge)
             edge_map[edge_id] = new_edge
+            edge_semantic_map[semantic_key] = new_edge
 
         if graph_updates is not None:
             for node in getattr(graph_updates, "new_nodes", []):
@@ -554,16 +580,27 @@ class StateUpdater:
                 if node_fp:
                     node_fp_map[node_fp] = graph_node
             for edge in list(getattr(graph_updates, "new_edges", [])) + list(getattr(graph_updates, "updated_edges", [])):
+                # Validate that both source and target nodes exist in the graph
+                # to prevent phantom edge references from polluting the snapshot.
+                edge_source = edge.source
+                edge_target = edge.target
+                if edge_source not in node_map or edge_target not in node_map:
+                    logger.warning(
+                        "Skipping graph edge %s (%s→%s): source or target node not in snapshot",
+                        edge.edge_id, edge_source, edge_target,
+                    )
+                    continue
                 edge_fp = graph_edge_fingerprint(
-                    source=edge.source,
-                    target=edge.target,
+                    source=edge_source,
+                    target=edge_target,
                     edge_type=edge.edge_type,
                 )
-                existing_edge = edge_map.get(edge.edge_id) or edge_fp_map.get(edge_fp)
+                semantic_key = _edge_semantic_key(edge_source, edge_target, edge.edge_type)
+                existing_edge = edge_map.get(edge.edge_id) or edge_fp_map.get(edge_fp) or edge_semantic_map.get(semantic_key)
                 graph_edge = {
                     "id": (existing_edge or {}).get("id") or edge.edge_id,
-                    "source": edge.source,
-                    "target": edge.target,
+                    "source": edge_source,
+                    "target": edge_target,
                     "type": edge.edge_type,
                     "weight": edge.weight,
                     "attrs": dict(edge.attrs or {}),
@@ -573,6 +610,7 @@ class StateUpdater:
                     continue
                 edges.append(graph_edge)
                 edge_map[graph_edge["id"]] = graph_edge
+                edge_semantic_map[semantic_key] = graph_edge
                 if edge_fp:
                     edge_fp_map[edge_fp] = graph_edge
 
@@ -619,7 +657,8 @@ class StateUpdater:
             node_map[event_node_id] = event_node
             for related_entity_id in event.get("related_entity_ids") or []:
                 event_edge_id = f"involves:{event_node_id}:{related_entity_id}"
-                if event_edge_id in edge_map:
+                semantic_key = _edge_semantic_key(event_node_id, related_entity_id, "involves")
+                if event_edge_id in edge_map or semantic_key in edge_semantic_map:
                     continue
                 new_edge = {
                     "id": event_edge_id,
@@ -631,5 +670,6 @@ class StateUpdater:
                 }
                 edges.append(new_edge)
                 edge_map[event_edge_id] = new_edge
+                edge_semantic_map[semantic_key] = new_edge
 
         return graph_snapshot
