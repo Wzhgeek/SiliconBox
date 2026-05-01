@@ -1,10 +1,31 @@
-import { clsx, type ClassValue } from "clsx";
-import { twMerge } from "tailwind-merge";
+import { type ClassValue, clsx } from "clsx"
+import { twMerge } from "tailwind-merge"
 
-/**
- * Tailwind class 合并工具，兼容条件类、数组、对象。
- *  示例：cn("px-2", isActive && "bg-primary", { "opacity-50": disabled })
- */
-export function cn(...inputs: ClassValue[]): string {
-  return twMerge(clsx(inputs));
+export function cn(...inputs: ClassValue[]) {
+  return twMerge(clsx(inputs))
+}
+
+export function formatDate(iso: string) {
+  return new Date(iso).toLocaleString("zh-CN", {
+    month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+  })
+}
+
+export function pct(v: number | null | undefined) {
+  if (v == null) return "—"
+  return `${(v * 100).toFixed(0)}%`
+}
+
+export function truncateText(value: string | null | undefined, max = 20) {
+  const text = (value ?? "").trim()
+  if (!text) return "—"
+  if (text.length <= max) return text
+  return `${text.slice(0, Math.max(1, max - 1))}…`
+}
+
+export function truncateMiddle(value: string | null | undefined, head = 8, tail = 6) {
+  const text = (value ?? "").trim()
+  if (!text) return "—"
+  if (text.length <= head + tail + 1) return text
+  return `${text.slice(0, head)}…${text.slice(-tail)}`
 }

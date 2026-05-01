@@ -1,928 +1,1224 @@
-import { useMemo, useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState, useCallback } from "react";
+import { toast } from "sonner";
+import { createPortal } from "react-dom";
 import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardContent,
-  Button,
-  Badge,
-  Input,
-  Textarea,
-  Label,
-  Switch,
-  EmptyState,
-  Spinner,
-  IconSymbol,
-  Tabs,
-  TabsList,
-  TabsTrigger,
-  TabsContent,
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-  CodeBlock,
-  JsonEditor,
-  type JsonEditorHandle,
-  useToast,
-} from "@/components/ui";
-import { PlaceholderAppBar } from "@/components/layout";
+  Layers,
+  Plus,
+  Loader2,
+  Trash2,
+  CheckCircle,
+  Upload as PublishIcon,
+  Settings2,
+  Pencil,
+} from "lucide-react";
 import {
-  scenarios as scenariosApi,
-  ApiError,
-  type ScenarioDefinition,
-  type ScenarioCreateRequest,
-  type ScenarioUpdateRequest,
-  type ID,
-} from "@/api";
-import { cn } from "@/lib/utils";
+  api,
+  type ScenarioItem,
+  type ScenarioRoleTemplateItem,
+  type ScenarioRuleConfigItem,
+  type ScenarioInteractionTemplateItem,
+  type ScenarioGraphPolicyItem,
+  type ScenarioReportTemplateItem,
+} from "@/lib/api";
+import { formatDate } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Badge } from "@/components/ui/badge";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { Separator } from "@/components/ui/separator";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { JsonKeyValueOrRawEditor } from "@/components/scenario/JsonKeyValueOrRawEditor";
 
-/**
- * ScenariosPage（Phase 5c）— 24 个接口落地：
- *   - 场景主体：list / get / create / update / delete / validate / publish
- *   - 5 类子资源：roles / rules / interactions / graph-policies / report-templates
- *
- * 业务约定（notes 11.11）：
- *   - JSON 字段统一走 JsonEditor 解析校验
- *   - validate 通过后才能 publish
- *   - 已发布版本绑定历史 run，不应被任意修改
- */
-
-type SubResourceKey = "roles" | "rules" | "interactions" | "graph-policies" | "report-templates";
-
-const SUB_RESOURCES: Array<{
-  key: SubResourceKey;
-  label: string;
-  icon: string;
-  description: string;
-  /** 主名称字段（不同子资源不一样） */
-  nameField: string;
-}> = [
-  {
-    key: "roles",
-    label: "角色模板",
-    icon: "groups",
-    description: "决定实体如何映射为仿真角色（含 entity_match_rules）。",
-    nameField: "role_type",
-  },
-  {
-    key: "rules",
-    label: "规则配置",
-    icon: "rule",
-    description: "场景级运行约束。",
-    nameField: "rule_code",
-  },
-  {
-    key: "interactions",
-    label: "互动模板",
-    icon: "forum",
-    description: "影响 Agent 行动与交互生成。",
-    nameField: "template_code",
-  },
-  {
-    key: "graph-policies",
-    label: "图谱策略",
-    icon: "schema",
-    description: "影响场景相关图谱结构与策略。",
-    nameField: "policy_code",
-  },
-  {
-    key: "report-templates",
-    label: "报告模板",
-    icon: "description",
-    description: "影响报告结构和输出字段。",
-    nameField: "template_code",
-  },
+const SCENARIO_TYPE_OPTIONS = [
+  { value: "case_reasoning", label: "案件推理" },
+  { value: "social_opinion", label: "舆情推演" },
+  { value: "world_cup_sim", label: "世界杯叙事推演" },
+  { value: "peer_review", label: "论文审稿推演" },
+  { value: "three_kingdoms", label: "三国演义叙事" },
+  { value: "custom", label: "自定义" },
 ];
 
-/** 子资源记录的通用形态（不同子资源字段差异通过 nameField 收敛） */
-type GenericSubRecord = Record<string, unknown> & { id: ID };
+const JSON_EMPTY_OBJECT = "{}";
 
-/** 子资源 API 通用签名（统一返回 unknown，避免联合类型推断冲突） */
-interface GenericSubApi {
-  list: (scenarioId: ID) => Promise<GenericSubRecord[]>;
-  create: (scenarioId: ID, payload: Record<string, unknown>) => Promise<GenericSubRecord>;
-  update: (
-    scenarioId: ID,
-    id: ID,
-    payload: Record<string, unknown>,
-  ) => Promise<GenericSubRecord>;
-  delete: (scenarioId: ID, id: ID) => Promise<{ id?: string; status: string }>;
+type SubEditKind = "role" | "rule" | "interaction" | "graph" | "report";
+
+type RoleFormState = {
+  role_type: string;
+  display_name: string;
+  entity_match_rules: string;
+  config_json: string;
+};
+
+type RuleFormState = {
+  config_json: string;
+};
+
+type InteractionFormState = {
+  template_code: string;
+  display_name: string;
+  config_json: string;
+};
+
+type GraphPolicyFormState = {
+  policy_code: string;
+  display_name: string;
+  config_json: string;
+};
+
+type ReportTemplateFormState = {
+  template_code: string;
+  display_name: string;
+  config_json: string;
+};
+
+const initialRoleForm = (): RoleFormState => ({
+  role_type: "",
+  display_name: "",
+  entity_match_rules: JSON_EMPTY_OBJECT,
+  config_json: JSON_EMPTY_OBJECT,
+});
+
+const initialRuleForm = (): RuleFormState => ({
+  config_json: JSON_EMPTY_OBJECT,
+});
+
+const initialInteractionForm = (): InteractionFormState => ({
+  template_code: "",
+  display_name: "",
+  config_json: JSON_EMPTY_OBJECT,
+});
+
+const initialGraphPolicyForm = (): GraphPolicyFormState => ({
+  policy_code: "",
+  display_name: "",
+  config_json: JSON_EMPTY_OBJECT,
+});
+
+const initialReportTemplateForm = (): ReportTemplateFormState => ({
+  template_code: "",
+  display_name: "",
+  config_json: JSON_EMPTY_OBJECT,
+});
+
+function typeLabel(t: string) {
+  return SCENARIO_TYPE_OPTIONS.find((s) => s.value === t)?.label ?? t;
 }
 
-/** 子资源 API 派发表（强转为通用签名，业务字段差异由 nameField 派生） */
-const subApi: Record<SubResourceKey, GenericSubApi> = {
-  roles: {
-    list: scenariosApi.listRoles,
-    create: scenariosApi.createRole,
-    update: scenariosApi.updateRole,
-    delete: scenariosApi.deleteRole,
-  },
-  rules: {
-    list: scenariosApi.listRules,
-    create: scenariosApi.createRule,
-    update: scenariosApi.updateRule,
-    delete: scenariosApi.deleteRule,
-  },
-  interactions: {
-    list: scenariosApi.listInteractions,
-    create: scenariosApi.createInteraction,
-    update: scenariosApi.updateInteraction,
-    delete: scenariosApi.deleteInteraction,
-  },
-  "graph-policies": {
-    list: scenariosApi.listGraphPolicies,
-    create: scenariosApi.createGraphPolicy,
-    update: scenariosApi.updateGraphPolicy,
-    delete: scenariosApi.deleteGraphPolicy,
-  },
-  "report-templates": {
-    list: scenariosApi.listReportTemplates,
-    create: scenariosApi.createReportTemplate,
-    update: scenariosApi.updateReportTemplate,
-    delete: scenariosApi.deleteReportTemplate,
-  },
-} as unknown as Record<SubResourceKey, GenericSubApi>;
+function scenarioStatusLabel(s: ScenarioItem) {
+  if (!s.enabled) return "已禁用";
+  if (s.published_at) return "已发布";
+  return "草稿";
+}
+
+function scenarioStatusVariant(s: ScenarioItem): "default" | "secondary" | "outline" {
+  if (!s.enabled) return "secondary";
+  if (s.published_at) return "default";
+  return "outline";
+}
+
+function parseJsonObject(text: string, label: string): Record<string, unknown> {
+  const raw = (text ?? "").trim();
+  const toParse = raw.length === 0 ? JSON_EMPTY_OBJECT : raw;
+  try {
+    const parsed = JSON.parse(toParse) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error(`${label} 必须是 JSON 对象（可用空对象 {}）`);
+    }
+    return parsed as Record<string, unknown>;
+  } catch (error) {
+    throw new Error(`${label} 不是合法 JSON: ${String(error)}`);
+  }
+}
+
+function jsonText(value: unknown): string {
+  try {
+    return JSON.stringify(value ?? {}, null, 2);
+  } catch {
+    return JSON_EMPTY_OBJECT;
+  }
+}
+
+/** 子资源「新增」后列表在可滚动区下方，用滚动避免误以为未生效 */
+function scrollToSubresourceListItem(id: string) {
+  const el = typeof document !== "undefined" ? document.getElementById(id) : null;
+  if (!el) return;
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    });
+  });
+}
 
 export default function ScenariosPage() {
-  const qc = useQueryClient();
-  const { toast } = useToast();
-  const [selected, setSelected] = useState<ScenarioDefinition | null>(null);
-  const [showCreate, setShowCreate] = useState(false);
-  const [showEdit, setShowEdit] = useState(false);
-  const [validateResult, setValidateResult] = useState<{
-    ok: boolean;
-    field_errors?: Record<string, string[]>;
-    message?: string;
-  } | null>(null);
+  const [scenarios, setScenarios] = useState<ScenarioItem[]>([]);
+  const [selectedScenarioIds, setSelectedScenarioIds] = useState<string[]>([]);
+  const [batchDeleting, setBatchDeleting] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [open, setOpen] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [activeScenario, setActiveScenario] = useState<ScenarioItem | null>(null);
+  const [resourceLoading, setResourceLoading] = useState(false);
 
-  const listQuery = useQuery({
-    queryKey: ["scenarios"],
-    queryFn: () => scenariosApi.listScenarios(false),
+  const [roles, setRoles] = useState<ScenarioRoleTemplateItem[]>([]);
+  const [rules, setRules] = useState<ScenarioRuleConfigItem[]>([]);
+  const [interactions, setInteractions] = useState<ScenarioInteractionTemplateItem[]>([]);
+  const [graphPolicies, setGraphPolicies] = useState<ScenarioGraphPolicyItem[]>([]);
+  const [reportTemplates, setReportTemplates] = useState<ScenarioReportTemplateItem[]>([]);
+
+  const [form, setForm] = useState({
+    scenario_type: "",
+    display_name: "",
+    description: "",
   });
 
-  const detailQuery = useQuery({
-    queryKey: ["scenarios", selected?.id, "detail"],
-    queryFn: () => scenariosApi.getScenario(selected!.id),
-    enabled: !!selected,
-  });
+  const [roleForm, setRoleForm] = useState<RoleFormState>(initialRoleForm());
+  const [ruleForm, setRuleForm] = useState<RuleFormState>(initialRuleForm());
+  const [interactionForm, setInteractionForm] = useState<InteractionFormState>(initialInteractionForm());
+  const [graphPolicyForm, setGraphPolicyForm] = useState<GraphPolicyFormState>(initialGraphPolicyForm());
+  const [reportTemplateForm, setReportTemplateForm] = useState<ReportTemplateFormState>(initialReportTemplateForm());
+  /** 子资源编辑弹窗内 Tab；与 defaultValue 解耦，避免刷新数据时卸载 Tabs 后回到「角色」 */
+  const [editorResourceTab, setEditorResourceTab] = useState("roles");
+  const [interactionCreateBusy, setInteractionCreateBusy] = useState(false);
+  const [graphCreateBusy, setGraphCreateBusy] = useState(false);
+  const [reportCreateBusy, setReportCreateBusy] = useState(false);
 
-  const validateMutation = useMutation({
-    mutationFn: () => scenariosApi.validateScenario(selected!.id),
-    onSuccess: (res) => {
-      setValidateResult({
-        ok: res.ok,
-        field_errors: res.field_errors,
-        message: res.message,
-      });
-      toast({
-        title: res.ok ? "校验通过" : "校验失败",
-        description: res.message,
-        variant: res.ok ? "success" : "warning",
-      });
+  /** 侧滑面板：应用内编辑子资源（替代 window.prompt，在预览/内嵌环境也可用） */
+  const [subEditOpen, setSubEditOpen] = useState(false);
+  const [subEditKind, setSubEditKind] = useState<SubEditKind | null>(null);
+  const [subEditId, setSubEditId] = useState<string | null>(null);
+  const [subEditBusy, setSubEditBusy] = useState(false);
+  const [dDisplayName, setDDisplayName] = useState("");
+  const [dCodeReadonly, setDCodeReadonly] = useState(""); // role_type / template_code / policy_code
+  const [dEntityMatchRules, setDEntityMatchRules] = useState("");
+  const [dConfigJson, setDConfigJson] = useState("");
+
+  const dismissSubEdit = useCallback(() => {
+    if (subEditBusy) return;
+    setSubEditOpen(false);
+    setSubEditKind(null);
+    setSubEditId(null);
+  }, [subEditBusy]);
+
+  /** 关主弹窗时一并收拢侧栏，避免状态残留 */
+  const handleEditorDialogOpenChange = useCallback(
+    (open: boolean) => {
+      if (!open) {
+        if (subEditOpen) {
+          setSubEditOpen(false);
+          setSubEditKind(null);
+          setSubEditId(null);
+        }
+        setEditorOpen(false);
+        return;
+      }
+      setEditorOpen(true);
     },
-    onError: (e) => toastErr(toast, "校验失败", e),
-  });
+    [subEditOpen],
+  );
 
-  const publishMutation = useMutation({
-    mutationFn: () => scenariosApi.publishScenario(selected!.id),
-    onSuccess: (res) => {
-      toast({
-        title: "已发布",
-        description: `version_no=${res.version_no}`,
-        variant: "success",
+  useEffect(() => {
+    if (!subEditOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !subEditBusy) {
+        e.preventDefault();
+        dismissSubEdit();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [subEditOpen, subEditBusy, dismissSubEdit]);
+
+  const resetSubresourceForms = () => {
+    setRoleForm(initialRoleForm());
+    setRuleForm(initialRuleForm());
+    setInteractionForm(initialInteractionForm());
+    setGraphPolicyForm(initialGraphPolicyForm());
+    setReportTemplateForm(initialReportTemplateForm());
+  };
+
+  const load = () => {
+    setLoading(true);
+    api.listScenarios().then(setScenarios).catch(console.error).finally(() => setLoading(false));
+  };
+
+  const loadScenarioResources = async (
+    scenarioId: string,
+    options?: { refetching?: boolean },
+  ) => {
+    const refetching = options?.refetching === true;
+    if (!refetching) {
+      setResourceLoading(true);
+    }
+    try {
+      const [roleItems, ruleItems, interactionItems, graphItems, reportItems] = await Promise.all([
+        api.listScenarioRoles(scenarioId),
+        api.listScenarioRules(scenarioId),
+        api.listScenarioInteractions(scenarioId),
+        api.listScenarioGraphPolicies(scenarioId),
+        api.listScenarioReportTemplates(scenarioId),
+      ]);
+      setRoles(roleItems);
+      setRules(ruleItems);
+      setInteractions(interactionItems);
+      setGraphPolicies(graphItems);
+      setReportTemplates(reportItems);
+    } catch (error) {
+      toast.error(String(error));
+    } finally {
+      if (!refetching) {
+        setResourceLoading(false);
+      }
+    }
+  };
+
+  useEffect(load, []);
+
+  const handleCreate = async () => {
+    if (!form.scenario_type.trim() || !form.display_name.trim()) return;
+    await api.createScenario({
+      scenario_type: form.scenario_type.trim().toLowerCase(),
+      display_name: form.display_name.trim(),
+      description: form.description.trim() || undefined,
+    });
+    setOpen(false);
+    setForm({ scenario_type: "", display_name: "", description: "" });
+    load();
+  };
+
+  const handleValidate = async (id: string) => {
+    try {
+      const r = await api.validateScenario(id);
+      if (r.valid) {
+        toast.success("验证通过");
+        return;
+      }
+      const lines = r.field_errors.map((e) => [e.field, e.message].filter(Boolean).join(": ") || JSON.stringify(e));
+      toast.error(`验证失败:\n${lines.join("\n")}`);
+    } catch (e) {
+      toast.error(String(e));
+    }
+  };
+
+  const handlePublish = async (id: string) => {
+    try {
+      await api.publishScenario(id);
+      load();
+    } catch (e) {
+      toast.error(String(e));
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    if (!confirm("确认删除此场景？")) return;
+    await api.deleteScenario(id);
+    setSelectedScenarioIds((prev) => prev.filter((item) => item !== id));
+    if (activeScenario?.id === id) {
+      setEditorOpen(false);
+      setActiveScenario(null);
+    }
+    load();
+  };
+
+  const allSelected = scenarios.length > 0 && scenarios.every((s) => selectedScenarioIds.includes(s.id));
+
+  const toggleSelectAll = (checked: boolean) => {
+    if (checked) {
+      setSelectedScenarioIds(scenarios.map((s) => s.id));
+    } else {
+      setSelectedScenarioIds([]);
+    }
+  };
+
+  const toggleSelectOne = (scenarioId: string, checked: boolean) => {
+    setSelectedScenarioIds((prev) => {
+      if (checked) return Array.from(new Set([...prev, scenarioId]));
+      return prev.filter((id) => id !== scenarioId);
+    });
+  };
+
+  const handleBatchDelete = async () => {
+    if (selectedScenarioIds.length === 0) return;
+    if (!confirm(`确认批量删除 ${selectedScenarioIds.length} 个场景吗？`)) return;
+    setBatchDeleting(true);
+    try {
+      for (const id of selectedScenarioIds) {
+        await api.deleteScenario(id);
+      }
+      if (activeScenario && selectedScenarioIds.includes(activeScenario.id)) {
+        setEditorOpen(false);
+        setActiveScenario(null);
+      }
+      setSelectedScenarioIds([]);
+      load();
+    } finally {
+      setBatchDeleting(false);
+    }
+  };
+
+  const openScenarioEditor = async (scenario: ScenarioItem) => {
+    setActiveScenario(scenario);
+    setEditorResourceTab("roles");
+    resetSubresourceForms();
+    setEditorOpen(true);
+    await loadScenarioResources(scenario.id);
+  };
+
+  const refreshEditorData = async () => {
+    if (!activeScenario) return;
+    await loadScenarioResources(activeScenario.id, { refetching: true });
+    await load();
+  };
+
+  const handleCreateRole = async () => {
+    if (!activeScenario) return;
+    if (!roleForm.role_type.trim() || !roleForm.display_name.trim()) {
+      toast.error("请填写 role_type 与 display_name");
+      return;
+    }
+    try {
+      await api.createScenarioRole(activeScenario.id, {
+        role_type: roleForm.role_type.trim(),
+        display_name: roleForm.display_name.trim(),
+        entity_match_rules: parseJsonObject(roleForm.entity_match_rules, "entity_match_rules"),
+        config_json: parseJsonObject(roleForm.config_json, "config_json"),
       });
-      qc.invalidateQueries({ queryKey: ["scenarios"] });
-      qc.invalidateQueries({ queryKey: ["scenarios", selected?.id, "detail"] });
-    },
-    onError: (e) => toastErr(toast, "发布失败", e),
-  });
+      setRoleForm(initialRoleForm());
+      await refreshEditorData();
+    } catch (error) {
+      toast.error(String(error));
+    }
+  };
 
-  const deleteMutation = useMutation({
-    mutationFn: () => scenariosApi.deleteScenario(selected!.id),
-    onSuccess: () => {
-      toast({ title: "已删除", variant: "success" });
-      setSelected(null);
-      qc.invalidateQueries({ queryKey: ["scenarios"] });
-    },
-    onError: (e) => toastErr(toast, "删除失败", e),
-  });
+  const openSubEditRole = (item: ScenarioRoleTemplateItem) => {
+    setSubEditKind("role");
+    setSubEditId(item.id);
+    setDDisplayName(item.display_name);
+    setDCodeReadonly(item.role_type);
+    setDEntityMatchRules(jsonText(item.entity_match_rules));
+    setDConfigJson(jsonText(item.config_json));
+    setSubEditOpen(true);
+  };
 
-  const list = listQuery.data ?? [];
+  const openSubEditRule = (item: ScenarioRuleConfigItem) => {
+    setSubEditKind("rule");
+    setSubEditId(item.id);
+    setDCodeReadonly(item.id);
+    setDDisplayName("");
+    setDEntityMatchRules("");
+    setDConfigJson(jsonText(item.config_json));
+    setSubEditOpen(true);
+  };
+
+  const openSubEditInteraction = (item: ScenarioInteractionTemplateItem) => {
+    setSubEditKind("interaction");
+    setSubEditId(item.id);
+    setDDisplayName(item.display_name);
+    setDCodeReadonly(item.template_code);
+    setDEntityMatchRules("");
+    setDConfigJson(jsonText(item.config_json));
+    setSubEditOpen(true);
+  };
+
+  const openSubEditGraph = (item: ScenarioGraphPolicyItem) => {
+    setSubEditKind("graph");
+    setSubEditId(item.id);
+    setDDisplayName(item.display_name);
+    setDCodeReadonly(item.policy_code);
+    setDEntityMatchRules("");
+    setDConfigJson(jsonText(item.config_json));
+    setSubEditOpen(true);
+  };
+
+  const openSubEditReport = (item: ScenarioReportTemplateItem) => {
+    setSubEditKind("report");
+    setSubEditId(item.id);
+    setDDisplayName(item.display_name);
+    setDCodeReadonly(item.template_code);
+    setDEntityMatchRules("");
+    setDConfigJson(jsonText(item.config_json));
+    setSubEditOpen(true);
+  };
+
+  const submitSubEdit = async () => {
+    if (!activeScenario || !subEditId || !subEditKind) return;
+    if (subEditKind === "role" || subEditKind === "interaction" || subEditKind === "graph" || subEditKind === "report") {
+      if (!dDisplayName.trim()) {
+        toast.error("请填写显示名");
+        return;
+      }
+    }
+    setSubEditBusy(true);
+    try {
+      switch (subEditKind) {
+        case "role":
+          await api.updateScenarioRole(activeScenario.id, subEditId, {
+            display_name: dDisplayName.trim(),
+            entity_match_rules: parseJsonObject(dEntityMatchRules, "entity_match_rules"),
+            config_json: parseJsonObject(dConfigJson, "config_json"),
+          });
+          break;
+        case "rule":
+          await api.updateScenarioRule(activeScenario.id, subEditId, {
+            config_json: parseJsonObject(dConfigJson, "config_json"),
+          });
+          break;
+        case "interaction":
+          await api.updateScenarioInteraction(activeScenario.id, subEditId, {
+            display_name: dDisplayName.trim(),
+            config_json: parseJsonObject(dConfigJson, "config_json"),
+          });
+          break;
+        case "graph":
+          await api.updateScenarioGraphPolicy(activeScenario.id, subEditId, {
+            display_name: dDisplayName.trim(),
+            config_json: parseJsonObject(dConfigJson, "config_json"),
+          });
+          break;
+        case "report":
+          await api.updateScenarioReportTemplate(activeScenario.id, subEditId, {
+            display_name: dDisplayName.trim(),
+            config_json: parseJsonObject(dConfigJson, "config_json"),
+          });
+          break;
+        default:
+          break;
+      }
+      await refreshEditorData();
+      dismissSubEdit();
+    } catch (error) {
+      toast.error(String(error));
+    } finally {
+      setSubEditBusy(false);
+    }
+  };
+
+  const handleDeleteRole = async (item: ScenarioRoleTemplateItem) => {
+    if (!activeScenario) return;
+    if (!confirm(`确认删除角色模板 ${item.role_type} ?`)) return;
+    await api.deleteScenarioRole(activeScenario.id, item.id);
+    await refreshEditorData();
+  };
+
+  const handleCreateRule = async () => {
+    if (!activeScenario) return;
+    try {
+      const created = await api.createScenarioRule(activeScenario.id, {
+        config_json: parseJsonObject(ruleForm.config_json, "config_json"),
+      });
+      setRuleForm(initialRuleForm());
+      await refreshEditorData();
+      scrollToSubresourceListItem(`subresource-rule-${created.id}`);
+    } catch (error) {
+      toast.error(String(error));
+    }
+  };
+
+  const handleDeleteRule = async (item: ScenarioRuleConfigItem) => {
+    if (!activeScenario) return;
+    if (!confirm("确认删除该规则配置？")) return;
+    await api.deleteScenarioRule(activeScenario.id, item.id);
+    await refreshEditorData();
+  };
+
+  const handleCreateInteraction = async () => {
+    if (!activeScenario) return;
+    if (!interactionForm.template_code.trim() || !interactionForm.display_name.trim()) {
+      toast.error("请填写 template_code 与 display_name");
+      return;
+    }
+    setInteractionCreateBusy(true);
+    try {
+      const created = await api.createScenarioInteraction(activeScenario.id, {
+        template_code: interactionForm.template_code.trim(),
+        display_name: interactionForm.display_name.trim(),
+        config_json: parseJsonObject(interactionForm.config_json, "config_json"),
+      });
+      setInteractionForm(initialInteractionForm());
+      await refreshEditorData();
+      scrollToSubresourceListItem(`subresource-interaction-${created.id}`);
+    } catch (error) {
+      toast.error(String(error));
+    } finally {
+      setInteractionCreateBusy(false);
+    }
+  };
+
+  const handleDeleteInteraction = async (item: ScenarioInteractionTemplateItem) => {
+    if (!activeScenario) return;
+    if (!confirm(`确认删除互动模板 ${item.template_code} ?`)) return;
+    await api.deleteScenarioInteraction(activeScenario.id, item.id);
+    await refreshEditorData();
+  };
+
+  const handleCreateGraphPolicy = async () => {
+    if (!activeScenario) return;
+    if (!graphPolicyForm.policy_code.trim() || !graphPolicyForm.display_name.trim()) {
+      toast.error("请填写 policy_code 与 display_name");
+      return;
+    }
+    setGraphCreateBusy(true);
+    try {
+      const created = await api.createScenarioGraphPolicy(activeScenario.id, {
+        policy_code: graphPolicyForm.policy_code.trim(),
+        display_name: graphPolicyForm.display_name.trim(),
+        config_json: parseJsonObject(graphPolicyForm.config_json, "config_json"),
+      });
+      setGraphPolicyForm(initialGraphPolicyForm());
+      await refreshEditorData();
+      scrollToSubresourceListItem(`subresource-graph-${created.id}`);
+    } catch (error) {
+      toast.error(String(error));
+    } finally {
+      setGraphCreateBusy(false);
+    }
+  };
+
+  const handleDeleteGraphPolicy = async (item: ScenarioGraphPolicyItem) => {
+    if (!activeScenario) return;
+    if (!confirm(`确认删除图谱策略 ${item.policy_code} ?`)) return;
+    await api.deleteScenarioGraphPolicy(activeScenario.id, item.id);
+    await refreshEditorData();
+  };
+
+  const handleCreateReportTemplate = async () => {
+    if (!activeScenario) return;
+    if (!reportTemplateForm.template_code.trim() || !reportTemplateForm.display_name.trim()) {
+      toast.error("请填写 template_code 与 display_name");
+      return;
+    }
+    setReportCreateBusy(true);
+    try {
+      const created = await api.createScenarioReportTemplate(activeScenario.id, {
+        template_code: reportTemplateForm.template_code.trim(),
+        display_name: reportTemplateForm.display_name.trim(),
+        config_json: parseJsonObject(reportTemplateForm.config_json, "config_json"),
+      });
+      setReportTemplateForm(initialReportTemplateForm());
+      await refreshEditorData();
+      scrollToSubresourceListItem(`subresource-report-${created.id}`);
+    } catch (error) {
+      toast.error(String(error));
+    } finally {
+      setReportCreateBusy(false);
+    }
+  };
+
+  const handleDeleteReportTemplate = async (item: ScenarioReportTemplateItem) => {
+    if (!activeScenario) return;
+    if (!confirm(`确认删除报告模板 ${item.template_code} ?`)) return;
+    await api.deleteScenarioReportTemplate(activeScenario.id, item.id);
+    await refreshEditorData();
+  };
 
   return (
-    <>
-      <PlaceholderAppBar title="Scenarios" />
-      <div className="p-margin space-y-margin">
-        <header className="flex items-end justify-between gap-stack-md">
-          <div>
-            <h1 className="font-h1 text-h1 text-on-surface tracking-tight">场景控制面</h1>
-            <p className="font-body-sm text-body-sm text-on-surface-variant mt-1">
-              场景定义 + 5 类子资源（角色 / 规则 / 互动 / 图谱策略 / 报告模板）+ validate / publish。
-            </p>
-          </div>
-          <Button variant="primary" onClick={() => setShowCreate(true)}>
-            <IconSymbol name="add" size={16} />
-            新建场景
+    <div className="p-6 max-w-5xl mx-auto">
+      <div className="flex items-center justify-between mb-6">
+        <div>
+          <h1 className="text-xl font-semibold">场景管理</h1>
+          <p className="text-sm text-muted-foreground mt-1">定义仿真场景的角色、规则、交互和报告模板</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={selectedScenarioIds.length === 0 || batchDeleting}
+            onClick={() => { void handleBatchDelete(); }}
+          >
+            {batchDeleting ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : <Trash2 className="w-4 h-4 mr-1.5" />}
+            批量删除{selectedScenarioIds.length > 0 ? `（${selectedScenarioIds.length}）` : ""}
           </Button>
-        </header>
-
-        <div className="grid grid-cols-12 gap-gutter">
-          {/* 左：场景列表 */}
-          <Card className="col-span-12 lg:col-span-4 max-h-[calc(100vh-260px)] flex flex-col">
-            <CardHeader>
-              <CardTitle>
-                <IconSymbol name="view_quilt" size={18} className="text-primary" />
-                场景 · {list.length}
-              </CardTitle>
-              <Button variant="ghost" size="sm" onClick={() => listQuery.refetch()}>
-                <IconSymbol name="refresh" size={14} />
+          <Dialog open={open} onOpenChange={setOpen}>
+            <DialogTrigger asChild>
+              <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white">
+                <Plus className="w-4 h-4 mr-1.5" /> 新建场景
               </Button>
-            </CardHeader>
-            <CardContent className="flex-1 overflow-y-auto">
-              {listQuery.isLoading ? (
-                <Spinner />
-              ) : list.length === 0 ? (
-                <EmptyState
-                  icon="view_quilt"
-                  title="尚未创建场景"
-                  description="新建首个场景，配置子资源后发布即可被项目引用。"
+            </DialogTrigger>
+            <DialogContent>
+            <DialogHeader>
+              <DialogTitle>创建新场景</DialogTitle>
+            </DialogHeader>
+            <div className="space-y-4 pt-2">
+              <div className="space-y-1.5">
+                <label className="text-xs text-muted-foreground">场景类型标识（英文，唯一）</label>
+                <Input
+                  placeholder="例如 my_scenario_01"
+                  value={form.scenario_type}
+                  onChange={(e) => setForm({ ...form, scenario_type: e.target.value })}
                 />
-              ) : (
-                <ul className="space-y-1.5">
-                  {list.map((s) => (
-                    <li key={s.id}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelected(s);
-                          setValidateResult(null);
-                        }}
-                        className={cn(
-                          "w-full text-left p-stack-sm rounded border transition-colors",
-                          selected?.id === s.id
-                            ? "border-primary/60 bg-primary/10"
-                            : "border-outline-variant/30 hover:bg-surface-container-high/40",
-                        )}
-                      >
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-h2 text-body-md text-on-surface truncate flex-1 min-w-0">
-                            {s.name}
-                          </span>
-                          <Badge variant={s.enabled ? "success" : "outline"}>
-                            {s.enabled ? "on" : "off"}
-                          </Badge>
-                          <Badge
-                            variant={
-                              s.status === "published" ? "primary" : "outline"
-                            }
-                          >
-                            {s.status}
-                          </Badge>
-                        </div>
-                        <div className="flex items-center gap-2 mt-1 font-data-mono text-[11px] text-outline">
-                          <span>{s.scenario_type}</span>
-                          <span>·</span>
-                          <span>v{s.version_no}</span>
-                        </div>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </CardContent>
-          </Card>
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs text-muted-foreground">显示名称</label>
+                <Input
+                  placeholder="场景名称"
+                  value={form.display_name}
+                  onChange={(e) => setForm({ ...form, display_name: e.target.value })}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs text-muted-foreground">类型模板（可选，用于快速填入标识）</label>
+                <Select
+                  onValueChange={(v) => {
+                    if (v === "custom") return;
+                    setForm((f) => ({ ...f, scenario_type: v }));
+                  }}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="选择预设类型标识" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="case_reasoning">案件推理（case_reasoning）</SelectItem>
+                    <SelectItem value="social_opinion">舆情推演（social_opinion）</SelectItem>
+                    <SelectItem value="world_cup_sim">世界杯叙事（world_cup_sim）</SelectItem>
+                    <SelectItem value="peer_review">论文审稿（peer_review）</SelectItem>
+                    <SelectItem value="three_kingdoms">三国演义（three_kingdoms）</SelectItem>
+                    <SelectItem value="custom">自定义（不修改上方输入）</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs text-muted-foreground">描述（可选）</label>
+                <Input
+                  placeholder="描述"
+                  value={form.description}
+                  onChange={(e) => setForm({ ...form, description: e.target.value })}
+                />
+              </div>
+              <Button onClick={handleCreate} className="w-full bg-emerald-600 hover:bg-emerald-700 text-white">
+                创建
+              </Button>
+            </div>
+            </DialogContent>
+          </Dialog>
+        </div>
+      </div>
 
-          {/* 右：选中场景详情 + 子资源 */}
-          <div className="col-span-12 lg:col-span-8 space-y-margin">
-            {!selected ? (
-              <Card>
-                <CardContent>
-                  <EmptyState
-                    icon="touch_app"
-                    title="请在左侧选择一个场景"
-                    description="然后即可查看 / 编辑 / 校验 / 发布该场景及其 5 类子资源。"
-                  />
-                </CardContent>
-              </Card>
-            ) : detailQuery.isLoading ? (
-              <Card>
-                <CardContent>
-                  <Spinner label="加载场景详情…" />
-                </CardContent>
-              </Card>
-            ) : (
-              <>
+      {editorOpen && subEditOpen ? (
+        <div className="fixed inset-0 z-40 bg-black/80" aria-hidden />
+      ) : null}
+      <Dialog open={editorOpen} onOpenChange={handleEditorDialogOpenChange} modal={!subEditOpen}>
+        <DialogContent
+          className="max-w-5xl"
+          onPointerDownOutside={(e) => {
+            if (subEditOpen) e.preventDefault();
+          }}
+          onInteractOutside={(e) => {
+            if (subEditOpen) e.preventDefault();
+          }}
+          onEscapeKeyDown={(e) => {
+            if (subEditOpen) {
+              e.preventDefault();
+              dismissSubEdit();
+            }
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>
+              场景子资源编辑
+              {activeScenario ? (
+                <span className="text-xs text-muted-foreground ml-2 font-normal">
+                  {activeScenario.display_name} ({activeScenario.scenario_type})
+                </span>
+              ) : null}
+            </DialogTitle>
+          </DialogHeader>
+
+          {resourceLoading ? (
+            <div className="flex justify-center py-16">
+              <Loader2 className="w-6 h-6 animate-spin text-emerald-500" />
+            </div>
+          ) : (
+            <Tabs value={editorResourceTab} onValueChange={setEditorResourceTab}>
+              <TabsList className="grid grid-cols-5 w-full">
+                <TabsTrigger value="roles">角色</TabsTrigger>
+                <TabsTrigger value="rules">规则</TabsTrigger>
+                <TabsTrigger value="interactions">互动模板</TabsTrigger>
+                <TabsTrigger value="graph">图谱策略</TabsTrigger>
+                <TabsTrigger value="reports">报告模板</TabsTrigger>
+              </TabsList>
+
+              <TabsContent value="roles" className="space-y-3 max-h-[60vh] overflow-y-auto pr-1">
                 <Card>
-                  <CardHeader>
-                    <CardTitle>
-                      <IconSymbol name="info" size={18} className="text-primary" />
-                      {detailQuery.data?.name ?? selected.name}
-                    </CardTitle>
-                    <div className="flex items-center gap-stack-sm">
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => validateMutation.mutate()}
-                        disabled={validateMutation.isPending}
-                      >
-                        <IconSymbol name="check_circle" size={14} />
-                        Validate
-                      </Button>
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        onClick={() => {
-                          if (window.confirm("发布当前场景版本？已运行的 run 不受影响。")) {
-                            publishMutation.mutate();
-                          }
-                        }}
-                        disabled={publishMutation.isPending}
-                      >
-                        <IconSymbol name="rocket_launch" size={14} />
-                        Publish
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setShowEdit(true)}
-                      >
-                        <IconSymbol name="edit" size={14} />
-                        编辑
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="text-error hover:bg-error-container/30"
-                        onClick={() => {
-                          if (window.confirm(`删除场景「${selected.name}」？`)) {
-                            deleteMutation.mutate();
-                          }
-                        }}
-                      >
-                        <IconSymbol name="delete" size={14} />
-                      </Button>
+                  <CardContent className="p-3 space-y-2">
+                    <div className="text-xs text-muted-foreground">新增角色模板</div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <Input
+                        placeholder="role_type"
+                        value={roleForm.role_type}
+                        onChange={(e) => setRoleForm((prev) => ({ ...prev, role_type: e.target.value }))}
+                      />
+                      <Input
+                        placeholder="display_name"
+                        value={roleForm.display_name}
+                        onChange={(e) => setRoleForm((prev) => ({ ...prev, display_name: e.target.value }))}
+                      />
                     </div>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-stack-md font-body-sm text-body-sm">
-                      <KV label="scenario_type" value={selected.scenario_type} mono />
-                      <KV label="version" value={`v${selected.version_no}`} mono />
-                      <KV label="status" value={selected.status} />
-                      <KV label="enabled" value={String(selected.enabled)} />
-                    </div>
-                    {selected.description && (
-                      <p className="mt-stack-sm font-body-sm text-body-sm text-on-surface-variant">
-                        {selected.description}
-                      </p>
-                    )}
-                    {validateResult && (
-                      <div
-                        className={cn(
-                          "mt-stack-md p-stack-sm rounded border",
-                          validateResult.ok
-                            ? "border-secondary/40 bg-secondary-container/10"
-                            : "border-error/40 bg-error-container/10",
-                        )}
-                      >
-                        <div className="flex items-center gap-1.5">
-                          <IconSymbol
-                            name={validateResult.ok ? "check_circle" : "error"}
-                            size={16}
-                            className={validateResult.ok ? "text-secondary-fixed" : "text-error"}
-                          />
-                          <span className="font-h2 text-body-sm">
-                            {validateResult.ok ? "校验通过" : "校验失败"}
-                          </span>
-                        </div>
-                        {validateResult.message && (
-                          <p className="mt-1 font-body-sm text-[12px] text-on-surface-variant">
-                            {validateResult.message}
-                          </p>
-                        )}
-                        {validateResult.field_errors && (
-                          <CodeBlock language="json" className="mt-2 text-[11px] max-h-48">
-                            {JSON.stringify(validateResult.field_errors, null, 2)}
-                          </CodeBlock>
-                        )}
-                      </div>
-                    )}
-                    {detailQuery.data?.config_json && (
-                      <details className="mt-stack-md">
-                        <summary className="cursor-pointer font-label-caps text-[11px] text-outline">
-                          config_json
-                        </summary>
-                        <CodeBlock language="json" className="mt-1 text-[11px] max-h-72">
-                          {JSON.stringify(detailQuery.data.config_json, null, 2)}
-                        </CodeBlock>
-                      </details>
-                    )}
+                    <Textarea
+                      rows={4}
+                      placeholder="entity_match_rules JSON"
+                      value={roleForm.entity_match_rules}
+                      onChange={(e) => setRoleForm((prev) => ({ ...prev, entity_match_rules: e.target.value }))}
+                    />
+                    <Textarea
+                      rows={4}
+                      placeholder="config_json JSON"
+                      value={roleForm.config_json}
+                      onChange={(e) => setRoleForm((prev) => ({ ...prev, config_json: e.target.value }))}
+                    />
+                    <Button type="button" size="sm" onClick={() => void handleCreateRole()}>
+                      新增角色模板
+                    </Button>
                   </CardContent>
                 </Card>
 
-                {/* 5 子资源 Tabs */}
-                <Tabs defaultValue="roles">
-                  <TabsList className="overflow-x-auto">
-                    {SUB_RESOURCES.map((r) => (
-                      <TabsTrigger key={r.key} value={r.key}>
-                        <IconSymbol name={r.icon} size={14} className="mr-1" />
-                        {r.label}
-                      </TabsTrigger>
-                    ))}
-                  </TabsList>
-                  {SUB_RESOURCES.map((r) => (
-                    <TabsContent key={r.key} value={r.key}>
-                      <SubResourcePanel scenarioId={selected.id} kind={r} />
-                    </TabsContent>
-                  ))}
-                </Tabs>
-              </>
-            )}
-          </div>
-        </div>
-      </div>
+                {roles.map((item) => (
+                  <Card key={item.id}>
+                    <CardContent className="p-3 flex items-center gap-2">
+                      <div className="flex-1 min-w-0">
+                        <div className="font-medium text-sm">{item.display_name}</div>
+                        <div className="text-xs text-muted-foreground font-mono">{item.role_type}</div>
+                      </div>
+                      <Button type="button" variant="ghost" size="icon" className="h-7 w-7" onClick={() => openSubEditRole(item)}>
+                        <Pencil className="w-3.5 h-3.5" />
+                      </Button>
+                      <Button type="button" variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-destructive" onClick={() => void handleDeleteRole(item)}>
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </Button>
+                    </CardContent>
+                  </Card>
+                ))}
+              </TabsContent>
 
-      <ScenarioEditDialog
-        open={showCreate}
-        onOpenChange={setShowCreate}
-        mode="create"
-        onDone={() => {
-          setShowCreate(false);
-          qc.invalidateQueries({ queryKey: ["scenarios"] });
-        }}
-      />
-      <ScenarioEditDialog
-        open={showEdit}
-        onOpenChange={setShowEdit}
-        mode="edit"
-        scenario={detailQuery.data ?? selected ?? undefined}
-        onDone={() => {
-          setShowEdit(false);
-          qc.invalidateQueries({ queryKey: ["scenarios"] });
-          qc.invalidateQueries({ queryKey: ["scenarios", selected?.id, "detail"] });
-        }}
-      />
-    </>
-  );
-}
+              <TabsContent value="rules" className="space-y-3 max-h-[60vh] overflow-y-auto pr-1">
+                <Card>
+                  <CardContent className="p-3 space-y-2">
+                    <div className="text-xs text-muted-foreground">新增规则配置</div>
+                    <Textarea
+                      rows={6}
+                      placeholder="config_json JSON"
+                      value={ruleForm.config_json}
+                      onChange={(e) => setRuleForm({ config_json: e.target.value })}
+                    />
+                    <Button type="button" size="sm" onClick={() => void handleCreateRule()}>
+                      新增规则配置
+                    </Button>
+                  </CardContent>
+                </Card>
 
-/* ============ ScenarioEditDialog ============ */
+                {rules.map((item) => (
+                  <Card key={item.id} id={`subresource-rule-${item.id}`} className="scroll-mt-2">
+                    <CardContent className="p-3 flex items-center gap-2">
+                      <div className="flex-1 min-w-0">
+                        <div className="font-medium text-sm">规则配置</div>
+                        <div className="text-xs text-muted-foreground font-mono">{item.id}</div>
+                      </div>
+                      <Button type="button" variant="ghost" size="icon" className="h-7 w-7" onClick={() => openSubEditRule(item)}>
+                        <Pencil className="w-3.5 h-3.5" />
+                      </Button>
+                      <Button type="button" variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-destructive" onClick={() => void handleDeleteRule(item)}>
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </Button>
+                    </CardContent>
+                  </Card>
+                ))}
+              </TabsContent>
 
-function ScenarioEditDialog({
-  open,
-  onOpenChange,
-  mode,
-  scenario,
-  onDone,
-}: {
-  open: boolean;
-  onOpenChange: (o: boolean) => void;
-  mode: "create" | "edit";
-  scenario?: ScenarioDefinition;
-  onDone: () => void;
-}) {
-  const { toast } = useToast();
-  const [scenarioType, setScenarioType] = useState(scenario?.scenario_type ?? "");
-  const [name, setName] = useState(scenario?.name ?? "");
-  const [description, setDescription] = useState(scenario?.description ?? "");
-  const [enabled, setEnabled] = useState(scenario?.enabled ?? true);
-  const [configText, setConfigText] = useState(
-    scenario?.config_json ? JSON.stringify(scenario.config_json, null, 2) : "",
-  );
-  const configHandle = useRef<JsonEditorHandle | null>(null);
-
-  useMemo(() => {
-    if (open) {
-      setScenarioType(scenario?.scenario_type ?? "");
-      setName(scenario?.name ?? "");
-      setDescription(scenario?.description ?? "");
-      setEnabled(scenario?.enabled ?? true);
-      setConfigText(
-        scenario?.config_json ? JSON.stringify(scenario.config_json, null, 2) : "",
-      );
-    }
-  }, [open, scenario]);
-
-  const mutation = useMutation({
-    mutationFn: () => {
-      let configJson: Record<string, unknown> | undefined;
-      try {
-        const parsed = configHandle.current?.parse();
-        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-          configJson = parsed as Record<string, unknown>;
-        }
-      } catch (err) {
-        throw new Error(`config_json: ${(err as Error).message}`);
-      }
-      if (mode === "create") {
-        const payload: ScenarioCreateRequest = {
-          scenario_type: scenarioType.trim(),
-          name: name.trim(),
-          description: description.trim() || undefined,
-          enabled,
-          config_json: configJson,
-        };
-        return scenariosApi.createScenario(payload);
-      } else {
-        if (!scenario) throw new Error("no scenario");
-        const payload: ScenarioUpdateRequest = {
-          name: name.trim(),
-          description: description.trim() || undefined,
-          enabled,
-          config_json: configJson,
-        };
-        return scenariosApi.updateScenario(scenario.id, payload);
-      }
-    },
-    onSuccess: () => {
-      toast({ title: mode === "create" ? "已创建" : "已保存", variant: "success" });
-      onDone();
-    },
-    onError: (e) => toastErr(toast, "保存失败", e),
-  });
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>
-            <IconSymbol name="view_quilt" size={18} className="mr-1.5 align-middle" />
-            {mode === "create" ? "新建场景" : "编辑场景"}
-          </DialogTitle>
-        </DialogHeader>
-        <div className="space-y-stack-md max-h-[60vh] overflow-y-auto pr-1">
-          <div className="grid grid-cols-2 gap-stack-md">
-            <div className="space-y-1">
-              <Label>scenario_type（唯一）</Label>
-              <Input
-                value={scenarioType}
-                onChange={(e) => setScenarioType(e.target.value)}
-                disabled={mode === "edit"}
-                placeholder="如：case_reasoning / social_opinion"
-              />
-            </div>
-            <div className="space-y-1">
-              <Label>名称</Label>
-              <Input value={name} onChange={(e) => setName(e.target.value)} />
-            </div>
-          </div>
-          <div className="space-y-1">
-            <Label>描述</Label>
-            <Textarea
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              rows={2}
-            />
-          </div>
-          <div className="flex items-center gap-2">
-            <Switch checked={enabled} onCheckedChange={setEnabled} id="sc-enabled" />
-            <Label htmlFor="sc-enabled" className="cursor-pointer">
-              启用（项目创建时可见）
-            </Label>
-          </div>
-          <div className="space-y-1">
-            <Label>config_json</Label>
-            <JsonEditor
-              ref={configHandle}
-              value={configText}
-              onChange={setConfigText}
-              rows={10}
-              placeholder='{"some_setting": true}'
-            />
-          </div>
-        </div>
-        <DialogFooter>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            取消
-          </Button>
-          <Button
-            onClick={() => mutation.mutate()}
-            disabled={
-              !name.trim() || (mode === "create" && !scenarioType.trim()) || mutation.isPending
-            }
-          >
-            {mutation.isPending ? <Spinner /> : "保存"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-/* ============ SubResourcePanel ============ */
-
-function SubResourcePanel({
-  scenarioId,
-  kind,
-}: {
-  scenarioId: ID;
-  kind: (typeof SUB_RESOURCES)[number];
-}) {
-  const qc = useQueryClient();
-  const { toast } = useToast();
-  const api = subApi[kind.key];
-  const [showEdit, setShowEdit] = useState(false);
-  const [editTarget, setEditTarget] = useState<GenericSubRecord | null>(null);
-
-  const query = useQuery({
-    queryKey: ["scenarios", scenarioId, kind.key],
-    queryFn: () => api.list(scenarioId),
-  });
-
-  const deleteMutation = useMutation({
-    mutationFn: (id: ID) => api.delete(scenarioId, id),
-    onSuccess: () => {
-      toast({ title: "已删除", variant: "success" });
-      qc.invalidateQueries({ queryKey: ["scenarios", scenarioId, kind.key] });
-    },
-    onError: (e) => toastErr(toast, "删除失败", e),
-  });
-
-  const items = query.data ?? [];
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          <IconSymbol name={kind.icon} size={18} className="text-primary" />
-          {kind.label} · {items.length}
-        </CardTitle>
-        <Button
-          variant="primary"
-          size="sm"
-          onClick={() => {
-            setEditTarget(null);
-            setShowEdit(true);
-          }}
-        >
-          <IconSymbol name="add" size={14} />
-          新增
-        </Button>
-      </CardHeader>
-      <CardContent>
-        <p className="font-body-sm text-[12px] text-outline mb-stack-sm">{kind.description}</p>
-        {query.isLoading ? (
-          <Spinner />
-        ) : items.length === 0 ? (
-          <EmptyState
-            icon={kind.icon}
-            title={`尚无${kind.label}`}
-            description="新增第一条配置；可使用 JSON 编辑器编辑详细 config。"
-          />
-        ) : (
-          <ul className="space-y-1.5">
-            {items.map((it) => {
-              const enabled = (it.enabled as boolean | undefined) ?? true;
-              const name = String(it[kind.nameField] ?? "(未命名)");
-              const description =
-                (it.description as string | undefined) ??
-                (it.display_name as string | undefined) ??
-                "";
-              return (
-                <li
-                  key={it.id}
-                  className="flex items-start gap-stack-sm p-stack-sm rounded border border-outline-variant/30 bg-surface-container/40"
-                >
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <Badge variant="primary">{name}</Badge>
-                      <Badge variant={enabled ? "success" : "outline"}>
-                        {enabled ? "on" : "off"}
-                      </Badge>
-                      {it.position != null && (
-                        <Badge variant="outline">#{String(it.position)}</Badge>
-                      )}
+              <TabsContent value="interactions" className="space-y-3 max-h-[60vh] overflow-y-auto pr-1">
+                <Card>
+                  <CardContent className="p-3 space-y-2">
+                    <div className="text-xs text-muted-foreground">新增互动模板</div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <Input
+                        placeholder="template_code"
+                        value={interactionForm.template_code}
+                        onChange={(e) => setInteractionForm((prev) => ({ ...prev, template_code: e.target.value }))}
+                      />
+                      <Input
+                        placeholder="display_name"
+                        value={interactionForm.display_name}
+                        onChange={(e) => setInteractionForm((prev) => ({ ...prev, display_name: e.target.value }))}
+                      />
                     </div>
-                    {description && (
-                      <p className="font-body-sm text-[12px] text-on-surface-variant mt-1 line-clamp-2">
-                        {description}
-                      </p>
-                    )}
-                  </div>
-                  <div className="inline-flex items-center gap-1">
+                    <Textarea
+                      rows={5}
+                      placeholder="config_json JSON（可留空，保存为 {}）"
+                      value={interactionForm.config_json}
+                      onChange={(e) => setInteractionForm((prev) => ({ ...prev, config_json: e.target.value }))}
+                    />
+                    <p className="text-[10px] text-muted-foreground leading-snug">
+                      留空或只含空格/换行会按空对象 <span className="font-mono">{"{}"}</span> 提交，与后端默认一致。
+                    </p>
                     <Button
+                      type="button"
                       size="sm"
-                      variant="ghost"
-                      onClick={() => {
-                        setEditTarget(it);
-                        setShowEdit(true);
-                      }}
-                      title="编辑"
+                      disabled={interactionCreateBusy}
+                      onClick={() => void handleCreateInteraction()}
                     >
-                      <IconSymbol name="edit" size={14} />
+                      {interactionCreateBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+                      新增互动模板
                     </Button>
+                  </CardContent>
+                </Card>
+
+                {interactions.length === 0 && (
+                  <p className="text-xs text-muted-foreground text-center py-2 border border-dashed border-border rounded-md">
+                    暂无模板。请填写 <span className="font-mono">template_code</span> 与
+                    <span className="font-mono"> display_name</span> 后点「新增互动模板」。与「规则」不同，此处须填编码与名称；成功后会自动滚到对应条目。
+                  </p>
+                )}
+                {interactions.map((item) => (
+                  <Card key={item.id} id={`subresource-interaction-${item.id}`} className="scroll-mt-2">
+                    <CardContent className="p-3 flex items-center gap-2">
+                      <div className="flex-1 min-w-0">
+                        <div className="font-medium text-sm">{item.display_name}</div>
+                        <div className="text-xs text-muted-foreground font-mono">{item.template_code}</div>
+                      </div>
+                      <Button type="button" variant="ghost" size="icon" className="h-7 w-7" onClick={() => openSubEditInteraction(item)}>
+                        <Pencil className="w-3.5 h-3.5" />
+                      </Button>
+                      <Button type="button" variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-destructive" onClick={() => void handleDeleteInteraction(item)}>
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </Button>
+                    </CardContent>
+                  </Card>
+                ))}
+              </TabsContent>
+
+              <TabsContent value="graph" className="space-y-3 max-h-[60vh] overflow-y-auto pr-1">
+                <Card>
+                  <CardContent className="p-3 space-y-2">
+                    <div className="text-xs text-muted-foreground">新增图谱策略</div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <Input
+                        placeholder="policy_code"
+                        value={graphPolicyForm.policy_code}
+                        onChange={(e) => setGraphPolicyForm((prev) => ({ ...prev, policy_code: e.target.value }))}
+                      />
+                      <Input
+                        placeholder="display_name"
+                        value={graphPolicyForm.display_name}
+                        onChange={(e) => setGraphPolicyForm((prev) => ({ ...prev, display_name: e.target.value }))}
+                      />
+                    </div>
+                    <Textarea
+                      rows={5}
+                      placeholder="config_json JSON（可留空，保存为 {}）"
+                      value={graphPolicyForm.config_json}
+                      onChange={(e) => setGraphPolicyForm((prev) => ({ ...prev, config_json: e.target.value }))}
+                    />
+                    <p className="text-[10px] text-muted-foreground leading-snug">
+                      留空或只含空格/换行会按空对象 <span className="font-mono">{"{}"}</span> 提交，与后端默认一致。
+                    </p>
                     <Button
+                      type="button"
                       size="sm"
-                      variant="ghost"
-                      className="text-error hover:bg-error-container/30"
-                      onClick={() => {
-                        if (window.confirm(`删除「${name}」？`)) {
-                          deleteMutation.mutate(it.id);
-                        }
-                      }}
-                      title="删除"
+                      disabled={graphCreateBusy}
+                      onClick={() => void handleCreateGraphPolicy()}
                     >
-                      <IconSymbol name="delete" size={14} />
+                      {graphCreateBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+                      新增图谱策略
                     </Button>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </CardContent>
-      <SubResourceEditDialog
-        open={showEdit}
-        onOpenChange={setShowEdit}
-        scenarioId={scenarioId}
-        kind={kind}
-        item={editTarget ?? undefined}
-        onDone={() => {
-          setShowEdit(false);
-          setEditTarget(null);
-          qc.invalidateQueries({ queryKey: ["scenarios", scenarioId, kind.key] });
-        }}
-      />
-    </Card>
-  );
-}
+                  </CardContent>
+                </Card>
 
-function SubResourceEditDialog({
-  open,
-  onOpenChange,
-  scenarioId,
-  kind,
-  item,
-  onDone,
-}: {
-  open: boolean;
-  onOpenChange: (o: boolean) => void;
-  scenarioId: ID;
-  kind: (typeof SUB_RESOURCES)[number];
-  item?: GenericSubRecord;
-  onDone: () => void;
-}) {
-  const { toast } = useToast();
-  const isEdit = !!item;
-  const [name, setName] = useState(String(item?.[kind.nameField] ?? ""));
-  const [description, setDescription] = useState(String(item?.description ?? ""));
-  const [enabled, setEnabled] = useState((item?.enabled as boolean | undefined) ?? true);
-  const [configText, setConfigText] = useState(
-    item?.config_json ? JSON.stringify(item.config_json, null, 2) : "",
-  );
-  const [matchRulesText, setMatchRulesText] = useState(
-    item?.entity_match_rules ? JSON.stringify(item.entity_match_rules, null, 2) : "",
-  );
-  const configHandle = useRef<JsonEditorHandle | null>(null);
-  const matchRulesHandle = useRef<JsonEditorHandle | null>(null);
+                {graphPolicies.length === 0 && (
+                  <p className="text-xs text-muted-foreground text-center py-2 border border-dashed border-border rounded-md">
+                    暂无策略。请填写 <span className="font-mono">policy_code</span> 与
+                    <span className="font-mono"> display_name</span> 后点「新增图谱策略」。
+                  </p>
+                )}
+                {graphPolicies.map((item) => (
+                  <Card key={item.id} id={`subresource-graph-${item.id}`} className="scroll-mt-2">
+                    <CardContent className="p-3 flex items-center gap-2">
+                      <div className="flex-1 min-w-0">
+                        <div className="font-medium text-sm">{item.display_name}</div>
+                        <div className="text-xs text-muted-foreground font-mono">{item.policy_code}</div>
+                      </div>
+                      <Button type="button" variant="ghost" size="icon" className="h-7 w-7" onClick={() => openSubEditGraph(item)}>
+                        <Pencil className="w-3.5 h-3.5" />
+                      </Button>
+                      <Button type="button" variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-destructive" onClick={() => void handleDeleteGraphPolicy(item)}>
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </Button>
+                    </CardContent>
+                  </Card>
+                ))}
+              </TabsContent>
 
-  // dialog 打开时同步表单
-  useMemo(() => {
-    if (open) {
-      setName(String(item?.[kind.nameField] ?? ""));
-      setDescription(String(item?.description ?? ""));
-      setEnabled((item?.enabled as boolean | undefined) ?? true);
-      setConfigText(item?.config_json ? JSON.stringify(item.config_json, null, 2) : "");
-      setMatchRulesText(
-        item?.entity_match_rules ? JSON.stringify(item.entity_match_rules, null, 2) : "",
-      );
-    }
-  }, [open, item, kind.nameField]);
+              <TabsContent value="reports" className="space-y-3 max-h-[60vh] overflow-y-auto pr-1">
+                <Card>
+                  <CardContent className="p-3 space-y-2">
+                    <div className="text-xs text-muted-foreground">新增报告模板</div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <Input
+                        placeholder="template_code"
+                        value={reportTemplateForm.template_code}
+                        onChange={(e) => setReportTemplateForm((prev) => ({ ...prev, template_code: e.target.value }))}
+                      />
+                      <Input
+                        placeholder="display_name"
+                        value={reportTemplateForm.display_name}
+                        onChange={(e) => setReportTemplateForm((prev) => ({ ...prev, display_name: e.target.value }))}
+                      />
+                    </div>
+                    <Textarea
+                      rows={5}
+                      placeholder="config_json JSON（可留空，保存为 {}）"
+                      value={reportTemplateForm.config_json}
+                      onChange={(e) => setReportTemplateForm((prev) => ({ ...prev, config_json: e.target.value }))}
+                    />
+                    <p className="text-[10px] text-muted-foreground leading-snug">
+                      留空或只含空格/换行会按空对象 <span className="font-mono">{"{}"}</span> 提交，与后端默认一致。
+                    </p>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={reportCreateBusy}
+                      onClick={() => void handleCreateReportTemplate()}
+                    >
+                      {reportCreateBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+                      新增报告模板
+                    </Button>
+                  </CardContent>
+                </Card>
 
-  const showMatchRules = kind.key === "roles";
-
-  const api = subApi[kind.key];
-
-  const mutation = useMutation({
-    mutationFn: () => {
-      let configJson: unknown;
-      try {
-        configJson = configHandle.current?.parse();
-      } catch (err) {
-        throw new Error(`config_json: ${(err as Error).message}`);
-      }
-      let entityMatchRules: unknown;
-      if (showMatchRules) {
-        try {
-          entityMatchRules = matchRulesHandle.current?.parse();
-        } catch (err) {
-          throw new Error(`entity_match_rules: ${(err as Error).message}`);
-        }
-      }
-
-      const payload: Record<string, unknown> = {
-        [kind.nameField]: name.trim(),
-        description: description.trim() || undefined,
-        enabled,
-      };
-      if (configJson !== undefined) payload.config_json = configJson;
-      if (showMatchRules && entityMatchRules !== undefined)
-        payload.entity_match_rules = entityMatchRules;
-
-      if (isEdit) {
-        return api.update(scenarioId, item!.id, payload);
-      } else {
-        return api.create(scenarioId, payload);
-      }
-    },
-    onSuccess: () => {
-      toast({ title: isEdit ? "已保存" : "已创建", variant: "success" });
-      onDone();
-    },
-    onError: (e) => toastErr(toast, "保存失败", e),
-  });
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>
-            <IconSymbol name={kind.icon} size={18} className="mr-1.5 align-middle" />
-            {isEdit ? `编辑${kind.label}` : `新增${kind.label}`}
-          </DialogTitle>
-        </DialogHeader>
-        <div className="space-y-stack-md max-h-[60vh] overflow-y-auto pr-1">
-          <div className="space-y-1">
-            <Label>{kind.nameField}</Label>
-            <Input value={name} onChange={(e) => setName(e.target.value)} disabled={isEdit} />
-          </div>
-          <div className="space-y-1">
-            <Label>描述</Label>
-            <Textarea
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              rows={2}
-            />
-          </div>
-          <div className="flex items-center gap-2">
-            <Switch checked={enabled} onCheckedChange={setEnabled} id="sub-enabled" />
-            <Label htmlFor="sub-enabled" className="cursor-pointer">
-              启用
-            </Label>
-          </div>
-          {showMatchRules && (
-            <div className="space-y-1">
-              <Label>entity_match_rules</Label>
-              <JsonEditor
-                ref={matchRulesHandle}
-                value={matchRulesText}
-                onChange={setMatchRulesText}
-                rows={6}
-                placeholder='{"entity_type": "person"}'
-              />
-            </div>
+                {reportTemplates.length === 0 && (
+                  <p className="text-xs text-muted-foreground text-center py-2 border border-dashed border-border rounded-md">
+                    暂无报告模板。请填写 <span className="font-mono">template_code</span> 与
+                    <span className="font-mono"> display_name</span> 后点「新增报告模板」。
+                  </p>
+                )}
+                {reportTemplates.map((item) => (
+                  <Card key={item.id} id={`subresource-report-${item.id}`} className="scroll-mt-2">
+                    <CardContent className="p-3 flex items-center gap-2">
+                      <div className="flex-1 min-w-0">
+                        <div className="font-medium text-sm">{item.display_name}</div>
+                        <div className="text-xs text-muted-foreground font-mono">{item.template_code}</div>
+                      </div>
+                      <Button type="button" variant="ghost" size="icon" className="h-7 w-7" onClick={() => openSubEditReport(item)}>
+                        <Pencil className="w-3.5 h-3.5" />
+                      </Button>
+                      <Button type="button" variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-destructive" onClick={() => void handleDeleteReportTemplate(item)}>
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </Button>
+                    </CardContent>
+                  </Card>
+                ))}
+              </TabsContent>
+            </Tabs>
           )}
-          <div className="space-y-1">
-            <Label>config_json</Label>
-            <JsonEditor
-              ref={configHandle}
-              value={configText}
-              onChange={setConfigText}
-              rows={8}
+        </DialogContent>
+      </Dialog>
+
+      {loading ? (
+        <div className="flex justify-center py-20">
+          <Loader2 className="w-6 h-6 animate-spin text-emerald-500" />
+        </div>
+      ) : scenarios.length === 0 ? (
+        <div className="text-center py-20 text-muted-foreground">
+          <Layers className="w-12 h-12 mx-auto mb-3 opacity-30" />
+          <p>暂无场景定义</p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <label className="text-xs text-muted-foreground inline-flex items-center gap-1.5">
+            <input
+              type="checkbox"
+              checked={allSelected}
+              onChange={(e) => toggleSelectAll(e.target.checked)}
+              className="h-3.5 w-3.5 rounded border-border bg-background"
             />
+            全选场景
+          </label>
+          {scenarios.map((s) => (
+            <Card key={s.id}>
+              <CardContent className="p-4 flex items-center gap-4">
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 mb-1 flex-wrap">
+                    <input
+                      type="checkbox"
+                      checked={selectedScenarioIds.includes(s.id)}
+                      onChange={(e) => toggleSelectOne(s.id, e.target.checked)}
+                      className="h-3.5 w-3.5 rounded border-border bg-background"
+                      title="加入批量删除"
+                    />
+                    <span className="font-medium">{s.display_name}</span>
+                    <Badge variant="outline" className="text-[10px] shrink-0 border-emerald-500/40 text-emerald-600 dark:text-emerald-400">
+                      {typeLabel(s.scenario_type)}
+                    </Badge>
+                    <span className="text-[10px] text-muted-foreground font-mono shrink-0">{s.scenario_type}</span>
+                    <Badge variant={scenarioStatusVariant(s)} className="text-[10px] shrink-0">
+                      {scenarioStatusLabel(s)}
+                    </Badge>
+                    <span className="text-[10px] text-muted-foreground font-mono shrink-0">v{s.version_no}</span>
+                  </div>
+                  {s.description && <p className="text-xs text-muted-foreground">{s.description}</p>}
+                  <div className="text-[10px] text-muted-foreground mt-1 font-mono">{formatDate(s.updated_at)}</div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <Button variant="ghost" size="icon" className="h-7 w-7" title="子资源编辑" onClick={() => openScenarioEditor(s)}>
+                    <Settings2 className="w-3.5 h-3.5" />
+                  </Button>
+                  <Button variant="ghost" size="icon" className="h-7 w-7" title="验证" onClick={() => handleValidate(s.id)}>
+                    <CheckCircle className="w-3.5 h-3.5" />
+                  </Button>
+                  <Button variant="ghost" size="icon" className="h-7 w-7" title="发布" onClick={() => handlePublish(s.id)}>
+                    <PublishIcon className="w-3.5 h-3.5" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                    title="删除"
+                    onClick={() => handleDelete(s.id)}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {subEditOpen &&
+        subEditKind &&
+        typeof document !== "undefined" &&
+        createPortal(
+        <div
+          className="fixed inset-0 z-[200] flex pointer-events-auto"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="subresource-edit-title"
+        >
+          <button
+            type="button"
+            className="absolute inset-0 z-0 bg-black/60 border-0 cursor-default"
+            onClick={() => {
+              if (!subEditBusy) dismissSubEdit();
+            }}
+            aria-label="关闭编辑"
+          />
+          <div className="relative z-10 ml-auto flex h-full w-full max-w-lg flex-col border-l border-emerald-500/35 bg-background shadow-2xl sm:max-w-xl animate-in slide-in-from-right-4 duration-200">
+            <div className="shrink-0 border-b border-border bg-gradient-to-b from-emerald-500/5 to-transparent px-4 py-3.5">
+              <h2 id="subresource-edit-title" className="text-sm font-semibold tracking-tight">
+                {subEditKind === "role" && "编辑角色模板"}
+                {subEditKind === "rule" && "编辑规则配置"}
+                {subEditKind === "interaction" && "编辑互动模板"}
+                {subEditKind === "graph" && "编辑图谱策略"}
+                {subEditKind === "report" && "编辑报告模板"}
+              </h2>
+              <p className="text-[11px] text-muted-foreground font-mono mt-1 leading-snug break-all">
+                {subEditKind === "rule" && "规则 id："}
+                {subEditKind === "role" && "role_type："}
+                {(subEditKind === "interaction" || subEditKind === "graph" || subEditKind === "report") && "编码（只读）："}
+                {dCodeReadonly}
+              </p>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-4">
+              {subEditKind === "role" && (
+                <>
+                  <div className="space-y-2">
+                    <Label htmlFor="subedit-display">显示名</Label>
+                    <Input
+                      id="subedit-display"
+                      value={dDisplayName}
+                      onChange={(e) => setDDisplayName(e.target.value)}
+                      className="h-9"
+                    />
+                  </div>
+                  <Separator />
+                  <JsonKeyValueOrRawEditor
+                    key={`${subEditId}-entity-rules`}
+                    id="subedit-entity"
+                    label="entity_match_rules"
+                    description="与实体匹配相关的规则对象。日常改键值即可；复杂结构可切到 JSON。"
+                    value={dEntityMatchRules}
+                    onChange={setDEntityMatchRules}
+                    rawMinRows={8}
+                  />
+                  <JsonKeyValueOrRawEditor
+                    key={`${subEditId}-role-config`}
+                    id="subedit-cfg-role"
+                    label="config_json"
+                    description="角色级扩展配置。键值适合简单项；与仿真强相关的嵌套建议用 JSON 精调。"
+                    value={dConfigJson}
+                    onChange={setDConfigJson}
+                    rawMinRows={8}
+                  />
+                </>
+              )}
+
+              {subEditKind === "rule" && subEditId && (
+                <JsonKeyValueOrRawEditor
+                  key={`${subEditId}-rule-config`}
+                  id="subedit-rule"
+                  label="config_json"
+                  description="单条规则配置。未添加任何键时等价于空对象；复杂内容请用 JSON 模式。"
+                  value={dConfigJson}
+                  onChange={setDConfigJson}
+                  rawMinRows={16}
+                />
+              )}
+
+              {(subEditKind === "interaction" || subEditKind === "graph" || subEditKind === "report") && (
+                <>
+                  <div className="space-y-2">
+                    <Label htmlFor="subedit-disp-ix">显示名</Label>
+                    <Input
+                      id="subedit-disp-ix"
+                      value={dDisplayName}
+                      onChange={(e) => setDDisplayName(e.target.value)}
+                      className="h-9"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>
+                      {subEditKind === "interaction" && "template_code（只读）"}
+                      {subEditKind === "graph" && "policy_code（只读）"}
+                      {subEditKind === "report" && "template_code（只读）"}
+                    </Label>
+                    <Input readOnly className="h-9 font-mono text-xs bg-muted/50" value={dCodeReadonly} />
+                  </div>
+                  {subEditId && (
+                    <JsonKeyValueOrRawEditor
+                      key={`${subEditId}-${subEditKind}-config`}
+                      id="subedit-cfg-ix"
+                      label="config_json"
+                      description="模板/策略的扩展配置；键值适合维护常用开关与参数。"
+                      value={dConfigJson}
+                      onChange={setDConfigJson}
+                      rawMinRows={12}
+                    />
+                  )}
+                </>
+              )}
+            </div>
+
+            <div className="shrink-0 border-t border-border bg-card px-3 py-3 flex justify-end gap-2">
+              <Button type="button" variant="outline" size="sm" onClick={dismissSubEdit} disabled={subEditBusy}>
+                取消
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                onClick={() => void submitSubEdit()}
+                disabled={subEditBusy}
+              >
+                {subEditBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+                保存
+              </Button>
+            </div>
           </div>
         </div>
-        <DialogFooter>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            取消
-          </Button>
-          <Button onClick={() => mutation.mutate()} disabled={!name.trim() || mutation.isPending}>
-            {mutation.isPending ? <Spinner /> : "保存"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-/* ============ helpers ============ */
-
-function KV({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
-  return (
-    <div>
-      <div className="font-label-caps text-label-caps text-outline">{label}</div>
-      <div
-        className={cn(
-          "text-on-surface break-all",
-          mono ? "font-data-mono text-[12px]" : "text-body-sm",
-        )}
-      >
-        {value}
-      </div>
+        , document.body
+        )
+        }
     </div>
   );
-}
-
-function toastErr(
-  toast: ReturnType<typeof useToast>["toast"],
-  title: string,
-  err: unknown,
-) {
-  toast({
-    title,
-    description: err instanceof ApiError ? err.message : (err as Error).message,
-    variant: "error",
-  });
 }

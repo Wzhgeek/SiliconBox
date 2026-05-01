@@ -1,32 +1,32 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter } from "react-router-dom";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { TooltipProvider, ToastProvider } from "@/components/ui";
-
+import { QueryClientProvider } from "@tanstack/react-query";
+import { queryClient } from "@/lib/query-client";
 import App from "./App";
+import { ThemeProvider } from "@/components/theme/ThemeProvider";
+import appFavicon from "./assets/logo/SS_logo.png";
 import "./index.css";
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 60_000,
-      retry: 1,
-      refetchOnWindowFocus: false,
-    },
-  },
-});
+{
+  const link = document.querySelector<HTMLLinkElement>("link[rel~='icon']");
+  if (link) {
+    link.href = appFavicon;
+    link.type = "image/png";
+  } else {
+    const el = document.createElement("link");
+    el.rel = "icon";
+    el.type = "image/png";
+    el.href = appFavicon;
+    document.head.appendChild(el);
+  }
+}
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <TooltipProvider delayDuration={200} skipDelayDuration={300}>
-        <ToastProvider>
-          <BrowserRouter>
-            <App />
-          </BrowserRouter>
-        </ToastProvider>
-      </TooltipProvider>
+      <ThemeProvider>
+        <App />
+      </ThemeProvider>
     </QueryClientProvider>
   </StrictMode>,
 );

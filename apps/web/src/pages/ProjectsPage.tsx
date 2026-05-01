@@ -1,237 +1,219 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import {
-  Button,
-  Card,
-  CardHeader,
-  CardTitle,
-  CardContent,
-  Badge,
-  Spinner,
-  EmptyState,
-  IconSymbol,
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-  DialogTrigger,
-  Input,
-  Textarea,
-  Label,
-  Select,
-  SelectTrigger,
-  SelectValue,
-  SelectContent,
-  SelectItem,
-  useToast,
-} from "@/components/ui";
-import { PlaceholderAppBar } from "@/components/layout";
-import { projects, scenarios, type ScenarioDefinition, type ProjectItem, ApiError } from "@/api";
+import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { Plus, Briefcase, Loader2, Trash2 } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "@/lib/api";
+import { formatDate } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Badge } from "@/components/ui/badge";
 
 export default function ProjectsPage() {
-  const qc = useQueryClient();
-  const { toast } = useToast();
-
-  const projectsQuery = useQuery({
+  const nav = useNavigate();
+  const queryClient = useQueryClient();
+  const { data: projects = [], isLoading } = useQuery({
     queryKey: ["projects"],
-    queryFn: () => projects.listProjects(undefined, 100),
+    queryFn: () => api.listProjects(),
   });
-
-  const scenariosQuery = useQuery({
-    queryKey: ["scenarios", "enabled"],
-    queryFn: () => scenarios.listScenarios(true),
+  const { data: scenarios = [] } = useQuery({
+    queryKey: ["scenarios"],
+    queryFn: () => api.listScenarios(),
   });
-
+  const [selectedProjectIds, setSelectedProjectIds] = useState<string[]>([]);
+  const [batchDeleting, setBatchDeleting] = useState(false);
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState({
-    name: "",
-    scenario_type: "",
-    description: "",
-  });
+  const [form, setForm] = useState({ name: "", scenario_type: "", description: "" });
 
-  const createMutation = useMutation({
-    mutationFn: () =>
-      projects.createProject({
-        name: form.name.trim(),
-        scenario_type: form.scenario_type,
-        description: form.description.trim() || undefined,
-      }),
-    onSuccess: (project) => {
-      toast({ title: "项目已创建", description: project.name, variant: "success" });
-      setOpen(false);
-      setForm({ name: "", scenario_type: "", description: "" });
-      qc.invalidateQueries({ queryKey: ["projects"] });
-    },
-    onError: (err) => {
-      toast({
-        title: "创建失败",
-        description: err instanceof ApiError ? err.message : String(err),
-        variant: "error",
-      });
-    },
-  });
+  const scenarioOptions = scenarios
+    .filter((item) => item.enabled)
+    .map((item) => ({ value: item.scenario_type, label: item.display_name || item.scenario_type }));
 
-  const enabledScenarios: ScenarioDefinition[] = scenariosQuery.data ?? [];
-  const projectsList: ProjectItem[] = projectsQuery.data ?? [];
+  useEffect(() => {
+    if (!scenarioOptions.length) return;
+    if (!scenarioOptions.some((item) => item.value === form.scenario_type)) {
+      setForm((prev) => ({ ...prev, scenario_type: scenarioOptions[0].value }));
+    }
+  }, [scenarioOptions, form.scenario_type]);
+
+  const handleCreate = async () => {
+    if (!form.name || !form.scenario_type) return;
+    await api.createProject(form);
+    setOpen(false);
+    setForm((prev) => ({ name: "", scenario_type: prev.scenario_type, description: "" }));
+    queryClient.invalidateQueries({ queryKey: ["projects"] });
+  };
+
+  const handleDelete = async (e: React.MouseEvent, id: string) => {
+    e.stopPropagation();
+    if (!confirm("确认删除？")) return;
+    await api.deleteProject(id);
+    setSelectedProjectIds((prev) => prev.filter((item) => item !== id));
+    queryClient.invalidateQueries({ queryKey: ["projects"] });
+  };
+
+  const allSelected = projects.length > 0 && projects.every((p) => selectedProjectIds.includes(p.id));
+
+  const toggleSelectAll = (checked: boolean) => {
+    if (checked) {
+      setSelectedProjectIds(projects.map((p) => p.id));
+    } else {
+      setSelectedProjectIds([]);
+    }
+  };
+
+  const toggleSelectOne = (projectId: string, checked: boolean) => {
+    setSelectedProjectIds((prev) => {
+      if (checked) return Array.from(new Set([...prev, projectId]));
+      return prev.filter((id) => id !== projectId);
+    });
+  };
+
+  const handleBatchDelete = async () => {
+    if (selectedProjectIds.length === 0) return;
+    if (!confirm(`确认批量删除 ${selectedProjectIds.length} 个项目吗？`)) return;
+    setBatchDeleting(true);
+    try {
+      for (const id of selectedProjectIds) {
+        await api.deleteProject(id);
+      }
+      setSelectedProjectIds([]);
+      queryClient.invalidateQueries({ queryKey: ["projects"] });
+    } finally {
+      setBatchDeleting(false);
+    }
+  };
+
+  const typeLabel = (t: string) => scenarios.find((s) => s.scenario_type === t)?.display_name ?? t;
 
   return (
-    <>
-      <PlaceholderAppBar title="Projects" />
-      <div className="p-margin space-y-margin">
-        <header className="flex justify-between items-end gap-stack-md">
-          <div>
-            <h1 className="font-h1 text-h1 text-on-surface tracking-tight">项目库</h1>
-            <p className="font-body-sm text-body-sm text-on-surface-variant mt-1">
-              基于已发布场景，从材料导入到仿真推演的全流程工作台。
-            </p>
-          </div>
+    <div className="p-6 max-w-5xl mx-auto">
+      <div className="flex items-center justify-between mb-6">
+        <div>
+          <h1 className="text-xl font-semibold">项目列表</h1>
+          <p className="text-sm text-muted-foreground mt-1">管理你的仿真推演项目</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={selectedProjectIds.length === 0 || batchDeleting}
+            onClick={() => { void handleBatchDelete(); }}
+          >
+            {batchDeleting ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : <Trash2 className="w-4 h-4 mr-1.5" />}
+            批量删除{selectedProjectIds.length > 0 ? `（${selectedProjectIds.length}）` : ""}
+          </Button>
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
-              <Button variant="primary" size="lg">
-                <IconSymbol name="add" size={18} />
-                新建项目
+              <Button size="sm" className="bg-emerald-600 hover:bg-emerald-700 text-white">
+                <Plus className="w-4 h-4 mr-1.5" /> 新建项目
               </Button>
             </DialogTrigger>
-            <DialogContent className="max-w-md">
-              <DialogHeader>
-                <DialogTitle>新建项目</DialogTitle>
-                <DialogDescription>
-                  请选择已启用的场景定义；后续将进入项目工作台执行抽取、Agent、仿真、报告等流程。
-                </DialogDescription>
-              </DialogHeader>
-              <form
-                className="space-y-stack-md"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!form.name.trim() || !form.scenario_type) return;
-                  createMutation.mutate();
-                }}
+            <DialogContent>
+            <DialogHeader><DialogTitle>创建新项目</DialogTitle></DialogHeader>
+            <div className="space-y-4 pt-2">
+              <Input
+                placeholder="项目名称"
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+              />
+              <Select value={form.scenario_type} onValueChange={(v) => setForm({ ...form, scenario_type: v })}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {scenarioOptions.map((t) => (
+                    <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {!scenarioOptions.length ? (
+                <p className="text-xs text-destructive">暂无可用场景，请先在“场景管理”中启用至少一个场景。</p>
+              ) : null}
+              <Input
+                placeholder="项目描述（可选）"
+                value={form.description}
+                onChange={(e) => setForm({ ...form, description: e.target.value })}
+              />
+              <Button
+                onClick={handleCreate}
+                disabled={!form.name || !form.scenario_type}
+                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white"
               >
-                <div className="space-y-1">
-                  <Label htmlFor="proj-name">项目名称</Label>
-                  <Input
-                    id="proj-name"
-                    value={form.name}
-                    onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                    placeholder="如：Alpha-Sim 主线推演 v1"
-                    required
-                    maxLength={120}
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor="proj-scenario">场景类型</Label>
-                  <Select
-                    value={form.scenario_type}
-                    onValueChange={(v) => setForm((f) => ({ ...f, scenario_type: v }))}
-                  >
-                    <SelectTrigger id="proj-scenario">
-                      <SelectValue placeholder={scenariosQuery.isLoading ? "加载中…" : "选择场景"} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {enabledScenarios.map((s) => (
-                        <SelectItem key={s.id} value={s.scenario_type}>
-                          {s.name} <span className="text-outline ml-1">· {s.scenario_type}</span>
-                        </SelectItem>
-                      ))}
-                      {enabledScenarios.length === 0 && !scenariosQuery.isLoading && (
-                        <div className="px-3 py-2 text-[12px] text-outline">
-                          暂无启用场景，请先到「Scenarios」配置并发布。
-                        </div>
-                      )}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor="proj-desc">描述（可选）</Label>
-                  <Textarea
-                    id="proj-desc"
-                    value={form.description}
-                    onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
-                    rows={3}
-                    maxLength={500}
-                  />
-                </div>
-                <DialogFooter>
-                  <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
-                    取消
-                  </Button>
-                  <Button
-                    type="submit"
-                    disabled={
-                      !form.name.trim() || !form.scenario_type || createMutation.isPending
-                    }
-                  >
-                    {createMutation.isPending ? <Spinner /> : "创建并进入"}
-                  </Button>
-                </DialogFooter>
-              </form>
+                创建
+              </Button>
+            </div>
             </DialogContent>
           </Dialog>
-        </header>
+        </div>
+      </div>
 
-        {projectsQuery.isLoading ? (
-          <Card>
-            <CardContent>
-              <Spinner label="加载项目列表…" />
-            </CardContent>
-          </Card>
-        ) : projectsList.length === 0 ? (
-          <Card>
-            <CardContent>
-              <EmptyState
-                icon="folder_open"
-                title="还没有项目"
-                description="点击右上角「新建项目」开始第一次推演。"
-                action={
-                  <Button variant="primary" onClick={() => setOpen(true)}>
-                    <IconSymbol name="add" size={18} />
-                    新建项目
-                  </Button>
-                }
-              />
-            </CardContent>
-          </Card>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-gutter">
-            {projectsList.map((p) => (
-              <Link key={p.id} to={`/projects/${p.id}`} className="group block">
-                <Card className="hover:border-primary/40 transition-colors h-full">
-                  <CardHeader>
-                    <div className="flex flex-col gap-1.5 min-w-0">
-                      <CardTitle className="truncate group-hover:text-primary transition-colors">
-                        {p.name}
-                      </CardTitle>
-                      <div className="flex items-center gap-2 text-[11px] text-outline font-data-mono">
-                        <span>{p.code}</span>
-                        <Badge variant="outline">{p.scenario_type}</Badge>
-                      </div>
-                    </div>
-                    <IconSymbol
-                      name="arrow_forward"
-                      size={20}
-                      className="text-outline group-hover:text-primary"
-                    />
-                  </CardHeader>
-                  <CardContent>
-                    <p className="font-body-sm text-body-sm text-on-surface-variant line-clamp-3 min-h-[3.6em]">
-                      {p.description || "（无描述）"}
-                    </p>
-                    <div className="mt-stack-md pt-stack-sm border-t border-outline-variant/30 flex items-center justify-between text-[11px] text-outline font-data-mono">
-                      <span>更新于 {new Date(p.updated_at).toLocaleString("zh-CN")}</span>
-                      <Badge variant={p.status === "active" ? "success" : "outline"}>
-                        {p.status}
+      {isLoading ? (
+        <div className="flex justify-center py-20">
+          <Loader2 className="w-6 h-6 animate-spin text-emerald-500" />
+        </div>
+      ) : projects.length === 0 ? (
+        <div className="text-center py-20 text-muted-foreground">
+          <Briefcase className="w-12 h-12 mx-auto mb-3 opacity-30" />
+          <p>暂无项目，点击右上角新建</p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <label className="text-xs text-muted-foreground inline-flex items-center gap-1.5">
+            <input
+              type="checkbox"
+              checked={allSelected}
+              onChange={(e) => toggleSelectAll(e.target.checked)}
+              className="h-3.5 w-3.5 rounded border-border bg-background"
+            />
+            全选项目
+          </label>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {projects.map((p) => (
+            <Card
+              key={p.id}
+              className="cursor-pointer hover:border-emerald-500/30 transition-colors group"
+              onClick={() => nav(`/projects/${p.id}`)}
+            >
+              <CardContent className="p-4">
+                <div className="flex items-start justify-between">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 mb-1">
+                      <input
+                        type="checkbox"
+                        checked={selectedProjectIds.includes(p.id)}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => toggleSelectOne(p.id, e.target.checked)}
+                        className="h-3.5 w-3.5 rounded border-border bg-background"
+                        title="加入批量删除"
+                      />
+                      <span className="font-medium truncate">{p.name}</span>
+                      <Badge variant="secondary" className="text-[10px] shrink-0">
+                        {typeLabel(p.scenario_type)}
                       </Badge>
                     </div>
-                  </CardContent>
-                </Card>
-              </Link>
-            ))}
+                    {p.description && (
+                      <p className="text-xs text-muted-foreground line-clamp-1">{p.description}</p>
+                    )}
+                    <div className="flex items-center gap-3 mt-2 text-[11px] text-muted-foreground font-mono">
+                      <span>{p.status}</span>
+                      <span>{formatDate(p.created_at)}</span>
+                    </div>
+                  </div>
+                  <Button
+                    variant="ghost" size="icon"
+                    className="opacity-0 group-hover:opacity-100 shrink-0 h-7 w-7 text-muted-foreground hover:text-destructive"
+                    onClick={(e) => handleDelete(e, p.id)}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
           </div>
-        )}
-      </div>
-    </>
+        </div>
+      )}
+    </div>
   );
 }
