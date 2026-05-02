@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
-import { Loader2, Network } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Loader2, Network, RotateCcw, X } from "lucide-react";
 import cytoscape from "cytoscape";
 import coseBilkent from "cytoscape-cose-bilkent";
 import type cytoscapeType from "cytoscape";
@@ -10,6 +10,8 @@ cytoscape.use(coseBilkent);
 import { type GraphData, type GraphNode, type GraphEdge } from "@/lib/api";
 import { cn, truncateText } from "@/lib/utils";
 import { useTheme } from "@/components/theme/ThemeProvider";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 
 /** 实体类型 → 颜色映射（尽量保持和 Next 版本一致的视觉风格） */
 const COLOR_MAP: Record<string, string> = {
@@ -111,6 +113,153 @@ const TYPE_LABEL: Record<string, string> = {
   resource: "资源",
 };
 
+/**
+ * 根据节点数量选择合适的 cose-bilkent 布局参数。
+ * 小图（<= 12）要避免节点挤在中心小区域：
+ * - 大幅提高 idealEdgeLength / nodeRepulsion 让节点在世界坐标里散开
+ * - 降低 gravity 让多连通分量不变得嵌套
+ * - 加大 tilingPadding 让多连通分量之间有充分间隙
+ */
+function chooseLayoutOptions(nodeCount: number): cytoscapeType.LayoutOptions {
+  if (nodeCount <= 12) {
+    return {
+      name: "cose-bilkent",
+      idealEdgeLength: 160,
+      nodeRepulsion: 12000,
+      gravity: 0.15,
+      gravityRange: 2.0,
+      gravityCompound: 0.8,
+      numIter: 3000,
+      tile: true,
+      tilingPaddingVertical: 30,
+      tilingPaddingHorizontal: 30,
+      randomize: true,
+      fit: true,
+      padding: 40,
+      animate: false,
+      nestingFactor: 0.1,
+    } as cytoscapeType.LayoutOptions;
+  }
+  if (nodeCount <= 30) {
+    return {
+      name: "cose-bilkent",
+      idealEdgeLength: 130,
+      nodeRepulsion: 8000,
+      gravity: 0.2,
+      numIter: 2500,
+      tile: true,
+      tilingPaddingVertical: 20,
+      tilingPaddingHorizontal: 20,
+      randomize: true,
+      fit: true,
+      padding: 36,
+      animate: false,
+    } as cytoscapeType.LayoutOptions;
+  }
+  if (nodeCount <= 200) {
+    return {
+      name: "cose-bilkent",
+      idealEdgeLength: 100,
+      nodeRepulsion: 4500,
+      gravity: 0.25,
+      numIter: 2500,
+      tile: true,
+      randomize: true,
+      fit: true,
+      padding: 32,
+      animate: false,
+    } as cytoscapeType.LayoutOptions;
+  }
+  // 大图：保持低迭代次数避免卡顿
+  return {
+    name: "cose-bilkent",
+    idealEdgeLength: 80,
+    nodeRepulsion: 6000,
+    gravity: 0.3,
+    numIter: 500,
+    tile: false,
+    randomize: false,
+    fit: true,
+    padding: 24,
+    animate: false,
+  } as cytoscapeType.LayoutOptions;
+}
+
+/**
+ * 布局运行结束后，在容器 reflow 稳定后再适配：
+ * - 先 cy.resize() 让 cytoscape 重读容器尺寸
+ * - fit 加大 padding（避免节点标签贴边）
+ * - center 保证居中
+ */
+function fitAndCenter(cy: cytoscapeType.Core, padding = 48) {
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      try {
+        cy.resize();
+        cy.fit(cy.elements(), padding);
+        cy.center();
+      } catch {
+        /* ignore */
+      }
+    });
+  });
+}
+
+/** Hover 卡片中：从 attrs 里抽取的保留字段（不再重复展示为 Properties） */
+const RESERVED_ATTR_KEYS = new Set<string>([
+  "summary",
+  "description",
+  "desc",
+  "content",
+  "created_at",
+  "createdAt",
+  "created",
+  "updated_at",
+  "updatedAt",
+  "labels",
+  "label",
+  "name",
+  "id",
+  "uuid",
+]);
+
+/** 将任意时间值转为可读字符串；失败时原样返回。 */
+function formatHoverTime(v: unknown): string {
+  if (v === null || v === undefined || v === "") return "—";
+  const d = new Date(v as string);
+  if (Number.isNaN(d.getTime())) return String(v);
+  return d.toLocaleString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+/** 将任意 attr 值转为字符串（用于 Properties 行）。 */
+function formatHoverValue(v: unknown): string {
+  if (v === null || v === undefined || v === "") return "N/A";
+  if (typeof v === "object") {
+    try {
+      return JSON.stringify(v);
+    } catch {
+      return String(v);
+    }
+  }
+  return String(v);
+}
+
+interface HoverState {
+  id: string;
+  label: string;
+  type: string;
+  attrs: Record<string, unknown>;
+  /** 相对 cy 容器的渲染坐标（px） */
+  rx: number;
+  ry: number;
+}
+
 function toNode(n: GraphNode) {
   return {
     data: {
@@ -163,8 +312,11 @@ export default function GraphView({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const cyRef = useRef<cytoscapeType.Core | null>(null);
   const positionsRef = useRef<Map<string, cytoscapeType.Position>>(new Map());
+  /** 第一次布局完成后节点坐标的快照：Reset 按钮据此恢复到初始视觉状态。 */
+  const initialPositionsRef = useRef<Map<string, cytoscapeType.Position> | null>(null);
   const initializedRef = useRef(false);
   const lastLayoutKeyRef = useRef<string | null>(null);
+  const [hovered, setHovered] = useState<HoverState | null>(null);
   const { theme } = useTheme();
   const isDark = theme === "dark";
   const stats = useMemo(() => {
@@ -205,21 +357,38 @@ export default function GraphView({
     cyRef.current = cy;
 
     // Ensure the graph repaints when container size changes (tabs/scroll/side panels).
+    // 只有尺寸显著变化时（如 tab 初次打开 0→520、侧边栏折叠）才 refit，
+    // 避免滚动条 / 微宽抖动触发 fit 打断用户当前视口。
     const el = containerRef.current;
+    let lastW = 0;
+    let lastH = 0;
+    let roRaf: number | null = null;
     const ro =
       typeof ResizeObserver !== "undefined"
         ? new ResizeObserver(() => {
-            try {
-              cy.resize();
-              cy.fit(undefined, 40);
-            } catch {
-              /* ignore */
-            }
+            if (roRaf !== null) return;
+            roRaf = requestAnimationFrame(() => {
+              roRaf = null;
+              if (!el) return;
+              const w = el.clientWidth;
+              const h = el.clientHeight;
+              if (w <= 0 || h <= 0) return;
+              const significant = Math.abs(w - lastW) > 24 || Math.abs(h - lastH) > 24;
+              lastW = w;
+              lastH = h;
+              try {
+                cy.resize();
+                if (significant) cy.fit(cy.elements(), 48);
+              } catch {
+                /* ignore */
+              }
+            });
           })
         : null;
     ro?.observe(el);
 
     return () => {
+      if (roRaf !== null) cancelAnimationFrame(roRaf);
       ro?.disconnect();
       cy.destroy();
       cyRef.current = null;
@@ -240,6 +409,7 @@ export default function GraphView({
       if (lastLayoutKeyRef.current !== k) {
         lastLayoutKeyRef.current = k;
         positionsRef.current.clear();
+        initialPositionsRef.current = null;
         initializedRef.current = false;
       }
     }
@@ -298,36 +468,35 @@ export default function GraphView({
     if (totalNodes > 200) {
       if (hasNewNodes) {
         initializedRef.current = true;
-        const layout = cy.layout({
-          name: "cose-bilkent",
-          idealEdgeLength: 80,
-          nodeRepulsion: 6000,
-          gravity: 0.3,
-          numIter: 500,
-          tile: false,
-          fit: true,
-        } as cytoscapeType.LayoutOptions);
+        try { cy.resize(); } catch { /* ignore */ }
+        const layout = cy.layout(chooseLayoutOptions(totalNodes));
         layout.run();
         cy.nodes().forEach((n) => {
           positionsRef.current.set(String(n.id()), n.position());
         });
+        fitAndCenter(cy, 48);
       }
     } else if (first || hasNewNodes) {
       initializedRef.current = true;
-      // cose-bilkent provides better layout quality than cose
-      const layout = cy.layout({
-        name: "cose-bilkent",
-        idealEdgeLength: 100,
-        nodeRepulsion: 4500,
-        gravity: 0.25,
-        numIter: 2500,
-        tile: true,
-        fit: true,
-      } as cytoscapeType.LayoutOptions);
+      // 先 resize 确保 cy 拿到当前容器尺寸，避免在 0×0 容器上布局
+      try { cy.resize(); } catch { /* ignore */ }
+      // 按节点数量选择参数：小图更散开，大图更紧凑
+      const layout = cy.layout(chooseLayoutOptions(totalNodes));
       layout.run();
       cy.nodes().forEach((n) => {
         positionsRef.current.set(String(n.id()), n.position());
       });
+      // 第一次布局结束后记录初始坐标快照，用于 Reset 按钮恢复
+      if (initialPositionsRef.current === null) {
+        const snap = new Map<string, cytoscapeType.Position>();
+        cy.nodes().forEach((n) => {
+          const p = n.position();
+          snap.set(String(n.id()), { x: p.x, y: p.y });
+        });
+        initialPositionsRef.current = snap;
+      }
+      // 布局运行完毕 → 下两帧容器 reflow 稳定 → 精确 fit + center
+      fitAndCenter(cy, 48);
 
       /* ── 分簇淡入动画 ── */
       /* 将每条新边与它的两个端点节点组成一个"簇"，同一簇的元素同时淡入。
@@ -402,7 +571,7 @@ export default function GraphView({
     const t = window.setTimeout(() => {
       try {
         cy.resize();
-        cy.fit(undefined, 40);
+        cy.fit(cy.elements(), 48);
       } catch {
         /* ignore */
       }
@@ -447,6 +616,76 @@ export default function GraphView({
     };
   }, [onTapNode]);
 
+  /**
+   * Hover 事件：指针进入节点时弹出知识卡片；离开 / 拖动 / 视口变动时关闭。
+   * 这里只更新 React state，不干预 tap 事件——因此「点击人物节点提升为 Agent」的
+   * 业务逻辑继续生效，互不冲突。
+   */
+  useEffect(() => {
+    const cy = cyRef.current;
+    if (!cy) return;
+    const onOver = (evt: cytoscapeType.EventObject) => {
+      const node = evt.target as cytoscapeType.NodeSingular;
+      const data = node.data() as {
+        id?: string;
+        type?: string;
+        label?: string;
+        attrs?: Record<string, unknown>;
+      };
+      if (!data?.id) return;
+      const rp = node.renderedPosition();
+      setHovered({
+        id: String(data.id),
+        type: String(data.type ?? ""),
+        label: String(data.label ?? ""),
+        attrs: (data.attrs as Record<string, unknown>) ?? {},
+        rx: rp.x,
+        ry: rp.y,
+      });
+    };
+    const onOut = () => setHovered(null);
+    const onViewport = () => setHovered(null);
+    cy.on("mouseover", "node", onOver);
+    cy.on("mouseout", "node", onOut);
+    cy.on("drag", "node", onOut);
+    cy.on("viewport", onViewport);
+    return () => {
+      cy.off("mouseover", "node", onOver);
+      cy.off("mouseout", "node", onOut);
+      cy.off("drag", "node", onOut);
+      cy.off("viewport", onViewport);
+    };
+  }, []);
+
+  /**
+   * 复位视图：若已有初始坐标快照，则把所有已知节点恢复到初始位置（新增节点保留当前位置），
+   * 然后居中 + 适配；否则仅做 fit。
+   */
+  const handleReset = useCallback(() => {
+    const cy = cyRef.current;
+    if (!cy) return;
+    setHovered(null);
+    const snap = initialPositionsRef.current;
+    if (snap && snap.size > 0) {
+      cy.batch(() => {
+        cy.nodes().forEach((n) => {
+          const p = snap.get(String(n.id()));
+          if (p) {
+            n.position({ x: p.x, y: p.y });
+            positionsRef.current.set(String(n.id()), { x: p.x, y: p.y });
+          }
+        });
+      });
+    }
+    try {
+      cy.resize();
+      cy.fit(cy.elements(), 48);
+      cy.center();
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
   return (
     <div className={cn("h-full min-h-0 flex flex-col", compact && "min-h-0")}>
       {!compact && (
@@ -473,6 +712,18 @@ export default function GraphView({
                   </span>
                 ))}
               </div>
+              <span className="mx-1 h-3 w-px bg-border" aria-hidden />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleReset}
+                title="复位视图：回到初始展示状态"
+                className="h-7 px-2 text-[11px] gap-1"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                复位视图
+              </Button>
             </div>
           )}
         </div>
@@ -488,6 +739,22 @@ export default function GraphView({
             otherwise cy may clear the DOM and cause React removeChild errors. */}
         <div ref={containerRef} className="absolute inset-0" />
 
+        {/* compact 模式无外部标题行，复位按钮浮在右上角 */}
+        {compact && graph !== null && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleReset}
+            title="复位视图"
+            className="absolute top-2 right-2 z-10 h-7 w-7 p-0 bg-card/90 backdrop-blur"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+          </Button>
+        )}
+
+        {hovered && <GraphHoverCard hovered={hovered} container={containerRef.current} onClose={() => setHovered(null)} />}
+
         {graph === null && (
           <div className="absolute inset-0 flex items-center justify-center">
             <div className="text-xs text-muted-foreground flex items-center gap-2">
@@ -497,6 +764,124 @@ export default function GraphView({
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/**
+ * 节点悬停知识卡片：结构参考产品规范的 Node Details 面板。
+ * - 位置跟随节点渲染坐标，越界时自动换到左侧 / 顶部。
+ * - pointer-events: none 防止触发 mouseout 抖动。
+ */
+function GraphHoverCard({
+  hovered,
+  container,
+  onClose,
+}: {
+  hovered: HoverState;
+  container: HTMLDivElement | null;
+  onClose: () => void;
+}) {
+  const CARD_W = 300;
+  const CARD_MAX_H = 420;
+  const OFFSET = 18;
+  const cw = container?.clientWidth ?? 0;
+  const ch = container?.clientHeight ?? 0;
+  // 优先右下；若超出容器则翻转到左 / 上
+  let left = hovered.rx + OFFSET;
+  if (left + CARD_W + 12 > cw) left = hovered.rx - OFFSET - CARD_W;
+  if (left < 8) left = 8;
+  let top = hovered.ry + OFFSET;
+  if (top + CARD_MAX_H + 12 > ch) top = Math.max(8, ch - CARD_MAX_H - 12);
+  if (top < 8) top = 8;
+
+  const typeLabel = TYPE_LABEL[hovered.type] || hovered.type || "节点";
+  const typeColor = COLOR_MAP[hovered.type] || "#6366f1";
+  const attrs = hovered.attrs || {};
+  const summary =
+    (attrs.summary as string | undefined) ||
+    (attrs.description as string | undefined) ||
+    (attrs.desc as string | undefined) ||
+    "";
+  const createdRaw = attrs.created_at ?? attrs.createdAt ?? attrs.created;
+  const propEntries = Object.entries(attrs).filter(([k]) => !RESERVED_ATTR_KEYS.has(k));
+
+  return (
+    <div
+      role="tooltip"
+      className="pointer-events-none absolute z-20 rounded-xl border border-border bg-popover text-popover-foreground shadow-lg animate-in fade-in-0 zoom-in-95 duration-100"
+      style={{ left, top, width: CARD_W, maxHeight: CARD_MAX_H }}
+    >
+      <div className="flex items-start justify-between gap-2 px-4 pt-3 pb-2 border-b border-border">
+        <div className="text-sm font-semibold">节点详情</div>
+        <div className="flex items-center gap-1.5">
+          <Badge
+            variant="secondary"
+            className="px-2 py-0 text-[10px] font-medium text-white border-transparent"
+            style={{ backgroundColor: typeColor }}
+          >
+            {typeLabel}
+          </Badge>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-sm text-muted-foreground hover:text-foreground opacity-60"
+            tabIndex={-1}
+            aria-hidden
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      <div className="px-4 py-3 space-y-3 overflow-y-auto" style={{ maxHeight: CARD_MAX_H - 56 }}>
+        <HoverField label="Name" value={hovered.label || "—"} mono={false} />
+        <HoverField label="UUID" value={hovered.id} mono />
+        <HoverField label="Created" value={formatHoverTime(createdRaw)} mono={false} />
+
+        {propEntries.length > 0 && (
+          <div className="pt-2 border-t border-border/70">
+            <div className="text-[11px] font-semibold text-muted-foreground mb-1.5">Properties</div>
+            <div className="space-y-1">
+              {propEntries.slice(0, 12).map(([k, v]) => (
+                <div key={k} className="grid grid-cols-[90px_1fr] gap-2 text-[11.5px] leading-snug">
+                  <div className="text-muted-foreground truncate" title={k}>{k}:</div>
+                  <div className="text-foreground break-words">{formatHoverValue(v)}</div>
+                </div>
+              ))}
+              {propEntries.length > 12 && (
+                <div className="text-[11px] text-muted-foreground">… 另有 {propEntries.length - 12} 项</div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {summary && (
+          <div className="pt-2 border-t border-border/70">
+            <div className="text-[11px] font-semibold text-muted-foreground mb-1.5">Summary</div>
+            <div className="text-[12px] leading-relaxed text-foreground/90 whitespace-pre-wrap break-words line-clamp-6">
+              {summary}
+            </div>
+          </div>
+        )}
+
+        <div className="pt-2 border-t border-border/70">
+          <div className="text-[11px] font-semibold text-muted-foreground mb-1.5">Labels</div>
+          <div className="flex flex-wrap gap-1.5">
+            <Badge variant="outline" className="text-[10px] font-medium px-2 py-0">实体</Badge>
+            <Badge variant="outline" className="text-[10px] font-medium px-2 py-0">{typeLabel}</Badge>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function HoverField({ label, value, mono }: { label: string; value: string; mono: boolean }) {
+  return (
+    <div className="grid grid-cols-[72px_1fr] gap-2 text-[11.5px] leading-snug">
+      <div className="text-muted-foreground">{label}:</div>
+      <div className={cn("text-foreground break-words", mono && "font-mono text-[11px]")}>{value}</div>
     </div>
   );
 }

@@ -37,7 +37,7 @@ export default function ProjectDetailPage() {
         <StepPanel steps={ctx.steps} />
 
         <Tabs value={ctx.activeTab} onValueChange={ctx.setActiveTab} className="flex-1 flex flex-col overflow-hidden">
-            <TabsList className="rounded-none border-b border-border bg-transparent px-6 h-9 justify-start gap-0">
+            <TabsList className="rounded-none border-b border-border bg-transparent px-6 h-9 justify-start gap-0 overflow-x-auto overflow-y-hidden flex-nowrap whitespace-nowrap w-full">
               <TabsTrigger value="overview" className="text-xs data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-b-2 data-[state=active]:border-emerald-500 rounded-none">概览</TabsTrigger>
               {(ctx.graph != null || ctx.steps.extract.status === "loading") && (
                 <TabsTrigger value="graph" className="text-xs data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-b-2 data-[state=active]:border-emerald-500 rounded-none">图谱</TabsTrigger>

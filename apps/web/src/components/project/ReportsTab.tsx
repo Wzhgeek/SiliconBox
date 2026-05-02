@@ -78,89 +78,43 @@ export function ReportsTab({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(320px,420px)_minmax(0,1fr)] gap-6">
-        <div className="min-w-0 h-[720px] overflow-hidden rounded-xl border border-border bg-card">
-          <div className="px-4 py-3 border-b border-border flex items-center justify-between gap-3">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(260px,320px)_minmax(0,1fr)] gap-6">
+        <div className="min-w-0 h-[clamp(520px,calc(100dvh-200px),900px)] overflow-hidden rounded-xl border border-border bg-card flex flex-col">
+          <div className="shrink-0 px-4 py-3 border-b border-border flex items-center justify-between gap-3">
             <div className="text-sm font-semibold">报告列表</div>
-            <div className="text-[11px] text-muted-foreground">{selectedReportId ? "已选择" : "请选择一份报告"}</div>
+            <div className="text-[11px] text-muted-foreground">{selectedReportId ? "已选择" : `共 ${reports.length} 份`}</div>
           </div>
-          <div className="h-full grid grid-rows-[260px_minmax(0,1fr)] min-h-0">
-            <div className="min-h-0 overflow-hidden border-b border-border">
-              <ScrollArea className="h-full pr-2">
-                <div className="p-3 space-y-2">
-                  {reports.map((r) => {
-                    const active = selectedReportId === r.id;
-                    return (
-                      <button key={r.id} onClick={() => { onSetSelectedReportId(r.id); onSetChatAnswer(null); onSetChatCitations([]); onSetChatHistory([]); }}
-                        className={cn("w-full text-left rounded-lg border px-3 py-2 transition-colors", active ? "border-emerald-500/40 bg-emerald-500/5" : "border-border hover:bg-secondary")}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="text-xs font-medium truncate">{r.title || r.report_type}</div>
-                            <div className="text-[10px] text-muted-foreground mt-0.5 flex flex-wrap items-center gap-1.5">
-                              <span>{formatDate(r.created_at)}</span><span>·</span>
-                              <span>{r.report_type === "simple" ? "简版" : "详版"}</span><span>·</span>
-                              <span>{getReportSourceMeta(r).label}</span>
-                            </div>
-                          </div>
-                          <div className="flex flex-col items-end gap-1 shrink-0">
-                            <Badge variant={r.status === "completed" ? "default" : "secondary"} className="text-[10px] shrink-0">{r.status}</Badge>
-                            <Badge variant="outline" className={cn("text-[10px] shrink-0", getReportSourceMeta(r).className)}>{getReportSourceMeta(r).short}</Badge>
-                          </div>
+          <ScrollArea className="flex-1 min-h-0 pr-2">
+            <div className="p-3 space-y-2">
+              {reports.map((r) => {
+                const active = selectedReportId === r.id;
+                return (
+                  <button key={r.id} onClick={() => { onSetSelectedReportId(r.id); onSetChatAnswer(null); onSetChatCitations([]); onSetChatHistory([]); }}
+                    className={cn("w-full text-left rounded-lg border px-3 py-2 transition-colors", active ? "border-emerald-500/40 bg-emerald-500/5" : "border-border hover:bg-secondary")}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium truncate">{r.title || r.report_type}</div>
+                        <div className="text-[10px] text-muted-foreground mt-0.5 flex flex-wrap items-center gap-1.5">
+                          <span>{formatDate(r.created_at)}</span><span>·</span>
+                          <span>{r.report_type === "simple" ? "简版" : "详版"}</span><span>·</span>
+                          <span>{getReportSourceMeta(r).label}</span>
                         </div>
-                      </button>
-                    );
-                  })}
-                  {reports.length === 0 && <div className="text-xs text-muted-foreground text-center py-10">暂无报告</div>}
-                </div>
-              </ScrollArea>
-            </div>
-
-            <div className="min-h-0 overflow-hidden flex flex-col">
-              <div className="shrink-0 px-4 py-3 border-b border-border flex items-center justify-between gap-2">
-                <div className="text-sm font-semibold">内容预览</div>
-                {selectedReportId && (
-                  <div className="flex items-center gap-2">
-                    <Button size="sm" variant="outline" onClick={() => onDownloadReport(selectedReportId, "md")}>下载 md</Button>
-                    <Button size="sm" variant="outline" onClick={() => onDownloadReport(selectedReportId, "json")}>下载 json</Button>
-                    <Button size="sm" variant="outline" onClick={() => onDownloadReport(selectedReportId, "pdf")}>下载 pdf</Button>
-                  </div>
-                )}
-              </div>
-              <ScrollArea className="h-full min-h-0 flex-1 pr-2">
-                <div className="p-4">
-                  {!selectedReportId ? (
-                    <div className="text-xs text-muted-foreground">选择左侧报告后，这里显示报告内容。</div>
-                  ) : (
-                    <div className="space-y-3">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <div className="text-sm font-semibold">{selectedReport?.title || selectedReport?.report_type || "报告"}</div>
-                        <Badge variant="outline" className={cn("text-[10px]", getReportSourceMeta(selectedReport).className)}>{getReportSourceMeta(selectedReport).label}</Badge>
-                        <Badge variant="secondary" className="text-[10px]">{selectedReport?.report_type === "simple" ? "简版" : "详版"}</Badge>
-                        <Badge variant="secondary" className="text-[10px]">模式 {reportMode}</Badge>
                       </div>
-                      <div className="rounded-lg border border-border/80 bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground leading-relaxed">
-                        {REPORT_TYPE_OPTIONS.find((opt) => opt.value === selectedReport?.report_type)?.hint} {getReportSourceMeta(selectedReport).description}
+                      <div className="flex flex-col items-end gap-1 shrink-0">
+                        <Badge variant={r.status === "completed" ? "default" : "secondary"} className="text-[10px] shrink-0">{r.status}</Badge>
+                        <Badge variant="outline" className={cn("text-[10px] shrink-0", getReportSourceMeta(r).className)}>{getReportSourceMeta(r).short}</Badge>
                       </div>
-                      <div className="rounded-lg border border-border bg-background p-3 text-foreground/90">
-                        {selectedReport?.markdown_content ? (
-                          <Suspense fallback={<MarkdownFallback className="text-xs" />}>
-                            <ChatMarkdown className="text-xs" text={selectedReport.markdown_content.slice(0, 4000)} />
-                          </Suspense>
-                        ) : (
-                          <div className="text-xs text-muted-foreground">（该报告暂无 md 内容，可下载 json 查看完整结构）</div>
-                        )}
-                      </div>
-                      <div className="text-[11px] text-muted-foreground">预览仅展示前 4000 字符。</div>
                     </div>
-                  )}
-                </div>
-              </ScrollArea>
+                  </button>
+                );
+              })}
+              {reports.length === 0 && <div className="text-xs text-muted-foreground text-center py-10">暂无报告</div>}
             </div>
-          </div>
+          </ScrollArea>
         </div>
 
-        <div className="min-w-0 h-[720px] overflow-hidden rounded-xl border border-border bg-card flex flex-col">
+        <div className="min-w-0 h-[clamp(520px,calc(100dvh-200px),900px)] overflow-hidden rounded-xl border border-border bg-card flex flex-col">
           <div className="px-4 py-3 border-b border-border flex items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="text-sm font-semibold">报告问答</div>
@@ -185,10 +139,41 @@ export function ReportsTab({
 
           <div className="flex-1 overflow-hidden">
             <ScrollArea className="h-full pr-2">
-              <div className="p-4 space-y-3">
+              <div className="p-4 space-y-4">
+                {selectedReport && (
+                  <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/[0.04] dark:bg-emerald-500/[0.06]">
+                    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-emerald-500/20 px-4 py-3">
+                      <div className="min-w-0 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <div className="text-sm font-semibold">{selectedReport.title || selectedReport.report_type || "报告"}</div>
+                          <Badge variant="outline" className={cn("text-[10px]", getReportSourceMeta(selectedReport).className)}>{getReportSourceMeta(selectedReport).label}</Badge>
+                          <Badge variant="secondary" className="text-[10px]">{selectedReport.report_type === "simple" ? "简版" : "详版"}</Badge>
+                          <Badge variant="secondary" className="text-[10px]">模式 {reportMode}</Badge>
+                        </div>
+                        <div className="text-[11px] text-muted-foreground leading-relaxed max-w-2xl">
+                          {REPORT_TYPE_OPTIONS.find((opt) => opt.value === selectedReport.report_type)?.hint} {getReportSourceMeta(selectedReport).description}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <Button size="sm" variant="outline" className="h-7 px-2 text-[11px]" onClick={() => onDownloadReport(selectedReport.id, "md")}>md</Button>
+                        <Button size="sm" variant="outline" className="h-7 px-2 text-[11px]" onClick={() => onDownloadReport(selectedReport.id, "json")}>json</Button>
+                        <Button size="sm" variant="outline" className="h-7 px-2 text-[11px]" onClick={() => onDownloadReport(selectedReport.id, "pdf")}>pdf</Button>
+                      </div>
+                    </div>
+                    <div className="p-4">
+                      {selectedReport.markdown_content ? (
+                        <Suspense fallback={<MarkdownFallback className="text-xs" />}>
+                          <ChatMarkdown className="text-xs" text={selectedReport.markdown_content} />
+                        </Suspense>
+                      ) : (
+                        <div className="text-xs text-muted-foreground">（该报告暂无 md 内容，可下载 json 查看完整结构）</div>
+                      )}
+                    </div>
+                  </div>
+                )}
                 {chatHistory.length === 0 ? (
-                  <div className="text-xs text-muted-foreground py-10 text-center">
-                    {selectedReportId ? "输入问题开始对话（支持回车发送，Shift+Enter 换行）" : "先在左侧选择一份报告"}
+                  <div className="text-xs text-muted-foreground py-6 text-center">
+                    {selectedReportId ? "下方输入问题，针对该报告进行追问（回车发送，Shift+Enter 换行）。" : "先在左侧选择一份报告"}
                   </div>
                 ) : (
                   <>

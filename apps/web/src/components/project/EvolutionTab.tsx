@@ -71,9 +71,9 @@ export function EvolutionTab({
         </div>
       )}
 
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.3fr)_minmax(380px,480px)] gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.25fr)_minmax(340px,460px)] gap-6">
         <div className="min-w-0">
-          <div className="h-[640px]">
+          <div className="h-[clamp(460px,calc(100dvh-240px),860px)]">
             <Suspense fallback={<GraphViewFallback />}>
               <GraphView
                 graph={evolutionGraph}
@@ -94,7 +94,7 @@ export function EvolutionTab({
             <div className="text-xs text-muted-foreground font-mono">{evolutionEntries.length} 轮</div>
           </div>
 
-          <div className="h-[640px] overflow-y-auto pr-1">
+          <div className="h-[clamp(460px,calc(100dvh-240px),860px)] overflow-y-auto pr-1">
             {evolutionEntries.length === 0 ? (
               <div className="text-xs text-muted-foreground py-10 text-center">等待第一轮图谱与 agent 行为生成...</div>
             ) : (

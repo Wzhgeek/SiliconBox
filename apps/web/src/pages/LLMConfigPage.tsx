@@ -160,24 +160,20 @@ export default function LLMConfigPage() {
   const globalPolicyCount = policies.filter((x) => x.project_id === null && x.enabled).length;
 
   return (
-    <div className="p-6 max-w-6xl mx-auto">
-      <div className="mb-6 space-y-4">
-        <div className="flex flex-col gap-2 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <h1 className="text-xl font-semibold tracking-tight">LLM 与路由</h1>
-            <p className="text-sm text-muted-foreground mt-1 max-w-3xl leading-relaxed">
-              先按业务链路确定“谁负责什么”，再维护供应商、模型和行级策略。页面分成三个层面：主流程路由、模型栈、策略明细。
-            </p>
-          </div>
-          <div className="rounded-2xl border border-border/80 bg-gradient-to-br from-emerald-500/10 via-background to-background px-4 py-3 text-xs text-muted-foreground">
-            <div className="font-medium text-foreground">布局原则</div>
-            <div className="mt-1 max-w-md leading-relaxed">
-              先看流程分工，再看资源供给，最后才看底层策略行，减少在长表单里来回跳转。
-            </div>
-          </div>
+    <div className="p-6 max-w-[1200px] mx-auto">
+      <header className="mb-8 space-y-6">
+        <div className="space-y-2">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">LLM 与路由</h1>
+          <p className="text-sm text-muted-foreground max-w-3xl leading-relaxed">
+            先按业务链路确定“谁负责什么”，再维护供应商、模型和行级策略。页面分成三个层面：主流程路由、模型栈、策略明细。
+          </p>
+          <p className="text-[12px] text-muted-foreground/80 max-w-3xl flex items-center gap-2">
+            <span className="inline-block h-1 w-1 rounded-full bg-emerald-500" />
+            先看流程分工，再看资源供给，最后才看底层策略行，减少在长表单里来回跳转。
+          </p>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           <ConfigStatCard
             icon={Boxes}
             label="可用资源"
@@ -197,18 +193,29 @@ export default function LLMConfigPage() {
             hint="优先使用 Simple Icons CDN，失败时回退为字母徽标。"
           />
         </div>
-      </div>
+      </header>
 
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as "workflow" | "stack" | "registry")}>
-        <TabsList className="mb-4 flex flex-wrap h-auto gap-1 justify-start">
-          <TabsTrigger value="workflow" className="text-xs sm:text-sm">主流程路由</TabsTrigger>
-          <TabsTrigger value="stack" className="text-xs sm:text-sm">
-            供应商与模型
-            <span className="ml-1 text-muted-foreground font-mono text-[10px]">{providers.length}/{models.length}</span>
+        <TabsList className="mb-6 h-auto w-full justify-start gap-0 rounded-none border-b border-border bg-transparent p-0">
+          <TabsTrigger
+            value="workflow"
+            className="rounded-none border-b-2 border-transparent px-4 py-2.5 text-sm data-[state=active]:border-emerald-500 data-[state=active]:bg-transparent data-[state=active]:shadow-none transition-colors"
+          >
+            主流程路由
           </TabsTrigger>
-          <TabsTrigger value="registry" className="text-xs sm:text-sm">
+          <TabsTrigger
+            value="stack"
+            className="rounded-none border-b-2 border-transparent px-4 py-2.5 text-sm data-[state=active]:border-emerald-500 data-[state=active]:bg-transparent data-[state=active]:shadow-none transition-colors"
+          >
+            供应商与模型
+            <span className="ml-2 text-muted-foreground font-mono text-[10px]">{providers.length}/{models.length}</span>
+          </TabsTrigger>
+          <TabsTrigger
+            value="registry"
+            className="rounded-none border-b-2 border-transparent px-4 py-2.5 text-sm data-[state=active]:border-emerald-500 data-[state=active]:bg-transparent data-[state=active]:shadow-none transition-colors"
+          >
             策略明细
-            <span className="ml-1 text-muted-foreground font-mono text-[10px]">{policies.filter((x) => x.project_id === null).length}</span>
+            <span className="ml-2 text-muted-foreground font-mono text-[10px]">{policies.filter((x) => x.project_id === null).length}</span>
           </TabsTrigger>
         </TabsList>
 
@@ -225,17 +232,23 @@ export default function LLMConfigPage() {
 
         <TabsContent value="stack" className="space-y-6">
           <div className="space-y-10">
-            <section className="space-y-3">
-              <div>
-                <h2 className="text-sm font-semibold text-foreground">供应商</h2>
-                <p className="text-xs text-muted-foreground mt-0.5">维护入口、密钥与启停状态，并可直接用该供应商下的启用模型做连通探测。</p>
+            <section className="space-y-4">
+              <div className="space-y-1">
+                <div className="flex items-baseline gap-3">
+                  <h2 className="text-base font-semibold text-foreground">供应商</h2>
+                  <div className="h-px flex-1 bg-border" />
+                </div>
+                <p className="text-xs text-muted-foreground">维护入口、密钥与启停状态，并可直接用该供应商下的启用模型做连通探测。</p>
               </div>
               <ProviderSection providers={providers} models={models} onRefresh={() => load({ silent: true })} />
             </section>
-            <section className="space-y-3">
-              <div>
-                <h2 className="text-sm font-semibold text-foreground">模型</h2>
-                <p className="text-xs text-muted-foreground mt-0.5">模型归属于供应商，可补充模型族、上下文长度，并做单模型探活。</p>
+            <section className="space-y-4">
+              <div className="space-y-1">
+                <div className="flex items-baseline gap-3">
+                  <h2 className="text-base font-semibold text-foreground">模型</h2>
+                  <div className="h-px flex-1 bg-border" />
+                </div>
+                <p className="text-xs text-muted-foreground">模型归属于供应商，可补充模型族、上下文长度，并做单模型探活。</p>
               </div>
               <ModelSection providers={providers} models={models} onRefresh={() => load({ silent: true })} />
             </section>
@@ -254,8 +267,9 @@ export default function LLMConfigPage() {
         </TabsContent>
       </Tabs>
       {refreshing && (
-        <div className="fixed right-6 bottom-6 rounded-full border border-border/70 bg-background/95 px-3 py-1.5 text-xs text-muted-foreground shadow-sm backdrop-blur">
-          正在同步配置...
+        <div className="fixed right-6 bottom-6 flex items-center gap-2 rounded-full border border-border/70 bg-background/95 px-3.5 py-2 text-xs text-muted-foreground shadow-md backdrop-blur transition-opacity duration-200">
+          <Loader2 className="h-3 w-3 animate-spin text-emerald-500" />
+          <span>正在同步配置</span>
         </div>
       )}
     </div>
@@ -1951,14 +1965,14 @@ function ConfigStatCard({
   hint: string;
 }) {
   return (
-    <div className="rounded-2xl border border-border/80 bg-card px-4 py-4">
+    <div className="group rounded-2xl border border-border/80 bg-card px-5 py-4 shadow-sm transition-all duration-200 hover:shadow-md hover:-translate-y-0.5">
       <div className="flex items-start justify-between gap-3">
-        <div className="space-y-1">
-          <div className="text-xs text-muted-foreground">{label}</div>
-          <div className="text-sm font-semibold text-foreground">{value}</div>
+        <div className="space-y-1.5">
+          <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium">{label}</div>
+          <div className="text-sm font-semibold text-foreground leading-snug">{value}</div>
         </div>
-        <div className="rounded-xl border border-border/80 bg-muted/40 p-2">
-          <Icon className="h-4 w-4 text-emerald-600" />
+        <div className="rounded-xl bg-emerald-500/10 p-2 ring-1 ring-inset ring-emerald-500/20 transition-colors duration-200 group-hover:bg-emerald-500/15 group-hover:ring-emerald-500/30">
+          <Icon className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
         </div>
       </div>
       <div className="mt-2 text-[11px] leading-relaxed text-muted-foreground">{hint}</div>

@@ -24,3 +24,5 @@ apps/api/.api_dev.log
 
 # 个人 AI 助手 skill（uipro-cli 安装的 UI/UX Pro Max，因人而异，不入团队仓库）
 .windsurf/skills/
+# 同上 skill 生成的设计系统文档产物（MASTER.md / pages/*.md）
+design-system/

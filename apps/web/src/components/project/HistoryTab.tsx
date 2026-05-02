@@ -127,12 +127,21 @@ export function HistoryTab({
                       {roundNos.map((r) => (
                         <button key={r} type="button" onClick={() => { onSetReplayRound(r); onSetSelectedRound(r); onSetReplayCurrentRound(r); }}
                           className={cn("px-2 py-0.5 rounded-md text-xs border transition-colors font-mono",
-                            (replayRound === r || selectedRound === r) ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200" : "border-border bg-background text-muted-foreground hover:text-foreground"
+                            (replayRound === r || selectedRound === r) ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-200" : "border-border bg-background text-muted-foreground hover:text-foreground"
                           )}
                         >{r}</button>
                       ))}
                     </div>
                   </div>
+                  {simView === "view" && roundNos.length > 0 && (
+                    <div className="flex items-center gap-1.5 pb-0.5 text-[11px] font-mono whitespace-nowrap">
+                      <span className="text-muted-foreground">当前轮</span>
+                      <span className="text-emerald-600 dark:text-emerald-400 font-semibold text-[13px]">
+                        {selectedRound ?? replayRound ?? "—"}
+                      </span>
+                      <span className="text-muted-foreground/70">/ {roundNos.length}</span>
+                    </div>
+                  )}
                   {simView === "replay" && (
                     <div className="flex flex-wrap items-center gap-2 pb-0.5">
                       <Button size="sm" className="h-8" variant="outline" onClick={() => onSetReplayPlaying(false)} disabled={!replayPlaying}>暂停</Button>
@@ -142,7 +151,15 @@ export function HistoryTab({
                   )}
                 </div>
 
-                <div className="shrink-0 h-[320px] sm:h-[360px] px-3 py-2 border-b border-border bg-background isolate">
+                {/* 图谱：view 模式吃满剩余空间（避免下方大片空白）；replay 模式保持固定高度，为下方逐轮面板让位 */}
+                <div
+                  className={cn(
+                    "px-3 py-2 bg-background isolate",
+                    simView === "replay"
+                      ? "shrink-0 h-[320px] sm:h-[360px] border-b border-border"
+                      : "flex-1 min-h-0",
+                  )}
+                >
                   <div className="h-full w-full rounded-lg border border-border overflow-hidden bg-card relative">
                     <Suspense fallback={<GraphViewFallback compact />}>
                       <GraphView

@@ -52,7 +52,7 @@ export function GraphTab({
           </div>
         </CardContent>
       </Card>
-      <div className="h-[520px]">
+      <div className="h-[clamp(420px,calc(100dvh-280px),860px)]">
         <Suspense fallback={<GraphViewFallback />}>
           <GraphView graph={graph} onTapNode={onTapNode} />
         </Suspense>

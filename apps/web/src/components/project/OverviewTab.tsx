@@ -44,7 +44,7 @@ export function OverviewTab({
         <Card className="mb-6"><CardContent className="p-4 text-sm text-muted-foreground">{project.description}</CardContent></Card>
       )}
 
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 mb-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-6">
         <Card className="border-border/80">
           <CardContent className="p-5 space-y-3">
             <div className="text-sm font-semibold">导入材料</div>

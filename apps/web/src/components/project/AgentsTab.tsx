@@ -69,7 +69,7 @@ export function AgentsTab({
           <p className="text-[11px] text-muted-foreground leading-relaxed">
             配置论述与轮数后点击开始，将跳转到「演化」页实时查看图谱与 Agent 逐轮行为；历史 run 与回放仍在「历史」页。
           </p>
-          <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,0.85fr)_minmax(0,0.85fr)] gap-3">
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.85fr)_minmax(0,0.85fr)] gap-3">
             <div className="space-y-1 min-w-0">
               <Label className="text-[10px] text-muted-foreground">论述（写入 run 名称）</Label>
               <Input className="h-9 text-xs" value={simNarrative} onChange={(e) => onSetSimNarrative(e.target.value)} placeholder="例如：围绕某个目标的推演论述..." />
