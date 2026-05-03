@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Plus, Loader2, Trash2, AlertTriangle, Pencil, Cable, Wifi, Boxes, Route, Globe2 } from "lucide-react";
+import { confirm as confirmDialog } from "@/lib/confirm";
+import { toastApiError, formatApiError } from "@/lib/errors";
 import {
   api,
   type LLMProviderItem,
@@ -406,7 +408,7 @@ function ProviderSection({
         const r = await api.testModelConnectivity(m.id);
         setProviderProbe(p.id, { kind: "result", result: r, at: Date.now() });
       } catch (e) {
-        setProviderProbe(p.id, { kind: "error", message: String(e), at: Date.now() });
+        setProviderProbe(p.id, { kind: "error", message: formatApiError(e), at: Date.now() });
       } finally {
         setProbingId(null);
       }
@@ -488,12 +490,18 @@ function ProviderSection({
       setFeedback({ kind: "ok", message: "供应商信息已更新。" });
       await onRefresh();
     } catch (e) {
-      setFeedback({ kind: "error", message: String(e) });
+      setFeedback({ kind: "error", message: formatApiError(e) });
     }
   };
 
   const removeProvider = async (p: LLMProviderItem) => {
-    if (!confirm(`确认删除供应商「${p.display_name}」吗？`)) return;
+    const ok = await confirmDialog({
+      title: `确认删除供应商「${p.display_name}」？`,
+      description: "同时删除其下所有模型和关联的路由规则。删除后无法恢复。",
+      danger: true,
+      confirmText: "删除供应商",
+    });
+    if (!ok) return;
     setDeletingId(p.id);
     try {
       await api.deleteProvider(p.id);
@@ -935,7 +943,14 @@ function ModelSection({
 
   const handleBatchDelete = async () => {
     if (selectedModelIds.length === 0) return;
-    if (!confirm(`确认批量删除 ${selectedModelIds.length} 个模型吗？`)) return;
+    const ok = await confirmDialog({
+      title: `确认批量删除 ${selectedModelIds.length} 个模型？`,
+      description: "影响所有引用这些模型的路由规则与已配置的项目任务。",
+      danger: true,
+      confirmText: `确认删除 ${selectedModelIds.length} 个`,
+      requireText: selectedModelIds.length >= 5 ? "DELETE" : undefined,
+    });
+    if (!ok) return;
     setBatchDeleting(true);
     try {
       for (const modelId of selectedModelIds) {
@@ -1104,7 +1119,7 @@ function ModelSection({
                           } catch (e) {
                             setConnectivity((prev) => ({
                               ...prev,
-                              [m.id]: { kind: "error", message: String(e), at: Date.now() },
+                              [m.id]: { kind: "error", message: formatApiError(e), at: Date.now() },
                             }));
                           } finally {
                             setTestingId(null);
@@ -1128,7 +1143,7 @@ function ModelSection({
                           await api.updateModel(m.id, { enabled: v });
                           onRefresh();
                         } catch (e) {
-                          toast.error(String(e));
+                          toastApiError(e, "切换模型状态失败");
                         }
                       }}
                     />

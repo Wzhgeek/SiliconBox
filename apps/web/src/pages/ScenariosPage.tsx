@@ -1,6 +1,8 @@
 import { useEffect, useState, useCallback } from "react";
 import { toast } from "sonner";
 import { createPortal } from "react-dom";
+import { confirm as confirmDialog } from "@/lib/confirm";
+import { toastApiError } from "@/lib/errors";
 import {
   Layers,
   Plus,
@@ -267,7 +269,7 @@ export default function ScenariosPage() {
       setGraphPolicies(graphItems);
       setReportTemplates(reportItems);
     } catch (error) {
-      toast.error(String(error));
+      toastApiError(error, "加载场景资源失败");
     } finally {
       if (!refetching) {
         setResourceLoading(false);
@@ -299,7 +301,7 @@ export default function ScenariosPage() {
       const lines = r.field_errors.map((e) => [e.field, e.message].filter(Boolean).join(": ") || JSON.stringify(e));
       toast.error(`验证失败:\n${lines.join("\n")}`);
     } catch (e) {
-      toast.error(String(e));
+      toastApiError(e, "验证失败");
     }
   };
 
@@ -308,13 +310,25 @@ export default function ScenariosPage() {
       await api.publishScenario(id);
       load();
     } catch (e) {
-      toast.error(String(e));
+      toastApiError(e, "发布失败");
     }
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm("确认删除此场景？")) return;
-    await api.deleteScenario(id);
+    const scene = scenarios.find((s) => s.id === id);
+    const ok = await confirmDialog({
+      title: "确认删除此场景？",
+      description: scene ? `将删除「${scene.display_name}」及其角色模板、规则、互动、图谱策略和报告模板。已使用该场景的项目不会被删除但可能无法正常运行。` : "已使用该场景的项目可能受影响。",
+      danger: true,
+      confirmText: "删除场景",
+    });
+    if (!ok) return;
+    try {
+      await api.deleteScenario(id);
+    } catch (err) {
+      toastApiError(err, "删除场景失败");
+      return;
+    }
     setSelectedScenarioIds((prev) => prev.filter((item) => item !== id));
     if (activeScenario?.id === id) {
       setEditorOpen(false);
@@ -342,7 +356,16 @@ export default function ScenariosPage() {
 
   const handleBatchDelete = async () => {
     if (selectedScenarioIds.length === 0) return;
-    if (!confirm(`确认批量删除 ${selectedScenarioIds.length} 个场景吗？`)) return;
+    const names = selectedScenarioIds.map((id) => scenarios.find((s) => s.id === id)?.display_name).filter((x): x is string => Boolean(x));
+    const ok = await confirmDialog({
+      title: `确认批量删除 ${selectedScenarioIds.length} 个场景？`,
+      description: "影响使用这些场景的存量项目，项目本身不会被删除。",
+      affectedItems: names.length > 0 ? names : undefined,
+      danger: true,
+      confirmText: `确认删除 ${selectedScenarioIds.length} 个`,
+      requireText: selectedScenarioIds.length >= 3 ? "DELETE" : undefined,
+    });
+    if (!ok) return;
     setBatchDeleting(true);
     try {
       for (const id of selectedScenarioIds) {
@@ -389,7 +412,7 @@ export default function ScenariosPage() {
       setRoleForm(initialRoleForm());
       await refreshEditorData();
     } catch (error) {
-      toast.error(String(error));
+      toastApiError(error, "创建角色模板失败");
     }
   };
 
@@ -490,7 +513,7 @@ export default function ScenariosPage() {
       await refreshEditorData();
       dismissSubEdit();
     } catch (error) {
-      toast.error(String(error));
+      toastApiError(error, "保存修改失败");
     } finally {
       setSubEditBusy(false);
     }
@@ -498,9 +521,19 @@ export default function ScenariosPage() {
 
   const handleDeleteRole = async (item: ScenarioRoleTemplateItem) => {
     if (!activeScenario) return;
-    if (!confirm(`确认删除角色模板 ${item.role_type} ?`)) return;
-    await api.deleteScenarioRole(activeScenario.id, item.id);
-    await refreshEditorData();
+    const ok = await confirmDialog({
+      title: `确认删除角色模板？`,
+      description: `将从「${activeScenario.display_name}」场景中删除角色模板 「${item.role_type}」。`,
+      danger: true,
+      confirmText: "删除",
+    });
+    if (!ok) return;
+    try {
+      await api.deleteScenarioRole(activeScenario.id, item.id);
+      await refreshEditorData();
+    } catch (err) {
+      toastApiError(err, "删除角色模板失败");
+    }
   };
 
   const handleCreateRule = async () => {
@@ -513,15 +546,25 @@ export default function ScenariosPage() {
       await refreshEditorData();
       scrollToSubresourceListItem(`subresource-rule-${created.id}`);
     } catch (error) {
-      toast.error(String(error));
+      toastApiError(error, "创建规则失败");
     }
   };
 
   const handleDeleteRule = async (item: ScenarioRuleConfigItem) => {
     if (!activeScenario) return;
-    if (!confirm("确认删除该规则配置？")) return;
-    await api.deleteScenarioRule(activeScenario.id, item.id);
-    await refreshEditorData();
+    const ok = await confirmDialog({
+      title: "确认删除规则配置？",
+      description: `从「${activeScenario.display_name}」场景中删除当前规则配置。`,
+      danger: true,
+      confirmText: "删除",
+    });
+    if (!ok) return;
+    try {
+      await api.deleteScenarioRule(activeScenario.id, item.id);
+      await refreshEditorData();
+    } catch (err) {
+      toastApiError(err, "删除规则配置失败");
+    }
   };
 
   const handleCreateInteraction = async () => {
@@ -541,7 +584,7 @@ export default function ScenariosPage() {
       await refreshEditorData();
       scrollToSubresourceListItem(`subresource-interaction-${created.id}`);
     } catch (error) {
-      toast.error(String(error));
+      toastApiError(error, "创建互动模板失败");
     } finally {
       setInteractionCreateBusy(false);
     }
@@ -549,9 +592,19 @@ export default function ScenariosPage() {
 
   const handleDeleteInteraction = async (item: ScenarioInteractionTemplateItem) => {
     if (!activeScenario) return;
-    if (!confirm(`确认删除互动模板 ${item.template_code} ?`)) return;
-    await api.deleteScenarioInteraction(activeScenario.id, item.id);
-    await refreshEditorData();
+    const ok = await confirmDialog({
+      title: "确认删除互动模板？",
+      description: `从「${activeScenario.display_name}」场景中删除互动模板 「${item.template_code}」。`,
+      danger: true,
+      confirmText: "删除",
+    });
+    if (!ok) return;
+    try {
+      await api.deleteScenarioInteraction(activeScenario.id, item.id);
+      await refreshEditorData();
+    } catch (err) {
+      toastApiError(err, "删除互动模板失败");
+    }
   };
 
   const handleCreateGraphPolicy = async () => {
@@ -571,7 +624,7 @@ export default function ScenariosPage() {
       await refreshEditorData();
       scrollToSubresourceListItem(`subresource-graph-${created.id}`);
     } catch (error) {
-      toast.error(String(error));
+      toastApiError(error, "创建图谱策略失败");
     } finally {
       setGraphCreateBusy(false);
     }
@@ -579,9 +632,19 @@ export default function ScenariosPage() {
 
   const handleDeleteGraphPolicy = async (item: ScenarioGraphPolicyItem) => {
     if (!activeScenario) return;
-    if (!confirm(`确认删除图谱策略 ${item.policy_code} ?`)) return;
-    await api.deleteScenarioGraphPolicy(activeScenario.id, item.id);
-    await refreshEditorData();
+    const ok = await confirmDialog({
+      title: "确认删除图谱策略？",
+      description: `从「${activeScenario.display_name}」场景中删除图谱策略 「${item.policy_code}」。`,
+      danger: true,
+      confirmText: "删除",
+    });
+    if (!ok) return;
+    try {
+      await api.deleteScenarioGraphPolicy(activeScenario.id, item.id);
+      await refreshEditorData();
+    } catch (err) {
+      toastApiError(err, "删除图谱策略失败");
+    }
   };
 
   const handleCreateReportTemplate = async () => {
@@ -601,7 +664,7 @@ export default function ScenariosPage() {
       await refreshEditorData();
       scrollToSubresourceListItem(`subresource-report-${created.id}`);
     } catch (error) {
-      toast.error(String(error));
+      toastApiError(error, "创建报告模板失败");
     } finally {
       setReportCreateBusy(false);
     }
@@ -609,9 +672,19 @@ export default function ScenariosPage() {
 
   const handleDeleteReportTemplate = async (item: ScenarioReportTemplateItem) => {
     if (!activeScenario) return;
-    if (!confirm(`确认删除报告模板 ${item.template_code} ?`)) return;
-    await api.deleteScenarioReportTemplate(activeScenario.id, item.id);
-    await refreshEditorData();
+    const ok = await confirmDialog({
+      title: "确认删除报告模板？",
+      description: `从「${activeScenario.display_name}」场景中删除报告模板 「${item.template_code}」。`,
+      danger: true,
+      confirmText: "删除",
+    });
+    if (!ok) return;
+    try {
+      await api.deleteScenarioReportTemplate(activeScenario.id, item.id);
+      await refreshEditorData();
+    } catch (err) {
+      toastApiError(err, "删除报告模板失败");
+    }
   };
 
   return (

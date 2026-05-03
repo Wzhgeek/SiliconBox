@@ -4,6 +4,8 @@ import { Plus, Briefcase, Loader2, Trash2 } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { formatDate } from "@/lib/utils";
+import { confirm as confirmDialog } from "@/lib/confirm";
+import { toastApiError } from "@/lib/errors";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -48,10 +50,21 @@ export default function ProjectsPage() {
 
   const handleDelete = async (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
-    if (!confirm("确认删除？")) return;
-    await api.deleteProject(id);
-    setSelectedProjectIds((prev) => prev.filter((item) => item !== id));
-    queryClient.invalidateQueries({ queryKey: ["projects"] });
+    const project = projects.find((p) => p.id === id);
+    const ok = await confirmDialog({
+      title: "确认删除项目？",
+      description: project ? `将删除项目「${project.name}」及其关联的所有材料、图谱、角色、仿真历史与报告。删除后无法恢复。` : "删除后无法恢复。",
+      danger: true,
+      confirmText: "删除项目",
+    });
+    if (!ok) return;
+    try {
+      await api.deleteProject(id);
+      setSelectedProjectIds((prev) => prev.filter((item) => item !== id));
+      queryClient.invalidateQueries({ queryKey: ["projects"] });
+    } catch (err) {
+      toastApiError(err, "删除项目失败");
+    }
   };
 
   const allSelected = projects.length > 0 && projects.every((p) => selectedProjectIds.includes(p.id));
@@ -73,7 +86,18 @@ export default function ProjectsPage() {
 
   const handleBatchDelete = async () => {
     if (selectedProjectIds.length === 0) return;
-    if (!confirm(`确认批量删除 ${selectedProjectIds.length} 个项目吗？`)) return;
+    const affectedNames = selectedProjectIds
+      .map((id) => projects.find((p) => p.id === id)?.name)
+      .filter((x): x is string => Boolean(x));
+    const ok = await confirmDialog({
+      title: `确认批量删除 ${selectedProjectIds.length} 个项目？`,
+      description: "所选项目及其材料、图谱、角色、仿真历史与报告将全部删除，无法恢复。",
+      affectedItems: affectedNames.length > 0 ? affectedNames : undefined,
+      danger: true,
+      confirmText: `确认删除 ${selectedProjectIds.length} 个`,
+      requireText: selectedProjectIds.length >= 3 ? "DELETE" : undefined,
+    });
+    if (!ok) return;
     setBatchDeleting(true);
     try {
       for (const id of selectedProjectIds) {
@@ -81,6 +105,8 @@ export default function ProjectsPage() {
       }
       setSelectedProjectIds([]);
       queryClient.invalidateQueries({ queryKey: ["projects"] });
+    } catch (err) {
+      toastApiError(err, "批量删除失败");
     } finally {
       setBatchDeleting(false);
     }

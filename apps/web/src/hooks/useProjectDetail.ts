@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, useCallback, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
 import { api, type AgentItem, type GraphData, type SimulationDetailResponse, type SimulationRun, type ReportItem, type LLMMode } from "@/lib/api";
+import { formatApiError, toastApiError } from "@/lib/errors";
+import { confirm as confirmDialog } from "@/lib/confirm";
 import { graphSnapshotToGraphData } from "@/lib/api";
 import { useProject, useDocuments, useEntities, useAgents, useGraph, useTimeline, useSimulationRuns, useReports } from "./queries/useProject";
 import type { StepKey, StepState, EvolutionEntry } from "@/components/project/constants";
@@ -37,21 +38,33 @@ const DEFAULT_AGENT_FORM: AgentFormState = {
 export function useProjectDetail(pid: string) {
   const queryClient = useQueryClient();
 
-  /* ── React Query hooks ── */
+  /* ── UI State (activeTab 先声明，下面的 Query 需要基于它做按需加载) ── */
+  const [activeTab, setActiveTab] = useState("overview");
+
+  /* ── React Query hooks ──
+   * 首屏分层加载：只有真正重量级（可能数百节点 / 长 Markdown）的 query 才按需激活。
+   *   - project/documents/entities/agents/timeline/simulationRuns：StepPanel + OverviewTab
+   *     的 StatCard 全部依赖这些数据做状态推断，保持常开。
+   *   - graph：节点 + 边 JSON，大项目可能较大，仅在 graph/evolution/agents Tab 激活时拉。
+   *   - reports：report_json 可能是长 Markdown，仅在 reports Tab 激活时拉。
+   *   一旦激活过，React Query 缓存会保留，后续切回 Tab 不会重复请求。
+   */
+  const needGraph = activeTab === "graph" || activeTab === "evolution" || activeTab === "agents";
+  const needReports = activeTab === "reports";
+
   const { data: project } = useProject(pid);
   const { data: documents = [] } = useDocuments(pid);
   const { data: entities = [] } = useEntities(pid);
   const { data: agents = [] } = useAgents(pid);
-  const { data: _graph } = useGraph(pid);
+  const { data: _graph } = useGraph(pid, needGraph);
   const graph = _graph ?? null;
   const { data: timeline = [] } = useTimeline(pid);
   const { data: simulationRuns = [] } = useSimulationRuns(pid);
-  const { data: reports = [] } = useReports(pid);
+  const { data: reports = [] } = useReports(pid, needReports);
 
-  /* ── UI State ── */
+  /* ── UI State（activeTab 已在顶部声明，此处不再重复） ── */
   const [simulation, setSimulation] = useState<SimulationDetailResponse | null>(null);
   const [runId, setRunId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState("overview");
   const [selectedRound, setSelectedRound] = useState<number | null>(null);
   const [simRoundsInput, setSimRoundsInput] = useState("2");
   const [simNarrative, setSimNarrative] = useState("");
@@ -98,14 +111,37 @@ export function useProjectDetail(pid: string) {
   const tabBodyScrollRef = useRef<HTMLDivElement | null>(null);
   const [evoGraphRepaintKey, setEvoGraphRepaintKey] = useState(0);
 
+  /**
+   * SSE 流的 AbortController：
+   * - 组件卸载 / 项目切换 / 重复点击时，主动关闭底层 fetch 连接，
+   *   避免后台仿真 / 报告问答流残留占用连接。
+   * - 交由 useEffect cleanup 统一收尾。
+   */
+  const simAbortRef = useRef<AbortController | null>(null);
+  const chatAbortRef = useRef<AbortController | null>(null);
+
   const upStep = useCallback((k: StepKey, s: Partial<StepState>) =>
     setSteps((p) => ({ ...p, [k]: { ...p[k], ...s } })), []);
 
   /* ── Effects ── */
   useEffect(() => {
     aliveRef.current = true;
-    return () => { aliveRef.current = false; };
+    return () => {
+      aliveRef.current = false;
+      simAbortRef.current?.abort();
+      chatAbortRef.current?.abort();
+      simAbortRef.current = null;
+      chatAbortRef.current = null;
+    };
   }, []);
+
+  // 切换项目 (pid 变化) 时也主动关闭旧项目未完成的 SSE 连接
+  useEffect(() => {
+    return () => {
+      simAbortRef.current?.abort();
+      chatAbortRef.current?.abort();
+    };
+  }, [pid]);
 
   useEffect(() => {
     if (documents.length > 0) upStep("import", { status: "done", message: `${documents.length} 份材料`, engine: "local" });
@@ -209,7 +245,7 @@ export function useProjectDetail(pid: string) {
       const d = await api.listDocuments(pid);
       queryClient.setQueryData(["documents", pid], d);
       upStep("import", { status: "done", message: `${d.length} 份材料`, engine: "local" });
-    } catch (e) { upStep("import", { status: "error", message: String(e) }); }
+    } catch (e) { upStep("import", { status: "error", message: formatApiError(e, "导入失败") }); }
   }, [pid, project, queryClient, upStep]);
 
   const handleExtract = useCallback(async () => {
@@ -252,7 +288,7 @@ export function useProjectDetail(pid: string) {
       queryClient.setQueryData(["graph", pid], g);
       queryClient.setQueryData(["timeline", pid], t);
     } catch (e) {
-      upStep("extract", { status: "error", message: String(e) });
+      upStep("extract", { status: "error", message: formatApiError(e, "抽取失败") });
     }
   }, [pid, extractMaxEntities, extractMaxRelationships, queryClient, upStep]);
 
@@ -323,7 +359,7 @@ export function useProjectDetail(pid: string) {
       setPromoteNode(null);
       await refreshAgentsAndGraph();
     } catch (e) {
-      toast.error("提升失败: " + String(e));
+      toastApiError(e, "提升失败");
     } finally {
       setPromoting(false);
     }
@@ -333,7 +369,7 @@ export function useProjectDetail(pid: string) {
     try {
       await api.downloadReport(pid, rid, format);
     } catch (e) {
-      toast.error("下载失败: " + String(e));
+      toastApiError(e, "下载失败");
     }
   }, [pid]);
 
@@ -341,6 +377,11 @@ export function useProjectDetail(pid: string) {
     if (!selectedReportId) return;
     const msg = chatMessage.trim();
     if (!msg) return;
+    // 新消息的同时应该终止上一条还在流的请求（如存在）
+    chatAbortRef.current?.abort();
+    const ac = new AbortController();
+    chatAbortRef.current = ac;
+
     setChatLoading(true);
     setChatAnswer(null);
     setChatCitations([]);
@@ -353,19 +394,28 @@ export function useProjectDetail(pid: string) {
     ]);
     setChatMessage("");
     try {
-      await api.chatReportStream(pid, selectedReportId, { message: msg, mode: chatMode }, (ev) => {
-        if (ev.type === "token") {
-          setChatHistory((h) => h.map((m) => (m.id === assistantId ? { ...m, content: m.content + ev.text } : m)));
-        } else if (ev.type === "done") {
-          setChatCitations(ev.citations || []);
-        } else if (ev.type === "error") {
-          setChatHistory((h) => h.map((m) => m.id === assistantId ? { ...m, content: m.content ? `${m.content}\n\n[错误] ${ev.message}` : ev.message } : m));
-        }
-      });
+      await api.chatReportStream(
+        pid,
+        selectedReportId,
+        { message: msg, mode: chatMode },
+        (ev) => {
+          if (ev.type === "token") {
+            setChatHistory((h) => h.map((m) => (m.id === assistantId ? { ...m, content: m.content + ev.text } : m)));
+          } else if (ev.type === "done") {
+            setChatCitations(ev.citations || []);
+          } else if (ev.type === "error") {
+            setChatHistory((h) => h.map((m) => m.id === assistantId ? { ...m, content: m.content ? `${m.content}\n\n[错误] ${ev.message}` : ev.message } : m));
+          }
+        },
+        ac.signal,
+      );
     } catch (e) {
-      const err = "对话失败: " + String(e);
+      // 主动 abort 不当作错误提示
+      if (ac.signal.aborted) return;
+      const err = formatApiError(e, "对话失败");
       setChatHistory((h) => h.map((m) => (m.id === assistantId ? { ...m, content: err } : m)));
     } finally {
+      if (chatAbortRef.current === ac) chatAbortRef.current = null;
       setChatLoading(false);
     }
   }, [selectedReportId, chatMessage, chatMode, pid, chatMsgSeqRef]);
@@ -398,7 +448,7 @@ export function useProjectDetail(pid: string) {
       });
       queryClient.invalidateQueries({ queryKey: ["agents", pid] });
     } catch (e) {
-      toast.error(String(e));
+      toastApiError(e, "保存角色配置失败");
     } finally {
       setAgentSaving(false);
     }
@@ -426,7 +476,7 @@ export function useProjectDetail(pid: string) {
           const ieng = stepEngineFromProvider(ir.provider);
           upStep("agents", { status: "done", message: `${a.length} 角色`, ...(ieng ? { engine: ieng } : {}) });
         } catch (e) {
-          upStep("agents", { status: "error", message: `初始化角色失败: ${String(e)}` });
+          upStep("agents", { status: "error", message: formatApiError(e, "初始化角色失败") });
           throw e;
         }
       }
@@ -459,9 +509,16 @@ export function useProjectDetail(pid: string) {
       setSelectedRound(null);
       setActiveTab("evolution");
 
-      const stream = api.streamSimulation(pid, {
-        run_name: name, max_rounds: rounds, provider: "llm", mode: simMode,
-      });
+      // 新起一条仿真时终止旧连接
+      simAbortRef.current?.abort();
+      const ac = new AbortController();
+      simAbortRef.current = ac;
+
+      const stream = api.streamSimulation(
+        pid,
+        { run_name: name, max_rounds: rounds, provider: "llm", mode: simMode },
+        ac.signal,
+      );
 
       let rid: string | null = null;
       let processedRound = 0;
@@ -477,6 +534,7 @@ export function useProjectDetail(pid: string) {
       prevRoundGraph = initialGraph;
 
       for await (const event of stream) {
+        if (ac.signal.aborted || !aliveRef.current) break;
         const eventType = (event._event_type || event.type) as string;
 
         if (eventType === "round_completed") {
@@ -540,7 +598,7 @@ export function useProjectDetail(pid: string) {
         setActiveTab("evolution");
       }
     } catch (e) {
-      upStep("simulate", { status: "error", message: String(e) });
+      upStep("simulate", { status: "error", message: formatApiError(e, "仿真失败") });
     } finally {
       setEvolutionRunning(false);
     }
@@ -650,7 +708,7 @@ export function useProjectDetail(pid: string) {
       const firstRound = Array.from(rounds).sort((a, b) => a - b)[0] ?? null;
       setReplayRound(firstRound);
     } catch (e) {
-      upStep("simulate", { status: "error", message: `打开历史仿真失败: ${String(e)}` });
+      upStep("simulate", { status: "error", message: formatApiError(e, "打开历史仿真失败") });
     }
   }, [pid, upStep]);
 
@@ -682,7 +740,7 @@ export function useProjectDetail(pid: string) {
       }
     } catch (e) {
       setReplayLoading(false);
-      upStep("simulate", { status: "error", message: `回放失败: ${String(e)}` });
+      upStep("simulate", { status: "error", message: formatApiError(e, "回放失败") });
     } finally {
       setReplayPlaying(false);
     }
@@ -705,7 +763,7 @@ export function useProjectDetail(pid: string) {
         setReplayGraph(null);
       }
     } catch (e) {
-      upStep("simulate", { status: "error", message: `删除历史失败: ${String(e)}` });
+      upStep("simulate", { status: "error", message: formatApiError(e, "删除历史失败") });
     }
   }, [pid, runId, queryClient, upStep]);
 
@@ -722,7 +780,7 @@ export function useProjectDetail(pid: string) {
       setHistoryEditingId(null);
       setHistoryEditingName("");
     } catch (e) {
-      upStep("simulate", { status: "error", message: `改名失败: ${String(e)}` });
+      upStep("simulate", { status: "error", message: formatApiError(e, "改名失败") });
     }
   }, [pid, historyEditingName, runId, simulation, queryClient, upStep]);
 
@@ -758,7 +816,7 @@ export function useProjectDetail(pid: string) {
       queryClient.setQueryData(["reports", pid], sorted);
       setSelectedReportId(sorted[0]?.id ?? null);
       setActiveTab("reports");
-    } catch (e) { toast.error(String(e)); }
+    } catch (e) { toastApiError(e, "创建报告失败"); }
   }, [pid, runId, reportType, reportMode, queryClient]);
 
   const handleSelectEvolutionRound = useCallback(async (roundNo: number) => {
@@ -776,7 +834,7 @@ export function useProjectDetail(pid: string) {
       const roundGraph = await api.getSimulationRoundGraph(pid, runId, roundNo);
       setEvolutionGraph(roundGraph);
     } catch (e) {
-      toast.error(`加载第 ${roundNo} 轮图谱失败：${String(e)}`);
+      toastApiError(e, `加载第 ${roundNo} 轮图谱失败`);
     }
   }, [pid, runId, graph]);
 
@@ -793,7 +851,12 @@ export function useProjectDetail(pid: string) {
   }, [pid, queryClient, upStep]);
 
   const handleDeleteDocument = useCallback(async (did: string) => {
-    const ok = window.confirm("确认删除这份材料？（会同时删除已保存文件）");
+    const ok = await confirmDialog({
+      title: "确认删除这份材料？",
+      description: "会同时删除已保存文件。删除后无法恢复。",
+      danger: true,
+      confirmText: "删除",
+    });
     if (!ok) return;
     upStep("import", { status: "loading", message: "正在删除材料..." });
     try {
@@ -802,7 +865,7 @@ export function useProjectDetail(pid: string) {
       queryClient.setQueryData(["documents", pid], d);
       upStep("import", { status: "done", message: `${d.length} 份材料`, engine: "local" });
     } catch (e) {
-      upStep("import", { status: "error", message: String(e) });
+      upStep("import", { status: "error", message: formatApiError(e, "删除材料失败") });
     }
   }, [pid, queryClient, upStep]);
 

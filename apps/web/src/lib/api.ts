@@ -63,12 +63,13 @@ export function graphSnapshotToGraphData(snapshot: Record<string, unknown>): Gra
 async function* streamSimulationSSE(
   pid: string,
   body: Record<string, unknown>,
-  isAborted: () => boolean,
+  signal: AbortSignal,
 ): AsyncGenerator<Record<string, unknown>> {
   const response = await fetch(`${API_BASE}/projects/${pid}/simulations/stream`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify(body),
+    signal,
   });
   if (!response.ok) {
     const txt = await response.text().catch(() => "unknown");
@@ -80,7 +81,7 @@ async function* streamSimulationSSE(
 
   try {
     while (true) {
-      if (isAborted()) { reader.cancel(); break; }
+      if (signal.aborted) { reader.cancel().catch(() => {}); break; }
       const { done, value } = await reader.read();
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
@@ -602,17 +603,15 @@ export const api = {
   getSimulationRoundGraph: (pid: string, rid: string, roundNo: number) =>
     request<GraphData>(`/projects/${pid}/simulations/${rid}/graph/rounds/${roundNo}`),
 
-  // SSE streaming simulation — replaces blocking createSimulation + polling
+  /**
+   * 仿真 SSE 流。传入 AbortSignal 以支持页面卸载 / 项目切换时主动取消请求。
+   * 调用侧应为每次调用新建 AbortController，并在效果 Hook cleanup 里 abort()。
+   */
   streamSimulation: (
     pid: string,
     d: { run_name?: string; max_rounds?: number; provider?: string; mode?: LLMMode },
-  ) => {
-    let aborted = false;
-    const abort = () => { aborted = true; };
-    const gen = streamSimulationSSE(pid, d, () => aborted);
-    (gen as typeof gen & { abort: () => void }).abort = abort;
-    return gen;
-  },
+    signal: AbortSignal,
+  ) => streamSimulationSSE(pid, d, signal),
 
   // Interventions & Branches
   createIntervention: (pid: string, d: { run_id: string; target_round_no?: number; intervention_type: string; title: string; raw_input: string }) =>
@@ -694,17 +693,22 @@ export const api = {
       body: JSON.stringify(d),
     }),
 
-  /** 报告问答 SSE：逐 token（或字）推送，最后一条 type=done。 */
+  /**
+   * 报告问答 SSE：逐 token（或字）推送，最后一条 type=done。
+   * 可选 signal：传入后可在组件卸载 / 用户主动取消时 abort 请求，避免后台流残留。
+   */
   chatReportStream: async (
     pid: string,
     rid: string,
     d: { message: string; mode?: string | null },
     onEvent: (e: ReportChatStreamEvent) => void,
+    signal?: AbortSignal,
   ): Promise<void> => {
     const res = await fetch(`${API_BASE}/projects/${pid}/reports/${rid}/chat/stream`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "text/event-stream", ...authHeaders() },
       body: JSON.stringify(d),
+      signal,
     });
     if (!res.ok) {
       const txt = await res.text().catch(() => "unknown");
@@ -719,6 +723,7 @@ export const api = {
     const dec = new TextDecoder();
     let buffer = "";
     for (;;) {
+      if (signal?.aborted) { reader.cancel().catch(() => {}); break; }
       const { done, value } = await reader.read();
       if (done) break;
       buffer += dec.decode(value, { stream: true });
