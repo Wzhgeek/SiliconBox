@@ -1,6 +1,7 @@
 import { Suspense, lazy } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import AppLayout from "./components/layout/AppLayout";
+import LandingPage from "./pages/LandingPage";
 
 const ProjectsPage = lazy(() => import("./pages/ProjectsPage"));
 const ProjectDetailPage = lazy(() => import("./pages/ProjectDetailPage"));
@@ -13,8 +14,11 @@ export default function App() {
     <BrowserRouter>
       <Suspense fallback={<RouteLoadingFallback />}>
         <Routes>
+          {/* 独立产品落地页（无侧边栏 / 无面包屑） */}
+          <Route path="/" element={<LandingPage />} />
+
+          {/* 工作台：统一布局 */}
           <Route element={<AppLayout />}>
-            <Route index element={<Navigate to="/projects" replace />} />
             <Route path="projects" element={<ProjectsPage />} />
             <Route path="projects/:id" element={<ProjectDetailPage />} />
             <Route path="scenarios" element={<ScenariosPage />} />
