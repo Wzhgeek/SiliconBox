@@ -1,5 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
-import { Bot, Play, Loader2, Users } from "lucide-react";
+import { Bot, Play, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";

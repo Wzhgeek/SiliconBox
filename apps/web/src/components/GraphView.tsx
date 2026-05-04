@@ -563,7 +563,7 @@ export default function GraphView({
     } catch {
       /* ignore */
     }
-  }, [graph, elements, layoutKey]);
+  }, [graph, elements, layoutKey, staggerMs]);
 
   useEffect(() => {
     const cy = cyRef.current;

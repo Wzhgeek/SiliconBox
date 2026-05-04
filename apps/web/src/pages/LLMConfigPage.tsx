@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { toast } from "sonner";
 import { Plus, Loader2, Trash2, AlertTriangle, Pencil, Cable, Wifi, Boxes, Route, Globe2 } from "lucide-react";
 import { confirm as confirmDialog } from "@/lib/confirm";
 import { toastApiError, formatApiError } from "@/lib/errors";

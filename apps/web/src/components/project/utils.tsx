@@ -1,12 +1,8 @@
-import { Suspense, lazy } from "react";
-import { cn, truncateText, truncateMiddle, formatDate, pct } from "@/lib/utils";
+import { cn, truncateText } from "@/lib/utils";
 import { Card, CardContent } from "@/components/ui/card";
 
-import type { AgentItem, GraphData, GraphNode, GraphEdge, ReportItem, SimulationDetailResponse } from "@/lib/api";
-import type { EvolutionAgentBehavior, EvolutionEntry, JsonRecord } from "./constants";
-
-const GraphView = lazy(() => import("@/components/GraphView"));
-const ChatMarkdown = lazy(() => import("@/components/ChatMarkdown"));
+import type { AgentItem, GraphEdge, ReportItem, SimulationDetailResponse } from "@/lib/api";
+import type { EvolutionAgentBehavior, JsonRecord } from "./constants";
 
 /* ── Helper functions ── */
 

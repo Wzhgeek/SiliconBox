@@ -4,7 +4,7 @@
 
 Silicon Sandbox 是一套面向案件推理与舆情推演的分析工作台。它把材料整理、图谱抽取、角色生成、仿真推演和报告交付串成一条完整流程，让团队可以从原始材料快速进入结构化分析与情境推演。
 
-默认工作台是 [`apps/web`](apps/web/)（Vite 7 + React 19 + Tailwind 4），后端服务位于 [`apps/api`](apps/api/)。
+默认工作台是 [`apps/web`](apps/web/)（Vite 7 + React 19 + Tailwind CSS 3.4），后端服务位于 [`apps/api`](apps/api/)。
 
 ## 它能做什么
 
@@ -30,7 +30,7 @@ Silicon Sandbox 是一套面向案件推理与舆情推演的分析工作台。�
 ## 仓库结构
 
 - [`apps/api`](apps/api/)：主 API 与核心业务服务。
-- [`apps/web`](apps/web/)：前端工作台（Vite + React 19 + React Router 7 + React Query 5 + Tailwind 4 + Cytoscape）。
+- [`apps/web`](apps/web/)：前端工作台（Vite 7 + React 19 + React Router 7 + React Query 5 + Tailwind CSS 3.4 + Cytoscape 3）。
 - [`sql`](sql/)：数据库初始化脚本。
 - [`api_doc/openapi.json`](api_doc/openapi.json)：接口定义导出。
 - [`plan`](plan/)：规划与补充设计文档。

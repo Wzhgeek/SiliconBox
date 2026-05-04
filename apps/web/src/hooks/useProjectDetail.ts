@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, useCallback, useRef } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type AgentItem, type GraphData, type SimulationDetailResponse, type SimulationRun, type ReportItem, type LLMMode } from "@/lib/api";
+import { useQueryClient } from "@tanstack/react-query";
+import { api, type GraphData, type SimulationDetailResponse, type SimulationRun, type LLMMode } from "@/lib/api";
 import { formatApiError, toastApiError } from "@/lib/errors";
 import { confirm as confirmDialog } from "@/lib/confirm";
 import { graphSnapshotToGraphData } from "@/lib/api";
@@ -257,9 +257,7 @@ export function useProjectDetail(pid: string) {
       const maxE = parseStepInt(extractMaxEntities, 20, 1, 500);
       const maxR = parseStepInt(extractMaxRelationships, 20, 1, 2000);
       let streamError: string | null = null;
-      /** 逐个累积增量推送的 node/edge，实现逐节点动画效果 */
-      let pendingBatch = 0;
-      let totalBatches = 0;
+      /** 逐个累积增量推送的 node/edge，实现逐节点动画效果。进度直接渲染到 upStep message 中，无需额外变量缓存。 */
       await api.extractStream(pid, { max_entities: maxE, max_relationships: maxR }, (ev) => {
         if (ev.type === "node_added") {
           queryClient.setQueryData<GraphData>(["graph", pid], (prev) => {
@@ -272,8 +270,6 @@ export function useProjectDetail(pid: string) {
             return { ...base, edges: [...base.edges, ev.edge], stats: { ...base.stats, edge_count: (base.edges?.length ?? 0) + 1 } };
           });
         } else if (ev.type === "batch_complete") {
-          pendingBatch = ev.batch_index;
-          totalBatches = ev.total_batches;
           upStep("extract", { status: "loading", message: `构建图谱：批次 ${ev.batch_index}/${ev.total_batches}（+${ev.nodes_added} 节点 · +${ev.edges_added} 关系）` });
         } else if (ev.type === "error") {
           streamError = ev.message;
@@ -521,7 +517,6 @@ export function useProjectDetail(pid: string) {
       );
 
       let rid: string | null = null;
-      let processedRound = 0;
       let totalRounds = 0;
       let totalEvents = 0;
       let prevRoundGraph: GraphData | null = null;
@@ -556,7 +551,6 @@ export function useProjectDetail(pid: string) {
 
           entries.push({ kind: "round", round_no: roundNo, events: roundEvents, agentBehaviors, nodesAdded, edgesAdded });
           prevRoundGraph = graphData;
-          processedRound = roundNo;
           totalRounds = roundNo;
 
           setEvolutionGraph(graphData);
