@@ -199,157 +199,228 @@ function FeatureMini({
 /* ─────────────────── Graph Preview (right hero) ─────────────────── */
 
 function GraphPreview() {
+  /**
+   * 5 张知识卡 = 图谱中 5 个关键节点（卡把节点盖住，卡本身即节点的视觉呈现）。
+   * CARD_ANCHORS 是每张卡在 SVG viewBox(880x620) 中对应的「节点锚点」——
+   * 即卡面向图谱中心一侧的中点，所有与该节点相连的边都终止于此，
+   * 视觉上看起来像边「从核心延伸进入卡片」。
+   */
+  const CARD_ANCHORS = {
+    A: { x: 180, y: 120 },   // 关联企业 A ── 左上卡底边中点
+    B: { x: 220, y: 282 },   // 关键人物 B ── 左中卡右边中点
+    C: { x: 546, y: 320 },   // 关键人物 C ── 右中卡左边中点
+    D: { x: 480, y: 513 },   // 关联企业 D ── 下中卡顶边中点
+    X: { x: 233, y: 513 },   // 事件节点 X ── 下左卡顶边中点
+  };
+
+  // 次要人物/实体（不作为知识卡展示，仅提供图谱上下文密度）
+  const BLUE_PERSON_NODES = [
+    { cx: 700, cy: 250 },    // 右上：推演路径延伸方向的相关人
+    { cx: 440, cy: 445 },    // 核心下方：另一关联人
+    { cx: 140, cy: 390 },    // 左下：B / X 之间的关联
+  ];
+
+  // 背景匿名节点（灰色人形，增加图谱密度）
+  const ANON_NODES = [
+    { cx: 90, cy: 220, dim: true },
+    { cx: 290, cy: 80, dim: true },
+    { cx: 540, cy: 90 },
+    { cx: 830, cy: 320 },
+    { cx: 780, cy: 420 },
+    { cx: 620, cy: 450 },
+    { cx: 370, cy: 490, dim: true },
+    { cx: 80, cy: 460, dim: true },
+  ];
+
   return (
-    <div className="relative h-[460px] w-full">
-      {/* dotted grid bg */}
+    <div className="relative h-[520px] w-full">
+      {/* 背景点阵 */}
       <div
         aria-hidden
         className="absolute inset-0 rounded-2xl"
         style={{
           backgroundImage:
-            "radial-gradient(rgba(44, 91, 255, 0.16) 1px, transparent 1px)",
+            "radial-gradient(rgba(44, 91, 255, 0.14) 1px, transparent 1px)",
           backgroundSize: "18px 18px",
         }}
       />
 
-      {/* edges + nodes svg - viewBox 高度同步压缩到 460，内容整体向左平移 30 单位 */}
       <svg
-        viewBox="0 0 720 460"
-        preserveAspectRatio="xMidYMid slice"
+        viewBox="0 0 880 620"
+        preserveAspectRatio="xMidYMid meet"
         className="absolute inset-0 h-full w-full"
         aria-hidden
       >
         <defs>
-          <linearGradient id="redPath" x1="0" x2="1" y1="0" y2="0">
-            <stop offset="0%" stopColor="#E5343F" />
-            <stop offset="100%" stopColor="#A23BFF" />
+          <linearGradient id="redPath" x1="0" x2="1" y1="1" y2="0">
+            <stop offset="0%" stopColor="#FF2E44" />
+            <stop offset="55%" stopColor="#A23BFF" />
+            <stop offset="100%" stopColor="#FF2E44" />
           </linearGradient>
           <radialGradient id="coreGlow" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="#FF7A85" stopOpacity="0.7" />
+            <stop offset="0%" stopColor="#FF7A85" stopOpacity="0.55" />
             <stop offset="100%" stopColor="#FF7A85" stopOpacity="0" />
           </radialGradient>
+          <radialGradient id="purpleGlow" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#A23BFF" stopOpacity="0.85" />
+            <stop offset="100%" stopColor="#A23BFF" stopOpacity="0" />
+          </radialGradient>
+          <marker id="arrowBlue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+            <path d="M 0 0 L 10 5 L 0 10 z" fill="#2C5BFF" />
+          </marker>
         </defs>
 
-        <g transform="translate(-30 0)">
-          {/* Core glow */}
-          <circle cx="438" cy="240" r="64" fill="url(#coreGlow)" />
+        {/* 背景同心圆（以核心为圆心，渲染科技感） */}
+        <g fill="none" stroke="#C7D4EF" strokeWidth="0.8" opacity="0.42">
+          <circle cx="400" cy="310" r="80" strokeDasharray="2 4" />
+          <circle cx="400" cy="310" r="150" strokeDasharray="2 4" />
+          <circle cx="400" cy="310" r="230" strokeDasharray="2 4" />
+        </g>
 
-          {/* Gray edges (curved) */}
-          <g
-            fill="none"
-            stroke="#C9D2E6"
-            strokeWidth="1.4"
-            strokeLinecap="round"
-          >
-            <path d="M 280 240 Q 360 220 438 240" />
-            <path d="M 438 240 Q 520 180 600 200" />
-            <path d="M 438 240 Q 520 300 580 340" />
-            <path d="M 438 240 Q 410 340 380 390" />
-            <path d="M 438 240 Q 460 330 470 400" />
-            <path d="M 280 240 Q 320 180 360 140" />
-            <path d="M 360 140 Q 400 120 460 110" />
-            <path d="M 600 200 Q 640 230 660 270" />
-            <path d="M 380 390 Q 420 405 470 400" />
-            <path d="M 580 340 Q 620 310 660 270" />
+        {/* 背景纹理：几条很淡的虚线 */}
+        <g stroke="#A8BBE6" strokeWidth="0.9" strokeDasharray="4 5" opacity="0.38" fill="none">
+          <path d="M 90 220 Q 180 260 220 282" />
+          <path d="M 290 80 Q 380 100 540 90" />
+          <path d="M 830 320 Q 780 380 620 450" />
+          <path d="M 80 460 Q 150 470 233 513" />
+        </g>
+
+        {/* ======== 主关系边（核心 → 5 张卡），实线蓝色 + 箭头 ======== */}
+        <g fill="none" stroke="#2C5BFF" strokeWidth="1.9" strokeLinecap="round">
+          <path d="M 400 310 Q 290 200 180 120" markerEnd="url(#arrowBlue)" />
+          <path d="M 400 310 Q 310 290 220 282" markerEnd="url(#arrowBlue)" />
+          <path d="M 400 310 Q 475 312 546 320" markerEnd="url(#arrowBlue)" />
+          <path d="M 400 310 Q 445 410 480 513" markerEnd="url(#arrowBlue)" />
+          <path d="M 400 310 Q 315 410 233 513" markerEnd="url(#arrowBlue)" />
+        </g>
+
+        {/* ======== 次要关系（卡 ↔ 卡），虚线淡蓝色 ======== */}
+        <g fill="none" stroke="#7BA2F0" strokeWidth="1.3" strokeDasharray="5 5" strokeLinecap="round" opacity="0.72">
+          <path d="M 180 120 Q 170 210 220 282" />
+          <path d="M 546 320 Q 520 420 480 513" />
+          <path d="M 220 282 Q 200 400 233 513" />
+        </g>
+
+        {/* ======== 红→紫高亮推演路径（核心 → 目标靶圈） ======== */}
+        <g fill="none" strokeLinecap="round">
+          <path d="M 400 310 Q 500 230 620 170" stroke="url(#redPath)" strokeWidth="3.6" opacity="0.92" />
+          <path d="M 620 170 Q 680 140 720 110" stroke="url(#redPath)" strokeWidth="3.6" opacity="0.92" />
+          <path d="M 720 110 L 760 92" stroke="#FF2E44" strokeWidth="4" />
+        </g>
+
+        {/* ======== 右上目标靶圈 ======== */}
+        <g>
+          <circle cx="780" cy="82" r="52" fill="none" stroke="#FF2E44" strokeOpacity="0.18" strokeWidth="1" strokeDasharray="3 3" />
+          <circle cx="780" cy="82" r="36" fill="none" stroke="#FF2E44" strokeOpacity="0.32" strokeWidth="1" strokeDasharray="2 2" />
+          <circle cx="780" cy="82" r="22" fill="none" stroke="#FF2E44" strokeOpacity="0.55" strokeWidth="1.2" />
+          <circle cx="780" cy="82" r="13" fill="#FF2E44" fillOpacity="0.12" />
+          <circle cx="780" cy="82" r="9" fill="#FF2E44" />
+        </g>
+
+        {/* 核心光晕 */}
+        <circle cx="400" cy="310" r="90" fill="url(#coreGlow)" />
+
+        {/* 紫色中继节点（沿高亮推演路径） */}
+        {[
+          { cx: 470, cy: 260 },
+          { cx: 560, cy: 210 },
+          { cx: 620, cy: 170 },
+          { cx: 720, cy: 110 },
+        ].map((p, i) => (
+          <g key={`purple-${i}`}>
+            <circle cx={p.cx} cy={p.cy} r="14" fill="url(#purpleGlow)" />
+            <circle cx={p.cx} cy={p.cy} r="7" fill="#A23BFF" />
+            <circle cx={p.cx} cy={p.cy} r="3" fill="#fff" />
           </g>
+        ))}
 
-          {/* Highlighted recommended path (red→purple) */}
-          <g fill="none" strokeWidth="2.4" strokeLinecap="round">
-            <path d="M 438 240 Q 530 160 620 120" stroke="url(#redPath)" />
-          </g>
-
-          {/* Small anonymous nodes */}
-          {[
-            { x: 360, y: 140 },
-            { x: 460, y: 110 },
-            { x: 560, y: 180 },
-            { x: 660, y: 270 },
-            { x: 580, y: 340 },
-            { x: 470, y: 340 },
-            { x: 320, y: 180 },
-            { x: 350, y: 300 },
-            { x: 240, y: 300 },
-          ].map((p, i) => (
-            <g key={i}>
-              <circle
-                cx={p.x}
-                cy={p.y}
-                r="11"
-                fill="#FFFFFF"
-                stroke="#B8C4DE"
-                strokeWidth="1.2"
-              />
-              <circle cx={p.x} cy={p.y - 2} r="3" fill="#B8C4DE" />
-              <path
-                d={`M ${p.x - 4} ${p.y + 4} Q ${p.x} ${p.y + 1} ${p.x + 4} ${p.y + 4}`}
-                stroke="#B8C4DE"
-                strokeWidth="1.2"
-                fill="none"
-              />
-            </g>
-          ))}
-
-          {/* Recommended path endpoint (red dot) */}
-          <circle cx="620" cy="120" r="7" fill="#E5343F" />
-          <circle
-            cx="620"
-            cy="120"
-            r="14"
-            fill="none"
-            stroke="#E5343F"
-            strokeOpacity="0.35"
-            strokeWidth="2"
-          />
-
-          {/* Core person node (red) */}
-          <g>
-            <circle cx="438" cy="240" r="28" fill="#E5343F" />
-            <circle cx="438" cy="234" r="7" fill="#fff" />
+        {/* 蓝色人物节点（上下文关联） */}
+        {BLUE_PERSON_NODES.map((p, i) => (
+          <g key={`blue-${i}`}>
+            <circle cx={p.cx} cy={p.cy} r="22" fill="#fff" stroke="#0B63FF" strokeOpacity="0.2" strokeWidth="1.5" />
+            <circle cx={p.cx} cy={p.cy} r="17" fill="#2C5BFF" />
+            <circle cx={p.cx} cy={p.cy - 3} r="4.5" fill="#fff" />
             <path
-              d="M 425 254 Q 438 244 451 254"
+              d={`M ${p.cx - 7} ${p.cy + 8} Q ${p.cx} ${p.cy + 2} ${p.cx + 7} ${p.cy + 8}`}
               stroke="#fff"
-              strokeWidth="2.6"
+              strokeWidth="2.2"
               fill="none"
               strokeLinecap="round"
             />
           </g>
+        ))}
 
-          {/* Edge labels along main routes */}
-          <EdgeLabel x={362} y={224} text="合作关系" />
-          <EdgeLabel x={520} y={210} text="通信联系" />
-          <EdgeLabel x={530} y={290} text="对立关系" />
-          <EdgeLabel x={400} y={338} text="上下级关系" />
-          <EdgeLabel x={550} y={120} text="合作关系" />
-          <EdgeLabel x={460} y={138} text="关联企业" />
-          <EdgeLabel x={618} y={176} text="同时出现" />
+        {/* 匿名小节点（背景密度） */}
+        {ANON_NODES.map((p, i) => (
+          <g key={`anon-${i}`} opacity={p.dim ? 0.5 : 0.85}>
+            <circle cx={p.cx} cy={p.cy} r="11" fill="#fff" stroke="#B8C4DE" strokeWidth="1.2" />
+            <circle cx={p.cx} cy={p.cy - 2} r="3" fill="#B8C4DE" />
+            <path
+              d={`M ${p.cx - 4} ${p.cy + 4} Q ${p.cx} ${p.cy + 1} ${p.cx + 4} ${p.cy + 4}`}
+              stroke="#B8C4DE"
+              strokeWidth="1.2"
+              fill="none"
+            />
+          </g>
+        ))}
+
+        {/* 5 张卡对应的节点锚点（圆点 + 白描边，暗示此处是图谱节点） */}
+        {Object.values(CARD_ANCHORS).map((p, i) => (
+          <g key={`anchor-${i}`}>
+            <circle cx={p.x} cy={p.y} r="7" fill="#2C5BFF" />
+            <circle cx={p.x} cy={p.y} r="3" fill="#fff" />
+          </g>
+        ))}
+
+        {/* 核心红色人物节点 */}
+        <g>
+          <circle cx="400" cy="310" r="38" fill="#FF2E44" />
+          <circle cx="400" cy="310" r="46" fill="none" stroke="#FF2E44" strokeOpacity="0.25" strokeWidth="2" />
+          <circle cx="400" cy="302" r="10" fill="#fff" />
+          <path d="M 384 328 Q 400 314 416 328" stroke="#fff" strokeWidth="3" fill="none" strokeLinecap="round" />
+        </g>
+
+        {/* 主关系边的标签 */}
+        <EdgeLabel x={262} y={175} text="合作关系" />
+        <EdgeLabel x={360} y={222} text="关联企业" />
+        <EdgeLabel x={600} y={232} text="通信联系" />
+        <EdgeLabel x={312} y={296} text="利益关联" />
+        <EdgeLabel x={475} y={298} text="合作关系" />
+        <EdgeLabel x={458} y={418} text="共同出资" />
+        <EdgeLabel x={316} y={418} text="上下级关系" width={68} />
+
+        {/* "核心人物" 标签 */}
+        <g>
+          <rect x="358" y="358" width="84" height="22" rx="11" fill="white" stroke="#E2E8F0" />
+          <text x="400" y="374" textAnchor="middle" className="fill-slate-900 text-[12px] font-semibold">核心人物</text>
         </g>
       </svg>
 
-      {/* Floating knowledge cards - 配合图谱左移 30 单位整体向左 */}
+      {/* 5 张知识卡（= 图谱 5 个关键节点的视觉呈现，盖住锚点） */}
       <KnowledgeCard
-        className="absolute left-[30%] top-[2%]"
+        className="absolute left-[8%] top-[1%]"
         icon="corp"
         title="关联企业 A"
         subtitle="企业"
         rows={[
           ["注册资本", "5000万"],
-          ["成立时间", "2016-06-12"],
+          ["成立时间", "2018-06-12"],
         ]}
       />
       <KnowledgeCard
-        className="absolute left-[8%] top-[40%]"
+        className="absolute left-[0%] top-[36%]"
         icon="person"
         title="关键人物 B"
         subtitle="角色"
         rows={[
           ["职位", "运营总监"],
-          ["关联度", "0.66"],
+          ["关联度", "0.86"],
         ]}
       />
       <KnowledgeCard
-        className="absolute left-[58%] top-[42%]"
+        className="absolute left-[62%] top-[42%]"
         icon="person"
-        title="关联人物 C"
+        title="关键人物 C"
         subtitle="角色"
         rows={[
           ["职位", "财务负责人"],
@@ -357,7 +428,7 @@ function GraphPreview() {
         ]}
       />
       <KnowledgeCard
-        className="absolute left-[46%] top-[68%]"
+        className="absolute left-[42%] top-[82%]"
         icon="corp"
         title="关联企业 D"
         subtitle="企业"
@@ -367,7 +438,7 @@ function GraphPreview() {
         ]}
       />
       <KnowledgeCard
-        className="absolute left-[24%] top-[68%]"
+        className="absolute left-[14%] top-[82%]"
         icon="event"
         title="事件节点 X"
         subtitle="事件"
@@ -377,29 +448,30 @@ function GraphPreview() {
         ]}
       />
 
-      {/* "核心人物" tag - 跟随核心节点位置（图谱左移后约 49%） */}
-      <div className="absolute left-[49%] top-[42%] -translate-x-1/2 rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-900 shadow-[0_2px_8px_rgba(15,23,42,0.06)] ring-1 ring-slate-200">
-        核心人物
-      </div>
-
-      {/* 浮卡作为图层叠加在图谱之上：半透明 + backdrop-blur，背后节点能透出 */}
+      {/* 右侧浮卡，收角放 */}
       <FloatingInsight
-        className="absolute right-3 top-3 w-[212px]"
+        className="absolute right-3 top-3 w-[180px]"
         title="推演路径 03"
         badge="高可推性"
       />
-      <FloatingChart className="absolute right-3 bottom-3 w-[212px]" />
+      <FloatingChart className="absolute right-3 bottom-3 w-[180px]" />
     </div>
   );
 }
-
-function EdgeLabel({ x, y, text }: { x: number; y: number; text: string }) {
+function EdgeLabel({
+  x, y, text, width = 56,
+}: {
+  x: number;
+  y: number;
+  text: string;
+  width?: number;
+}) {
   return (
     <g>
       <rect
-        x={x - 28}
+        x={x - width / 2}
         y={y - 9}
-        width="56"
+        width={width}
         height="18"
         rx="9"
         fill="white"
@@ -471,32 +543,31 @@ function FloatingInsight({
   return (
     <div
       className={
-        "z-20 rounded-xl border border-slate-200 bg-white/85 p-3 shadow-[0_12px_30px_-12px_rgba(15,23,42,0.18)] backdrop-blur-md " +
+        "z-20 rounded-xl border border-slate-200 bg-white/85 p-2.5 shadow-[0_12px_30px_-12px_rgba(15,23,42,0.18)] backdrop-blur-md " +
         (className ?? "")
       }
     >
       <div className="flex items-center justify-between">
-        <span className="text-[13px] font-semibold text-slate-900">{title}</span>
-        <span className="rounded-md bg-[#FFF1F2] px-1.5 py-0.5 text-[10.5px] font-medium text-[#E5343F]">
+        <span className="text-[12px] font-semibold text-slate-900">{title}</span>
+        <span className="rounded-md bg-[#FFF1F2] px-1.5 py-0.5 text-[10px] font-medium text-[#E5343F]">
           {badge}
         </span>
       </div>
-      <div className="mt-2 flex items-center justify-between">
-        <span className="text-[11px] text-slate-400">置信度</span>
-        <span className="text-[15px] font-semibold text-slate-900">87%</span>
+      <div className="mt-1.5 flex items-center justify-between">
+        <span className="text-[10.5px] text-slate-400">置信度</span>
+        <span className="text-[14px] font-semibold text-slate-900">87%</span>
       </div>
-      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+      <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
         <div className="h-full w-[87%] rounded-full bg-gradient-to-r from-[#E5343F] to-[#A23BFF]" />
       </div>
-      <div className="mt-3 text-[11px] font-medium text-slate-500">关键事件链</div>
-      <ul className="mt-1.5 space-y-1.5">
+      <div className="mt-2 text-[10.5px] font-medium text-slate-500">关键事件链</div>
+      <ul className="mt-1 space-y-1">
         {[
           ["事件节点 X", "2023-07-18"],
           ["资金链事件", "2023-07-25"],
           ["关联企业介入", "2023-08-02"],
-          ["舆情发酵", "2023-08-10"],
         ].map(([name, date]) => (
-          <li key={name} className="flex items-center justify-between text-[10.5px]">
+          <li key={name} className="flex items-center justify-between text-[10px]">
             <span className="flex items-center gap-1.5 text-slate-600">
               <span className="inline-block h-1.5 w-1.5 rounded-full bg-[#2C5BFF]" />
               {name}
@@ -513,17 +584,17 @@ function FloatingChart({ className }: { className?: string }) {
   return (
     <div
       className={
-        "z-20 rounded-xl bg-[#0E1430]/[0.92] p-3 text-white shadow-[0_18px_40px_-16px_rgba(15,23,42,0.45)] backdrop-blur-md " +
+        "z-20 rounded-xl bg-[#0E1430]/[0.92] p-2.5 text-white shadow-[0_18px_40px_-16px_rgba(15,23,42,0.45)] backdrop-blur-md " +
         (className ?? "")
       }
     >
       <div className="flex items-center justify-between">
-        <span className="text-[13px] font-semibold">推演洞察</span>
-        <span className="inline-flex items-center gap-1 rounded-md bg-white/10 px-1.5 py-0.5 text-[10.5px] text-white/80">
+        <span className="text-[12px] font-semibold">推演洞察</span>
+        <span className="inline-flex items-center gap-1 rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] text-white/80">
           <Activity className="h-3 w-3" /> AI 分析中
         </span>
       </div>
-      <svg viewBox="0 0 220 60" className="mt-2 h-[60px] w-full">
+      <svg viewBox="0 0 220 60" className="mt-1.5 h-[48px] w-full">
         <defs>
           <linearGradient id="chartFill" x1="0" x2="0" y1="0" y2="1">
             <stop stopColor="#617BFF" />
@@ -543,28 +614,25 @@ function FloatingChart({ className }: { className?: string }) {
           strokeLinecap="round"
         />
       </svg>
-      <div className="mt-2 grid grid-cols-3 gap-2">
-        {[
-          ["节点", "42", "blue"],
-          ["关系", "87", "purple"],
-          ["风险", "12", "red"],
-        ].map(([label, value, tone]) => (
-          <div key={label} className="rounded-lg bg-white/[0.08] p-2">
-            <div className="text-[10px] text-white/45">{label}</div>
-            <div
-              className={
-                "mt-0.5 text-[15px] font-semibold " +
-                (tone === "red"
-                  ? "text-[#FF6B7A]"
-                  : tone === "purple"
-                    ? "text-[#B8A6FF]"
-                    : "text-[#7EA1FF]")
-              }
-            >
-              {value}
-            </div>
-          </div>
-        ))}
+      <div className="mt-2 space-y-1.5">
+        <div className="flex items-center justify-between">
+          <span className="text-[11px] text-white/75">关系演化趋势</span>
+          <span className="inline-flex items-center rounded-md bg-[#2C5BFF]/25 px-2 py-0.5 text-[10px] font-medium text-[#8BA7FF]">
+            增强
+          </span>
+        </div>
+        <div className="flex items-center justify-between">
+          <span className="text-[11px] text-white/75">关联风险点</span>
+          <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#FF4B5C] px-1.5 text-[10.5px] font-semibold text-white">
+            3
+          </span>
+        </div>
+        <div className="flex items-center justify-between">
+          <span className="text-[11px] text-white/75">建议关注节点</span>
+          <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#2C5BFF] px-1.5 text-[10.5px] font-semibold text-white">
+            7
+          </span>
+        </div>
       </div>
     </div>
   );
