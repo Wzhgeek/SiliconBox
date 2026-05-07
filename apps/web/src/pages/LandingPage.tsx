@@ -4,6 +4,7 @@ import {
   Network, UserPlus, TrendingUp, ArrowRight,
   Layers, Database, MessageSquare, Activity,
   Building2, User as UserIcon, Flag,
+  GitBranch, Clock, MapPin, Workflow,
 } from "lucide-react";
 
 /**
@@ -15,7 +16,7 @@ export default function LandingPage() {
     <div className="relative min-h-screen w-full overflow-x-hidden bg-white text-slate-900 selection:bg-blue-100">
       <BackgroundDecor />
       <TopNav />
-      <main className="relative mx-auto max-w-[1360px] px-6 pt-6 pb-16 lg:px-8">
+      <main className="relative mx-auto max-w-[1360px] px-6 pt-4 pb-10 lg:px-8">
         <Hero />
         <Pipeline />
       </main>
@@ -63,16 +64,9 @@ function TopNav() {
         <nav className="hidden items-center gap-9 text-[15px] font-medium text-slate-700 md:flex">
           <a className="transition-colors hover:text-slate-900" href="#capabilities">产品能力</a>
           <a className="transition-colors hover:text-slate-900" href="#scenarios">应用场景</a>
-          <a className="transition-colors hover:text-slate-900" href="#pipeline">解决方案</a>
+          <button onClick={() => document.getElementById("pipeline")?.scrollIntoView({ behavior: "smooth" })} className="transition-colors hover:text-slate-900">解决方案</button>
           <a className="transition-colors hover:text-slate-900" href="#docs">文档</a>
         </nav>
-
-        <Link
-          to="/projects"
-          className="inline-flex h-10 items-center justify-center rounded-lg bg-[#2C5BFF] px-5 text-[14px] font-medium text-white shadow-[0_6px_18px_-6px_rgba(44,91,255,0.55)] transition-all hover:-translate-y-px hover:bg-[#1E48E0]"
-        >
-          立即体验
-        </Link>
       </div>
     </header>
   );
@@ -104,7 +98,7 @@ function BrandLogoMark() {
 
 function Hero() {
   return (
-    <section className="grid grid-cols-1 items-start gap-10 pt-4 lg:grid-cols-12 lg:gap-4">
+    <section className="grid grid-cols-1 items-start gap-6 pt-2 lg:grid-cols-12 lg:gap-4">
       {/* Left column - 继续左收，让右侧图谱完整展开 */}
       <div className="lg:col-span-3 lg:-ml-4">
         <div className="inline-flex items-center gap-2 rounded-full border border-[#FFD7DA] bg-[#FFF1F2] px-3 py-1 text-[13px] font-medium text-[#E5343F]">
@@ -112,54 +106,40 @@ function Hero() {
           Silicon Sandbox
         </div>
 
-        <h1 className="mt-6 text-[44px] font-extrabold leading-[1.18] tracking-tight text-slate-900 lg:w-[430px] lg:text-[52px]">
+        <h1 className="mt-4 text-[38px] font-extrabold leading-[1.15] tracking-tight text-slate-900 lg:w-[430px] lg:text-[46px]">
           <span className="text-[#E5343F]">图谱推演</span>驱动的
           <br />
           分析工作台
         </h1>
 
-        <p className="mt-5 max-w-[430px] text-[15px] leading-7 text-slate-500 lg:w-[430px]">
+        <p className="mt-3 max-w-[430px] text-[14px] leading-6 text-slate-500 lg:w-[430px]">
           面向案件推理与舆情推演，将材料整理、图谱抽取、角色生成、
           仿真推演与报告交付串成完整流程。
         </p>
 
-        <div className="mt-7 flex items-center gap-3">
+        <div className="mt-5 flex items-center gap-3">
           <Link
             to="/projects"
             className="inline-flex h-11 items-center justify-center rounded-lg bg-[#2C5BFF] px-6 text-[14px] font-medium text-white shadow-[0_10px_24px_-10px_rgba(44,91,255,0.6)] transition-all hover:-translate-y-px hover:bg-[#1E48E0]"
           >
             立即体验
           </Link>
-          <a
-            href="#pipeline"
+          <button
+            onClick={() => document.getElementById("pipeline")?.scrollIntoView({ behavior: "smooth" })}
             className="inline-flex h-11 items-center justify-center rounded-lg border border-[#2C5BFF]/40 bg-white px-6 text-[14px] font-medium text-[#2C5BFF] transition-colors hover:border-[#2C5BFF] hover:bg-[#F4F7FF]"
           >
             查看方案
-          </a>
+          </button>
         </div>
 
-        <div className="mt-9 grid grid-cols-3 gap-3 lg:w-[430px]">
-          <FeatureMini
-            icon={<Network className="h-4 w-4" />}
-            iconBg="#EEF3FF"
-            iconFg="#2C5BFF"
-            title="图谱抽取"
-            desc={"实体、关系、时间线\n一体化生成"}
-          />
-          <FeatureMini
-            icon={<UserPlus className="h-4 w-4" />}
-            iconBg="#F1ECFF"
-            iconFg="#7C5BFF"
-            title="角色生成"
-            desc={"基于抽取结果\n初始化 Agent"}
-          />
-          <FeatureMini
-            icon={<TrendingUp className="h-4 w-4" />}
-            iconBg="#EEF3FF"
-            iconFg="#2C5BFF"
-            title="模拟推演"
-            desc={"多轮仿真，观察关系\n演化与关键事件"}
-          />
+        {/* 图谱核心能力 */}
+        <div className="mt-6 lg:w-[430px]">
+          <div className="mb-2 text-[13px] font-semibold tracking-wide text-slate-400 uppercase">图谱核心能力</div>
+          <div className="grid grid-cols-2 gap-2">
+            {GRAPH_CAPABILITIES.map((cap) => (
+              <GraphCapabilityItem key={cap.title} cap={cap} />
+            ))}
+          </div>
         </div>
       </div>
 
@@ -171,27 +151,49 @@ function Hero() {
   );
 }
 
-function FeatureMini({
-  icon, iconBg, iconFg, title, desc,
-}: {
-  icon: React.ReactNode;
-  iconBg: string;
-  iconFg: string;
-  title: string;
-  desc: string;
-}) {
+const GRAPH_CAPABILITIES = [
+  {
+    icon: GitBranch,
+    title: "多维关系穿透",
+    desc: "资金、股权、人员、通信等多维关系自动交叉关联，逐层穿透隐藏链条",
+    color: "#2C5BFF",
+    bg: "#EEF3FF",
+  },
+  {
+    icon: Clock,
+    title: "时序因果推理",
+    desc: "按时间轴排列关键事件，自动识别因果链条与异常时序模式",
+    color: "#E5343F",
+    bg: "#FFF1F2",
+  },
+  {
+    icon: MapPin,
+    title: "时空轨迹重叠",
+    desc: "地理信息与时间窗口叠加分析，发现人员与事件的时空交汇点",
+    color: "#7C5BFF",
+    bg: "#F1ECFF",
+  },
+  {
+    icon: Workflow,
+    title: "动态图谱演化",
+    desc: "推演过程中图谱实时变化，追踪关系强度消长与结构演变",
+    color: "#2C5BFF",
+    bg: "#EEF3FF",
+  },
+];
+
+function GraphCapabilityItem({ cap }: { cap: typeof GRAPH_CAPABILITIES[number] }) {
+  const Icon = cap.icon;
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-[0_2px_6px_-3px_rgba(15,23,42,0.06)]">
-      <div className="flex items-center gap-2">
-        <span
-          className="inline-flex h-6 w-6 items-center justify-center rounded-md"
-          style={{ backgroundColor: iconBg, color: iconFg }}
-        >
-          {icon}
-        </span>
-        <span className="text-[13.5px] font-semibold text-slate-900">{title}</span>
-      </div>
-      <p className="mt-2 whitespace-pre-line text-[12px] leading-5 text-slate-500">{desc}</p>
+    <div className="flex flex-col gap-1.5 rounded-xl border border-slate-200/80 bg-white/70 p-2.5 backdrop-blur-sm transition-all hover:border-slate-300 hover:bg-white hover:shadow-[0_4px_16px_-6px_rgba(15,23,42,0.1)]">
+      <span
+        className="inline-flex h-7 w-7 items-center justify-center rounded-lg"
+        style={{ backgroundColor: cap.bg, color: cap.color }}
+      >
+        <Icon className="h-3.5 w-3.5" />
+      </span>
+      <div className="text-[12.5px] font-semibold text-slate-900">{cap.title}</div>
+      <p className="text-[11px] leading-[15px] text-slate-500">{cap.desc}</p>
     </div>
   );
 }
@@ -233,7 +235,7 @@ function GraphPreview() {
   ];
 
   return (
-    <div className="relative h-[520px] w-full">
+    <div className="relative h-[420px] w-full overflow-hidden rounded-2xl">
       {/* 背景点阵 */}
       <div
         aria-hidden
@@ -381,13 +383,13 @@ function GraphPreview() {
         </g>
 
         {/* 主关系边的标签 */}
-        <EdgeLabel x={262} y={175} text="合作关系" />
-        <EdgeLabel x={360} y={222} text="关联企业" />
-        <EdgeLabel x={600} y={232} text="通信联系" />
-        <EdgeLabel x={312} y={296} text="利益关联" />
-        <EdgeLabel x={475} y={298} text="合作关系" />
-        <EdgeLabel x={458} y={418} text="共同出资" />
-        <EdgeLabel x={316} y={418} text="上下级关系" width={68} />
+        <EdgeLabel x={262} y={175} text="资金关联" />
+        <EdgeLabel x={360} y={222} text="股权穿透" />
+        <EdgeLabel x={600} y={232} text="通信轨迹" />
+        <EdgeLabel x={312} y={296} text="人员流动" />
+        <EdgeLabel x={475} y={298} text="交易往来" />
+        <EdgeLabel x={458} y={418} text="时空重叠" />
+        <EdgeLabel x={316} y={418} text="因果链条" width={68} />
 
         {/* "核心人物" 标签 */}
         <g>
@@ -408,7 +410,7 @@ function GraphPreview() {
         ]}
       />
       <KnowledgeCard
-        className="absolute left-[0%] top-[36%]"
+        className="absolute left-[6%] top-[38%]"
         icon="person"
         title="关键人物 B"
         subtitle="角色"
@@ -643,7 +645,7 @@ function Pipeline() {
   return (
     <section
       id="pipeline"
-      className="mt-12 grid grid-cols-1 gap-6 lg:grid-cols-12"
+      className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-12"
     >
       {/* 左：端到端流程。step 以 flex-1 平铺，不再出现水平滚动。 */}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)] lg:col-span-8">

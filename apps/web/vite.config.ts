@@ -19,7 +19,7 @@ export default defineConfig({
     strictPort: false,
     proxy: {
       "/api/v1": {
-        target: "http://218.199.1.231:8000",
+        target: "http://127.0.0.1:8000",
         changeOrigin: true,
       },
     },
