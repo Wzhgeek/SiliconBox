@@ -11,13 +11,16 @@ from fastapi import UploadFile
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
+from app.repositories.project import archive_project
 from app.repositories.project import create_document
 from app.repositories.project import create_job
 from app.repositories.project import create_project
+from app.repositories.project import delete_project_permanently
 from app.repositories.project import get_document
 from app.repositories.project import get_project
 from app.repositories.project import list_documents
 from app.repositories.project import list_projects
+from app.repositories.project import restore_project
 from app.repositories.project import project_summary_counts
 from app.schemas.common import ApiResponse
 from app.schemas.extraction import EntityItem
@@ -85,8 +88,11 @@ def create_project_endpoint(
 
 
 @router.get("", response_model=ApiResponse[list[ProjectItem]])
-def list_projects_endpoint(db: Session = Depends(get_db)) -> ApiResponse[list[ProjectItem]]:
-    projects = [ProjectItem.model_validate(item) for item in list_projects(db)]
+def list_projects_endpoint(
+    status: str | None = None,
+    db: Session = Depends(get_db),
+) -> ApiResponse[list[ProjectItem]]:
+    projects = [ProjectItem.model_validate(item) for item in list_projects(db, status=status)]
     return ApiResponse(data=projects)
 
 
@@ -444,3 +450,38 @@ def import_demo_document_endpoint(
         result_json={"parse_status": document.parse_status},
     )
     return ApiResponse(data=DocumentCreateResponse(document_id=document.id, parse_status=document.parse_status))
+
+
+# ── 项目归档 / 恢复 / 彻底删除 ──
+
+@router.delete("/{project_id}", response_model=ApiResponse[ProjectItem])
+def archive_project_endpoint(
+    project_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> ApiResponse[ProjectItem]:
+    project = archive_project(db, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="project not found or already archived")
+    return ApiResponse(data=ProjectItem.model_validate(project))
+
+
+@router.post("/{project_id}/restore", response_model=ApiResponse[ProjectItem])
+def restore_project_endpoint(
+    project_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> ApiResponse[ProjectItem]:
+    project = restore_project(db, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="project not found or not archived")
+    return ApiResponse(data=ProjectItem.model_validate(project))
+
+
+@router.delete("/{project_id}/permanent", response_model=ApiResponse[dict])
+def permanent_delete_project_endpoint(
+    project_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> ApiResponse[dict]:
+    ok = delete_project_permanently(db, project_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail="project not found")
+    return ApiResponse(data={"deleted": True})

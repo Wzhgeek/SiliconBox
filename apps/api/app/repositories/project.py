@@ -10,8 +10,13 @@ from app.models.project import Job
 from app.models.project import Project
 
 
-def list_projects(db: Session) -> list[Project]:
-    stmt = select(Project).order_by(Project.created_at.desc())
+def list_projects(db: Session, status: str | None = None) -> list[Project]:
+    stmt = select(Project)
+    if status is not None:
+        stmt = stmt.where(Project.status == status)
+    else:
+        stmt = stmt.where(Project.status != "archived")
+    stmt = stmt.order_by(Project.created_at.desc())
     return list(db.scalars(stmt).all())
 
 
@@ -121,6 +126,35 @@ def create_job(
 
 def get_job(db: Session, job_id: uuid.UUID) -> Job | None:
     return db.get(Job, job_id)
+
+
+def archive_project(db: Session, project_id: uuid.UUID) -> Project | None:
+    project = db.get(Project, project_id)
+    if not project or project.status == "archived":
+        return None
+    project.status = "archived"
+    db.commit()
+    db.refresh(project)
+    return project
+
+
+def restore_project(db: Session, project_id: uuid.UUID) -> Project | None:
+    project = db.get(Project, project_id)
+    if not project or project.status != "archived":
+        return None
+    project.status = "draft"
+    db.commit()
+    db.refresh(project)
+    return project
+
+
+def delete_project_permanently(db: Session, project_id: uuid.UUID) -> bool:
+    project = db.get(Project, project_id)
+    if not project:
+        return False
+    db.delete(project)
+    db.commit()
+    return True
 
 
 def project_summary_counts(db: Session, project_id: uuid.UUID) -> dict[str, int]:

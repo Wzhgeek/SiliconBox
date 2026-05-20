@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git -C d:/SiliconBox remote -v)",
+      "Bash(git -C d:/SiliconBox checkout -b whr_branch)",
+      "Bash(git -C d:/SiliconBox push -u origin whr_branch)"
+    ]
+  }
+}
