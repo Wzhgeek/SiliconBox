@@ -37,6 +37,14 @@ Silicon Sandbox 是一套面向案件推理与舆情推演的分析工作台。�
 
 ## 本地启动
 
+一键启动前后端：
+
+```bash
+./start-dev.sh
+```
+
+脚本会启动 Docker 数据库、预置内置场景、启动 FastAPI 后端和 `apps/web` 前端。默认后端为 `http://127.0.0.1:8000`，前端为 `http://localhost:3001`。
+
 ### 1. 准备配置
 
 ```bash
@@ -78,12 +86,12 @@ uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ### 5. 启动前端
 
 ```bash
-cd silicon-sandbox-ui
-pnpm install
-pnpm dev
+cd apps/web
+npm install
+npm run dev
 ```
 
-工作台默认运行在 `http://localhost:3000`，开发环境会自动代理 `/api/v1` 到本地后端。
+工作台默认运行在 `http://localhost:3001`，开发环境会自动代理 `/api/v1` 到本地后端。
 
 ## 产品特性
 

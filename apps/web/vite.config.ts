@@ -3,9 +3,11 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
 /**
- * 与外部 silicon-sandbox-ui 一致：使用经典 PostCSS + Tailwind 3.4。
- * 保留本地特有：端口 3001、proxy 指向 218.199.1.231:8000、manualChunks 拆分。
+ * 使用经典 PostCSS + Tailwind 3.4。
+ * 端口 3001，默认代理 /api/v1 到本机后端；可用 VITE_API_PROXY_TARGET 覆盖。
  */
+const apiProxyTarget = process.env.VITE_API_PROXY_TARGET ?? "http://127.0.0.1:8000";
+
 export default defineConfig({
   plugins: [react()],
   resolve: {
@@ -19,7 +21,7 @@ export default defineConfig({
     strictPort: false,
     proxy: {
       "/api/v1": {
-        target: "http://218.199.1.231:8000",
+        target: apiProxyTarget,
         changeOrigin: true,
       },
     },
