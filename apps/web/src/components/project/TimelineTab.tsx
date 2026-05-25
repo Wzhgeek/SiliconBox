@@ -8,6 +8,12 @@ interface TimelineTabProps {
 }
 
 export function TimelineTab({ timeline }: TimelineTabProps) {
+  const sorted = [...timeline].sort((a, b) => {
+    const tA = a.happened_at_label ?? "";
+    const tB = b.happened_at_label ?? "";
+    // 降序：最新的在最上面，最底部的 timeLabel 是最早的
+    return tB.localeCompare(tA) || (b.round_no ?? 0) - (a.round_no ?? 0);
+  });
   return (
     <>
       <h2 className="text-lg font-semibold flex items-center gap-2 mb-4">
@@ -17,7 +23,7 @@ export function TimelineTab({ timeline }: TimelineTabProps) {
       <div className="relative pl-6">
         <div className="absolute left-2 top-0 bottom-0 w-px bg-border" />
         <div className="space-y-3">
-          {timeline.map((ev) => (
+          {sorted.map((ev) => (
             <div key={ev.id} className="relative">
               <div className="absolute -left-4 top-2.5 w-2.5 h-2.5 rounded-full border-2 border-background" style={{
                 backgroundColor: (ev.importance_score ?? 0) > 0.8 ? "#ef4444" : (ev.importance_score ?? 0) > 0.6 ? "#f59e0b" : "#22c55e"

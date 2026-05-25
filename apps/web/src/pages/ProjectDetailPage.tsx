@@ -1,3 +1,5 @@
+// Author: Zihan Wang
+// <wangzh011031@163.com>
 import { Loader2 } from "lucide-react";
 import { useParams } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
@@ -55,7 +57,7 @@ export default function ProjectDetailPage() {
             </TabsList>
 
             <div ref={ctx.tabBodyScrollRef} className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
-              <div className="p-6">
+              <div className="p-[5px]">
                 {ctx.activeTab === "overview" && (
                   <OverviewTab
                     project={ctx.project}
