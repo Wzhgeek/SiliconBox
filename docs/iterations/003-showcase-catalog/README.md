@@ -59,3 +59,23 @@ python -m pytest -q tests/test_showcase_catalog.py
 ```
 
 覆盖：案例数量与领域多样性、节点/关系精确数量、唯一 ID/编码/去重键、全图连通性、节点类型覆盖、名称唯一性与 ORM 行类型。
+
+## 预览库兼容
+
+预览库从生产副本升级而来，保留了三条已被当前图谱模型替代的唯一约束：
+
+- `entities_project_id_entity_code_key`
+- `relationships_project_id_relation_code_key`
+- `uq_industry_comparison_condition`
+
+当前模型使用 `dedup_key` 做项目内去重，并允许从恢复状态再次发起同一有效条件的比较。因此新增迁移 `c7f2a9e1d3b4` 在旧约束存在时将其移除；本地和预览库都已升级到该版本。较早的 `b8d1e2f3a4c5` 只放宽合成案例需要的旧枚举检查约束。
+
+## 线上预览 · 2026-12-22
+
+`https://siliconbox-preview.132-226-97-98.sslip.io` 的预览库已经完成：
+
+- 12 个 `showcase_case` 项目（L01–L12，1,956 个节点、3,357 条关系）；
+- 从本地迁移的 HB-01 完整记录（28 个决策图谱节点、55 条关系，包含冻结版本、4 次比较、决策与复盘报告）；
+- 加上原有 2 个项目，项目总览 15 个；图谱洞察统计为 15 个已建图谱、2,023 个节点、3,469 条关系。
+
+部署前的预览库备份位于 `/srv/siliconbox-preview-backups/20261222-012336/`。生产服务未改动。
