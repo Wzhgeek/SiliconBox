@@ -21,9 +21,9 @@ type ThemeContextValue = {
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 function readStoredTheme(): AppTheme {
-  if (typeof window === "undefined") return "dark";
+  if (typeof window === "undefined") return "light";
   const raw = localStorage.getItem(STORAGE_KEY);
-  return raw === "light" || raw === "dark" ? raw : "dark";
+  return raw === "light" || raw === "dark" ? raw : "light";
 }
 
 function applyDomTheme(t: AppTheme) {

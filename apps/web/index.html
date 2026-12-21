@@ -1,16 +1,21 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>silicon-sandbox-ui</title>
+    <meta name="theme-color" content="#f5f2ea" />
+    <meta
+      name="description"
+      content="SiliconBox 把材料、角色与多轮推演连成可追溯的证据链，帮助团队在危机沟通、谈判与策略规划中比较不同选择。"
+    />
+    <title>SiliconBox · 可信的情景推演工作台</title>
     <script>
       (function () {
         var k = "silicon-sandbox-ui-theme";
-        if (localStorage.getItem(k) === "light") {
-          document.documentElement.classList.remove("dark");
-        } else {
+        if (localStorage.getItem(k) === "dark") {
           document.documentElement.classList.add("dark");
+        } else {
+          document.documentElement.classList.remove("dark");
         }
       })();
     </script>
