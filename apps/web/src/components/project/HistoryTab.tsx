@@ -52,6 +52,7 @@ export function HistoryTab({
   onOpenHistoryRun, onReplay, onDeleteRun, onRenameRun, onReplayPlay,
 }: HistoryTabProps) {
   const rightPanelRef = useRef<PanelImperativeHandle>(null);
+  const lastCollapsedRef = useRef<boolean | null>(null);
 
   useEffect(() => {
     const panel = rightPanelRef.current;
@@ -185,8 +186,13 @@ export function HistoryTab({
               collapsedSize={0}
               onResize={() => {
                 const collapsed = rightPanelRef.current?.isCollapsed();
-                if (collapsed === true) onSetSimView("view");
-                if (collapsed === false) onSetSimView("replay");
+                if (collapsed == null || lastCollapsedRef.current === collapsed) return;
+                const changed = lastCollapsedRef.current !== null;
+                lastCollapsedRef.current = collapsed;
+                // ResizeObserver also fires during mount; only an actual
+                // collapse/expand transition should switch the view.
+                if (!changed) return;
+                onSetSimView(collapsed ? "view" : "replay");
               }}
             >
               <div className="h-full flex flex-col">

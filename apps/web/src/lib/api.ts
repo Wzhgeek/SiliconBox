@@ -742,7 +742,7 @@ export const api = {
   downloadReport: async (pid: string, rid: string, format: string = "md") => {
     const res = await fetch(
       `${API_BASE}/projects/${pid}/reports/${rid}/download?format=${encodeURIComponent(format)}`,
-      { method: "GET" },
+      { method: "GET", headers: authHeaders() },
     );
     if (!res.ok) {
       const txt = await res.text().catch(() => "unknown");
