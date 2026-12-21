@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 import uuid
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from app.agents.context_builder import build_agent_context
 from app.agents.contracts import AgentInitItem
@@ -112,7 +112,11 @@ class AgentInitializationServiceTest(unittest.TestCase):
             ),
             patch("app.services.agent_service.invoke_structured_json_with_raw", return_value=raw_llm),
         ):
-            result = AgentInitializationService(db=object()).run(project_id=project_id, provider="llm")
+            # The service now records and updates an observability Job, so it
+            # needs a DB-like double rather than a bare object().
+            result = AgentInitializationService(db=MagicMock()).run(
+                project_id=project_id, provider="llm"
+            )
 
         self.assertEqual(result["agent_count"], 3)
         self.assertIn("investigator", result["roles"])
