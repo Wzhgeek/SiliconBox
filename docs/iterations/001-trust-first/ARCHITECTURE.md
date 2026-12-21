@@ -58,7 +58,7 @@ request
   "branches": [{"id": "uuid", "branch_name": "分支", "probability_score": 0.55, "risk_score": 0.6, "has_evidence_reference": false}],
   "event_count": 5,
   "timeline_event_ids": ["uuid"],
-  "checks": [{"code": "config_frozen", "label": "冻结了推演配置", "status": "pass|warn|fail", "detail": "..."}],
+  "checks": [{"code": "config_recorded", "label": "已登记推演配置", "status": "pass|warn|fail", "detail": "..."}],
   "gaps": [{"code": "missing_report", "severity": "warning", "title": "尚未生成报告", "detail": "..."}],
   "completeness": {"status": "traced|partial|insufficient", "passed": 4, "total": 6, "label": "4 / 6 项可核对"},
   "disclaimer": "仅反映已登记记录，不代表外部事实核验或结果正确性。"
@@ -69,19 +69,19 @@ request
 
 1. `config_fingerprint` 对 `config_json or {}` 使用 `json.dumps(sort_keys=True, separators=(",", ":"), ensure_ascii=False, default=str)` 后 SHA-256。
 2. `scenario_snapshot_present`：`config_json` 含非空 `scenario_snapshot_summary`。
-3. `world_states` 按 `round_no, created_at` 稳定排序；每个带哈希状态计入可核对链；无哈希项不能视为已固定。
+3. `world_states` 按 `round_no, created_at` 稳定排序；检查只确认 `state_hash` 字段是否登记，不重算内容摘要，也不验证前后链接。因此界面和接口都不能把它称为已验证的哈希链。
 4. `model_calls` 按 `run_id` 聚合 `LLMCallTrace`；`succeeded = status == "ok"`，`fallback_used` 计数 `fallback_used == True`，`providers/models` 去重排序，`total_tokens` 忽略空值求和。
 5. `report.citation_count` 是 `report_json.citation_index` 列表长度；`event_citations_mapped` 是其中 `type in {"timeline_event","round_summary"}` 且具有 `event_code` 且命中本运行事件代码的引用数（仅 `timeline_event` 引用通常带 `event_code`；按实际字段计算，不夸大）。
 6. `has_evidence_reference` 检查分支 `branch_summary` 的 `evidence`、`evidence_refs`、`citations`、`source_events` 中任一非空。否则在 UI 中只能称“模型估计，未附事件引用”。
 7. 检查清单固定为：
-   - `config_frozen`：`config_json` 非空；
+   - `config_recorded`：`config_json` 非空；
    - `scenario_snapshot`：场景快照存在；
-   - `state_chain`：至少一个世界状态且全部状态有 `state_hash`；
+   - `state_recorded`：至少一个世界状态且全部状态有非空 `state_hash`（仅登记检查，不代表内容哈希已验证）；
    - `timeline`：至少一个事件；
    - `report_evidence`：至少一份报告且至少一条引用能映射到本运行事件；
    - `model_attribution`：至少一条模型调用记录且 provider/model 非空。
-8. `completeness.status`：通过数 = total → `traced`；通过数 > 0 → `partial`；0 → `insufficient`。不把它叫“可信分”。
-9. 输入文档数是项目当前材料数，属于项目级上下文，不宣称是该次运行冻结输入。
+8. `completeness.status`：通过数 = total → `traced`；通过数 > 0 → `partial`；0 → `insufficient`。它只汇总登记检查，不叫“可信分”，也不证明事实正确或运行可完全复现。
+9. 输入文档数是项目当前材料数，属于项目级上下文，不宣称是该次运行固定输入。
 
 ## 4. 前端结构
 

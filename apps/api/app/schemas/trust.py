@@ -59,7 +59,7 @@ class TrustReproducibility(BaseModel):
     # not a claim that those documents were frozen as the run's input.
     input_document_scope: Literal["project"] = Field(
         default="project",
-        description="input_document_count 是项目当前材料数（项目级上下文），不是本次运行冻结的输入数。",
+        description="input_document_count 是项目当前材料数（项目级上下文），不是本次运行固定的输入清单。",
     )
 
 

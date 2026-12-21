@@ -36,18 +36,18 @@ URL = f"/api/v1/projects/{PROJECT_ID}/simulations/{RUN_ID}/trust"
 MISSING_ID = uuid.UUID("ffffffff-ffff-4fff-8fff-ffffffffffff")
 
 CHECK_CODES = [
-    "config_frozen",
+    "config_recorded",
     "scenario_snapshot",
-    "state_chain",
+    "state_recorded",
     "timeline",
     "report_evidence",
     "model_attribution",
 ]
 
 CHECK_LABELS = [
-    "配置指纹",
+    "配置登记",
     "场景快照",
-    "状态链",
+    "状态标识",
     "时间线",
     "报告证据",
     "模型归属",

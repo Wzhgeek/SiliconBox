@@ -30,9 +30,9 @@ PROJECT_ID = uuid.UUID("00000000-0000-4000-8000-000000000001")
 RUN_ID = uuid.UUID("00000000-0000-4000-8000-000000000002")
 
 CHECK_CODES = [
-    "config_frozen",
+    "config_recorded",
     "scenario_snapshot",
-    "state_chain",
+    "state_recorded",
     "timeline",
     "report_evidence",
     "model_attribution",
@@ -321,7 +321,7 @@ def test_empty_run_is_insufficient_with_all_gaps_and_no_fake_scores():
     assert [gap.code for gap in snapshot.gaps] == [
         "missing_config",
         "missing_scenario_snapshot",
-        "missing_state_chain",
+        "missing_state_records",
         "missing_timeline",
         "missing_report",
         "missing_model_attribution",
@@ -437,14 +437,14 @@ def test_partial_snapshot_reports_only_the_missing_pieces():
     assert snapshot.completeness.passed == 2
     assert snapshot.completeness.label == "2 / 6 项可核对"
     statuses = {check.code: check.status for check in snapshot.checks}
-    assert statuses["config_frozen"] == "pass"
+    assert statuses["config_recorded"] == "pass"
     assert statuses["scenario_snapshot"] == "pass"
-    assert statuses["state_chain"] == "fail"
+    assert statuses["state_recorded"] == "fail"
     assert statuses["timeline"] == "fail"
     assert statuses["report_evidence"] == "fail"
     assert statuses["model_attribution"] == "fail"
     assert [gap.code for gap in snapshot.gaps] == [
-        "missing_state_chain",
+        "missing_state_records",
         "missing_timeline",
         "missing_report",
         "missing_model_attribution",
@@ -455,7 +455,7 @@ def test_config_check_does_not_fail_when_scenario_snapshot_is_missing():
     config = {"max_rounds": 2}
     snapshot = snapshot_with(run=make_run(config_json=config))
     statuses = {check.code: check.status for check in snapshot.checks}
-    assert statuses["config_frozen"] == "pass"
+    assert statuses["config_recorded"] == "pass"
     assert statuses["scenario_snapshot"] == "fail"
     assert snapshot.reproducibility.scenario_snapshot_present is False
     assert "missing_scenario_snapshot" in {gap.code for gap in snapshot.gaps}
@@ -520,7 +520,7 @@ def test_world_state_hashes_are_normalized_and_unanchored_states_warn_only():
     assert items[1].state_hash is None
     assert items[2].state_hash is None
 
-    check = {c.code: c for c in snapshot.checks}["state_chain"]
+    check = {c.code: c for c in snapshot.checks}["state_recorded"]
     assert check.status == "warn"
     assert "1 个带 state_hash" in check.detail
     assert snapshot.completeness.status == "partial"
@@ -531,14 +531,17 @@ def test_world_state_hashes_are_normalized_and_unanchored_states_warn_only():
     assert "2 / 3" in gap[0].detail
 
 
-def test_state_chain_passes_only_when_at_least_one_state_and_all_hashed():
-    assert {c.code: c for c in snapshot_with().checks}["state_chain"].status == "pass"
+def test_state_recorded_passes_only_when_at_least_one_state_and_all_hashed():
+    recorded = {c.code: c for c in snapshot_with().checks}["state_recorded"]
+    assert recorded.status == "pass"
+    assert "未重算内容哈希" in recorded.detail
+    assert "未验证前后链接" in recorded.detail
     no_states = snapshot_with(world_states=[])
-    assert {c.code: c for c in no_states.checks}["state_chain"].status == "fail"
-    assert "missing_state_chain" in {g.code for g in no_states.gaps}
+    assert {c.code: c for c in no_states.checks}["state_recorded"].status == "fail"
+    assert "missing_state_records" in {g.code for g in no_states.gaps}
     unhashed = snapshot_with(world_states=[make_state(uid(11), 1, None)])
-    assert {c.code: c for c in unhashed.checks}["state_chain"].status == "warn"
-    assert "missing_state_chain" not in {g.code for g in unhashed.gaps}
+    assert {c.code: c for c in unhashed.checks}["state_recorded"].status == "warn"
+    assert "missing_state_records" not in {g.code for g in unhashed.gaps}
 
 
 # ---------------------------------------------------------------------------

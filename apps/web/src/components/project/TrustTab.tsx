@@ -766,8 +766,8 @@ function TrustContent({
       </div>
 
       <SectionCard
-        title="复现依据"
-        description="冻结配置指纹、场景快照与项目材料上下文。"
+        title="配置与上下文"
+        description="已登记配置的指纹、场景快照摘要与项目当前材料上下文。"
         icon={Fingerprint}
       >
         <div className="space-y-3">
@@ -805,30 +805,30 @@ function TrustContent({
                 ? "已复制完整指纹到剪贴板。"
                 : copyState === "failed"
                   ? "复制失败，请手动选择上方指纹文本复制。"
-                  : "对冻结的 config_json 计算 SHA-256，用于核对配置是否一致。"}
+                  : "对已登记的 config_json 计算 SHA-256，用于核对当前记录的配置是否一致；不代表已固定完整运行清单。"}
             </div>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="min-w-0 rounded-lg border border-border p-3">
-              <div className="text-xs font-medium text-muted-foreground">场景快照</div>
+              <div className="text-xs font-medium text-muted-foreground">场景快照摘要</div>
               <div className="mt-2">
                 {snapshotPresent ? (
                   <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
                     <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    已留存
+                    已登记
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/35 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">
                     <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-                    未留存
+                    未登记
                   </span>
                 )}
               </div>
               <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
                 {snapshotPresent
-                  ? "本次推演的配置中带有场景快照，可据此核对场景设定。"
-                  : "未记录场景快照，无法从本次运行核对场景设定。"}
+                  ? "配置中带有非空的 scenario_snapshot_summary，可据此查看场景摘要。"
+                  : "配置中没有非空的 scenario_snapshot_summary。"}
               </p>
             </div>
             <div className="min-w-0 rounded-lg border border-border p-3">
@@ -842,7 +842,7 @@ function TrustContent({
                 <span className="text-xs text-muted-foreground">份文档</span>
               </div>
               <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                这是项目当前的材料数，属于项目级上下文，不是该次运行冻结的输入清单。
+                这是项目当前的材料数，属于项目级上下文，不是该次运行固定的输入清单。
               </p>
             </div>
           </div>
@@ -851,8 +851,8 @@ function TrustContent({
 
       <div className="grid gap-4 lg:grid-cols-2">
         <SectionCard
-          title="世界状态哈希链"
-          description="按轮次列出已记录的状态哈希；带标记的是检查点。"
+          title="世界状态标识"
+          description="按轮次列出已登记的 state_hash 字段；只确认字段存在，未重算内容哈希或验证前后链接。"
           icon={Layers}
           aside={
             <Badge variant="secondary" className="text-[10px]">
@@ -862,7 +862,7 @@ function TrustContent({
         >
           {states.length === 0 ? (
             <EmptyNote icon={Layers}>
-              尚未记录世界状态哈希，因此没有可核对的状态链。
+              尚未登记世界状态记录。
             </EmptyNote>
           ) : (
             <ol className="relative mt-1">
@@ -912,14 +912,14 @@ function TrustContent({
                         <code
                           className="mt-1 inline-block max-w-full select-all break-all font-mono text-[11px] leading-relaxed text-muted-foreground"
                           title={hash}
-                          aria-label={`世界状态哈希 ${hash}`}
+                          aria-label={`世界状态标识 ${hash}`}
                         >
                           {shortenHash(hash)}
                         </code>
                       ) : (
                         <div className="mt-1 flex items-center gap-1 text-[11px] text-amber-700 dark:text-amber-300">
                           <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
-                          未记录状态哈希，无法核对
+                          未登记 state_hash 标识
                         </div>
                       )}
                     </div>
@@ -1202,13 +1202,13 @@ export function TrustTab({ pid }: TrustTabProps) {
       <header className="flex flex-col gap-1.5">
         <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
           <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-          可信度 · 证据链
+          可信度 · 记录核对
         </div>
         <h2 className="font-serif text-2xl font-semibold tracking-tight text-foreground sm:text-[28px] sm:leading-tight">
-          可核对的审计记录链
+          可回看的记录核对
         </h2>
         <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
-          这里列出一次推演冻结了什么配置、经过了哪些状态、调用了哪些模型，以及报告引用能回到哪些事件。它记录的是
+          这里列出一次推演登记了什么配置、哪些状态标识、调用了哪些模型，以及报告引用能回到哪些事件。它记录的是
           <span className="font-medium text-foreground">可核对的依据</span>
           ，不是对结论正确性的保证。
         </p>

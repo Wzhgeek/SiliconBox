@@ -55,9 +55,9 @@ BRANCH_EVIDENCE_KEYS = ("evidence", "evidence_refs", "citations", "source_events
 
 # Chinese labels kept here so the check order and wording stay in one place.
 _CHECK_LABELS = {
-    "config_frozen": "冻结了推演配置",
+    "config_recorded": "已登记推演配置",
     "scenario_snapshot": "场景快照已登记",
-    "state_chain": "世界状态链已固定",
+    "state_recorded": "已登记世界状态标识",
     "timeline": "时间线事件已登记",
     "report_evidence": "报告引用可回到时间线",
     "model_attribution": "模型调用可归属",
@@ -381,24 +381,25 @@ def _build_checks_and_gaps(
             )
         )
 
-    # 1. config_frozen
+    # 1. config_recorded — only checks that stored config exists, not that a
+    # complete execution manifest was frozen.
     if config_present:
         add_check(
-            "config_frozen",
+            "config_recorded",
             "pass",
             "config_json 已登记，可由其规范化 JSON 重算配置指纹。",
         )
     else:
         add_check(
-            "config_frozen",
+            "config_recorded",
             "fail",
-            "config_json 为空，无法确认本次运行的冻结配置。",
+            "config_json 为空，未登记本次运行的配置。",
         )
         add_gap(
             "missing_config",
             "error",
             "未登记推演配置",
-            "config_json 为空，无法核对本次运行冻结的配置。",
+            "config_json 为空，无法从当前记录核对本次运行的配置。",
         )
 
     # 2. scenario_snapshot
@@ -421,34 +422,36 @@ def _build_checks_and_gaps(
             "config_json 中缺少非空 scenario_snapshot_summary，无法确认本运行的场景快照。",
         )
 
-    # 3. state_chain
+    # 3. state_recorded — only checks that state_hash strings exist. It does
+    # not recompute a digest or verify a previous-hash link.
     if state_total == 0:
-        add_check("state_chain", "fail", "未登记世界状态，无法核对状态链。")
+        add_check("state_recorded", "fail", "未登记世界状态记录。")
         add_gap(
-            "missing_state_chain",
+            "missing_state_records",
             "error",
             "未登记世界状态",
-            "本运行没有 world_states 记录，无法核对状态链。",
+            "本运行没有 world_states 记录，无法查看状态标识。",
         )
     elif state_hashed == state_total:
         add_check(
-            "state_chain",
+            "state_recorded",
             "pass",
-            f"共 {state_total} 个世界状态，全部带 state_hash，可核对链完整。",
+            f"共 {state_total} 个世界状态，全部登记了 state_hash；"
+            "只确认字段存在，未重算内容哈希，也未验证前后链接。",
         )
     else:
         missing = state_total - state_hashed
         add_check(
-            "state_chain",
+            "state_recorded",
             "warn",
             f"共 {state_total} 个世界状态，仅 {state_hashed} 个带 state_hash；"
-            f"{missing} 个缺少哈希的状态不能视为已固定。",
+            f"{missing} 个缺少 state_hash 标识。",
         )
         add_gap(
             "state_hash_missing",
             "warning",
             "部分世界状态缺少哈希",
-            f"{missing} / {state_total} 个世界状态缺少 state_hash，这些状态不能视为已固定。",
+            f"{missing} / {state_total} 个世界状态缺少 state_hash 标识。",
         )
 
     # 4. timeline
