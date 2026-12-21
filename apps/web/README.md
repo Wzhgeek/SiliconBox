@@ -1,6 +1,6 @@
-# Silicon Sandbox Web
+# SiliconBox Web
 
-面向案件推理与舆情推演的前端工作台。要求：一个页面贯穿「导入材料 → 抽取图谱 → 初始化角色 → 仿真推演 → 报告交付」全链路，保持 shadcn/ui 风格的中性视觉。
+唯一持续演进的前端工作台。一个项目页贯穿「导入材料 → 抽取图谱 → 初始化角色 → 仿真推演 → 报告交付」全链路，并提供「可信」页回看记录完整性、哈希、模型调用与引用映射。视觉方向是「决策智能仪器」：暖纸色、墨色衬线标题、单一翡翠绿强调、细线与档案式排版。
 
 ## 技术栈
 
@@ -39,7 +39,7 @@ src/
 
   pages/               # 驱动 URL 的高层页面
     ProjectsPage.tsx
-    ProjectDetailPage.tsx         # 7 个 Tab：overview/graph/agents/evolution/history/reports/timeline
+    ProjectDetailPage.tsx         # 8 个 Tab：overview/graph/agents/evolution/history/reports/timeline/trust
     ScenariosPage.tsx
     LLMConfigPage.tsx
     LogsPage.tsx
@@ -49,12 +49,13 @@ src/
     GraphView.tsx                 # Cytoscape 3 封装（复位按钮/悬停知识卡/渐次加载动画/ResizeObserver 节流）
     ChatMarkdown.tsx              # 报告问答 Markdown 渲染
     ExtractionProgress.tsx
-    layout/                       # AppLayout / SideNav / TopAppBar / ThemeContext
+    layout/                       # AppLayout（可折叠侧栏 + 移动端 Sheet）等
+    brand/                        # BrandMark / DecisionInstrument / RouteLoading
     theme/                        # ThemeProvider
     ui/                           # shadcn/ui 风格基础元素（button/card/dialog/select/tabs 等）
     project/                      # 项目详情 Tab 内容
       OverviewTab.tsx / GraphTab.tsx / AgentsTab.tsx / EvolutionTab.tsx
-      HistoryTab.tsx / ReportsTab.tsx / TimelineTab.tsx / StepPanel.tsx
+      HistoryTab.tsx / ReportsTab.tsx / TimelineTab.tsx / TrustTab.tsx / StepPanel.tsx
       PromoteModal.tsx / constants.ts / utils.tsx
     llm/                          # 供应商品牌头像 / 模型卡 等
     scenario/                     # 场景编辑器4块子资源（角色模板/规则/互动/报告）
@@ -88,6 +89,8 @@ npm run lint
 ```
 
 默认后端代理目标在 `vite.config.ts` 的 `server.proxy` 中配置；修改时同时留意 `/api/v1` 前缀与后端路由一致。
+
+受保护 API 默认需要密钥。手动启动时设置 `VITE_API_KEY`（与后端 `APP_API_KEY` 相同）；使用根目录 `./start-dev.sh` 时脚本会自动注入。不要把真实密钥提交到仓库。
 
 ## 设计 Tokens
 

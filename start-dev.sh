@@ -54,6 +54,29 @@ if ! command -v python >/dev/null 2>&1; then
   exit 1
 fi
 
+# API 已改为默认拒绝匿名访问。为了让一键本地开发继续可用，同时不把密钥
+# 写进仓库：优先使用当前 shell / 根目录 .env 的 APP_API_KEY；都没有时只
+# 为本次会话生成一个临时密钥，并同步给 Vite 注入 X-API-Key。
+read_env_value() {
+  local key="$1"
+  [[ -f "$ROOT/.env" ]] || return 0
+  grep -E "^[[:space:]]*${key}=" "$ROOT/.env" 2>/dev/null \
+    | tail -1 \
+    | cut -d= -f2- \
+    | tr -d '\r' \
+    | sed -E "s/^[[:space:]]+//; s/[[:space:]]+$//; s/^[\"']//; s/[\"']$//"
+}
+
+if [[ -z "${APP_API_KEY:-}" ]]; then
+  APP_API_KEY="$(read_env_value APP_API_KEY)"
+fi
+if [[ -z "${APP_API_KEY:-}" ]]; then
+  APP_API_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+  echo "提示: 未配置 APP_API_KEY，已为本次本地会话生成临时访问密钥（不会写入 .env）。"
+fi
+export APP_API_KEY
+export VITE_API_KEY="${VITE_API_KEY:-$APP_API_KEY}"
+
 if [[ "${SKIP_DOCKER:-0}" != "1" ]]; then
   if ! command -v docker >/dev/null 2>&1; then
     echo "提示: 未找到 docker 命令，跳过本地数据库。若 API 无法连接数据库，请安装 Docker 并启动守护进程，或设置远程库连接。" >&2
