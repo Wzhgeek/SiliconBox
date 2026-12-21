@@ -25,6 +25,19 @@ from app.models.branch import HypothesisBranch
 from app.models.branch import Intervention
 from app.models.extraction import Entity
 from app.models.extraction import Relationship
+from app.models.industry import IndustryAction
+from app.models.industry import IndustryAuditEvent
+from app.models.industry import IndustryComparison
+from app.models.industry import IndustryComparisonOption
+from app.models.industry import IndustryDecision
+from app.models.industry import IndustryDraft
+from app.models.industry import IndustryIdempotencyKey
+from app.models.industry import IndustryOutcome
+from app.models.industry import IndustryReport
+from app.models.industry import IndustryReview
+from app.models.industry import IndustrySnapshot
+from app.models.industry import IndustrySource
+from app.models.industry import IndustryState
 from app.models.llm import LLMModel
 from app.models.llm import LLMModelCatalog
 from app.models.llm import LLMProvider
@@ -98,6 +111,19 @@ def run_app_startup_bootstrap() -> None:
         Relationship,
         SimulationRun,
         WorldState,
+        IndustryDraft,
+        IndustrySnapshot,
+        IndustrySource,
+        IndustryState,
+        IndustryComparison,
+        IndustryComparisonOption,
+        IndustryReview,
+        IndustryDecision,
+        IndustryAction,
+        IndustryOutcome,
+        IndustryReport,
+        IndustryIdempotencyKey,
+        IndustryAuditEvent,
         Agent,
         HypothesisBranch,
         Intervention,

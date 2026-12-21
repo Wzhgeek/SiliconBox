@@ -1,7 +1,7 @@
 // Author: Zihan Wang
 // <wangzh011031@163.com>
-import { Loader2, ShieldCheck } from "lucide-react";
-import { useParams } from "react-router-dom";
+import { Factory, Loader2, ShieldCheck } from "lucide-react";
+import { Link, useParams } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useQueryClient } from "@tanstack/react-query";
@@ -31,10 +31,17 @@ export default function ProjectDetailPage() {
   return (
     <>
       <div className="flex flex-col h-full overflow-hidden">
-        <div className="px-6 py-3 border-b border-border flex items-center gap-3 shrink-0">
+        <div className="px-6 py-3 border-b border-border flex flex-wrap items-center gap-3 shrink-0">
           <h1 className="font-semibold">{ctx.project.name}</h1>
           <Badge variant="secondary" className="text-[10px]">{scenarioTypeLabel(ctx.project.scenario_type)}</Badge>
           <Badge variant="outline" className="text-[10px]">{ctx.project.status}</Badge>
+          <Link
+            to={`/projects/${pid}/industry`}
+            className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1.5 text-[11.5px] text-foreground transition-colors hover:bg-accent"
+          >
+            <Factory className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
+            工业推演 / 决策工作台
+          </Link>
         </div>
 
         <StepPanel steps={ctx.steps} />

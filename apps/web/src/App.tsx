@@ -18,6 +18,8 @@ const ProjectDetailPage = lazy(() => import("./pages/ProjectDetailPage"));
 const ScenariosPage = lazy(() => import("./pages/ScenariosPage"));
 const LLMConfigPage = lazy(() => import("./pages/LLMConfigPage"));
 const LogsPage = lazy(() => import("./pages/LogsPage"));
+const IndustryProjectsPage = lazy(() => import("./pages/IndustryProjectsPage"));
+const IndustryWorkbenchPage = lazy(() => import("./pages/IndustryWorkbenchPage"));
 
 export default function App() {
   return (
@@ -31,6 +33,8 @@ export default function App() {
           <Route element={<AppLayout />}>
             <Route path="projects" element={<ProjectsPage />} />
             <Route path="projects/:id" element={<ProjectDetailPage />} />
+            <Route path="industry" element={<IndustryProjectsPage />} />
+            <Route path="projects/:id/industry" element={<IndustryWorkbenchPage />} />
             <Route path="scenarios" element={<ScenariosPage />} />
             <Route path="llm" element={<LLMConfigPage />} />
             <Route path="logs" element={<LogsPage />} />

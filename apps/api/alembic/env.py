@@ -56,6 +56,19 @@ from app.models import (  # noqa: E402, F401
     TimelineEvent,
     WorldState,
 )
+from app.models.industry import IndustryAction  # noqa: E402, F401
+from app.models.industry import IndustryAuditEvent  # noqa: E402, F401
+from app.models.industry import IndustryComparison  # noqa: E402, F401
+from app.models.industry import IndustryComparisonOption  # noqa: E402, F401
+from app.models.industry import IndustryDecision  # noqa: E402, F401
+from app.models.industry import IndustryDraft  # noqa: E402, F401
+from app.models.industry import IndustryIdempotencyKey  # noqa: E402, F401
+from app.models.industry import IndustryOutcome  # noqa: E402, F401
+from app.models.industry import IndustryReport  # noqa: E402, F401
+from app.models.industry import IndustryReview  # noqa: E402, F401
+from app.models.industry import IndustrySnapshot  # noqa: E402, F401
+from app.models.industry import IndustrySource  # noqa: E402, F401
+from app.models.industry import IndustryState  # noqa: E402, F401
 from app.models.base import Base  # noqa: E402
 
 target_metadata = Base.metadata

@@ -4,6 +4,7 @@ import {
   Briefcase,
   ChevronRight,
   Cpu,
+  Factory,
   Layers,
   Menu,
   Moon,
@@ -28,6 +29,7 @@ const SIDEBAR_STORAGE_KEY = "siliconbox:sidebar-collapsed";
 
 const NAV_ITEMS = [
   { to: "/projects", label: "项目", hint: "Projects", icon: Briefcase },
+  { to: "/industry", label: "工业推演", hint: "Industry", icon: Factory },
   { to: "/scenarios", label: "场景", hint: "Scenarios", icon: Layers },
   { to: "/llm", label: "LLM 配置", hint: "Models", icon: Cpu },
   { to: "/logs", label: "日志", hint: "Logs", icon: ScrollText },
@@ -35,6 +37,7 @@ const NAV_ITEMS = [
 
 const SEGMENT_LABELS: Record<string, string> = {
   projects: "项目",
+  industry: "工业推演",
   scenarios: "场景",
   llm: "LLM 配置",
   logs: "日志",
@@ -55,6 +58,8 @@ function buildCrumbs(pathname: string): { label: string; to: string }[] {
       label = SEGMENT_LABELS[segment] ?? NOT_FOUND_LABEL;
     } else if (segments[0] === "projects" && index === 1) {
       label = "项目详情";
+    } else if (segments[0] === "projects" && index === 2 && segment === "industry") {
+      label = "工业推演";
     } else {
       label = NOT_FOUND_LABEL;
     }
