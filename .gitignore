@@ -14,4 +14,6 @@ silicon-sandbox-ui/.DS_Store
 plan/silicon-sandbox-current-backend-capabilities-v1.0.md
 plan/silicon-sandbox-current-backend-capabilities-v1.0.pdf
 
-docs
+docs/*
+!docs/iterations/
+!docs/iterations/**
