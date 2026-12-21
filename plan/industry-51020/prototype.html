@@ -1,0 +1,491 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>硅基沙盒 · 产业决策演练</title>
+<style>
+:root{--ink:#10223b;--muted:#576b83;--line:#dae2ed;--accent:#2255df;--weak:#eef4ff;--navy:#0c223e;--warm:#a5460d;--white:#fff}
+*{box-sizing:border-box} body{margin:0;color:var(--ink);background:#f2f5f9;font:14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",Arial,sans-serif;font-variant-numeric:tabular-nums}
+button,input,select{font:inherit;color:inherit}button{background:none;border:none;cursor:pointer;display:inline-flex;gap:8px;align-items:center;justify-content:center;font-weight:550;padding:0;transition:color .16s,background .16s,box-shadow .16s}
+button:disabled{opacity:.52;cursor:not-allowed}button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #7aa7ff;outline-offset:2px}button:not(:disabled):hover{color:var(--accent)}a{color:var(--accent)}
+h1,h2,h3,p,figure{margin:0}h1{font-size:clamp(23px,2.05vw,34px);line-height:1.3;letter-spacing:-.025em}h2{font-size:17px;line-height:1.4}h3{font-size:15px}p{line-height:1.75;color:var(--muted)} small,.small{font-size:12px;color:var(--muted)}b,strong{font-weight:650}.mono,.number{font-family:"SFMono-Regular",Consolas,monospace;font-weight:500;letter-spacing:-.025em}.number{font-size:24px;letter-spacing:-1.1px;font-weight:600}
+.frame{width:min(1420px,93vw);margin:auto}.flex,.row{display:flex;align-items:center;gap:12px}.row{justify-content:space-between}.wrap{flex-wrap:wrap}.strong{color:var(--accent)}.alert{color:var(--warm)}.quiet{color:var(--muted)}
+header{background:white;border-bottom:1px solid var(--line)}header .frame{min-height:70px;display:flex;align-items:center;justify-content:space-between;gap:16px}.logo{gap:9px;line-height:1.12;white-space:nowrap;font-size:18px;letter-spacing:.04em;font-weight:750}.logo small{display:block;font-weight:650;font-size:10px;color:#536780;letter-spacing:.1em;margin-top:4px}
+nav{display:flex;align-self:stretch;gap:clamp(18px,3vw,54px)}nav button{position:relative;color:var(--muted);font-size:14px;white-space:nowrap}nav button.active{color:var(--accent);font-weight:650}nav button.active:after{content:"";position:absolute;height:3px;bottom:0;width:100%;background:var(--accent)}.icon{flex:none;display:inline-block;vertical-align:middle} .offline{font-size:12px;color:var(--muted);padding-right:14px;border-right:1px solid var(--line)}.dot{display:inline-block;width:7px;height:7px;vertical-align:2px;background:#7c8da4;border-radius:50%;margin-right:7px}
+.btn{background:white;border:1px solid #ced8e6;border-radius:7px;padding:9px 15px;min-height:40px;font-size:13px;white-space:nowrap}.btn:hover:not(:disabled){border-color:#89a4ed;background:var(--weak)}.primary{background:var(--accent);border-color:var(--accent);color:white;box-shadow:0 2px 4px #123b961c}.primary:hover:not(:disabled){background:#163eaf;color:#fff;border-color:#163eaf}.full{width:100%}.plain{color:var(--accent);font-size:13px}.plain:hover{ text-decoration:underline }.square{width:32px;height:32px;border-radius:6px}.square:hover{background:var(--weak)}
+main{padding:27px 0 30px}.title{margin-bottom:22px}.eyebrow{color:#546d8a;font-size:12px;letter-spacing:.04em;margin-bottom:9px}.eyebrow .mono{color:var(--accent);letter-spacing:.02em}.eyebrow i{color:#a7b5c7;font-style:normal}.title p{margin-top:7px;font-size:14px}.title .actions{align-self:center}.mini{font-size:12px}
+.workspace{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,28%);gap:20px;align-items:start}.sheet{background:white;border:1px solid var(--line);border-radius:12px;overflow:hidden;box-shadow:0 3px 8px #18335903}.workspace>div>.sheet + .sheet{margin-top:18px}.pad{padding:23px 24px}.section-head{padding:19px 23px 15px}.section-head small{font-size:12px}.rule{height:1px;background:var(--line);margin:20px 0}.stack{display:grid;gap:17px}.tag{display:inline-flex;align-items:center;gap:6px;border:1px solid #c8dbff;color:#1f4fbb;font-size:12px;font-weight:550;background:#edf4ff;padding:3px 8px;border-radius:5px;white-space:nowrap}.tag.hot{color:var(--warm);background:#fff4e9;border-color:#f5d6ba}
+.blueprint{background-color:var(--navy);background-image:radial-gradient(#a4c3f121 1px,transparent 1.2px);background-size:16px 16px;color:white;border-radius:12px;overflow:hidden;position:relative}.blueprint .row{padding:18px 23px 0}.blueprint .plain{color:#b8d6ff}.blueprint figcaption{color:#b1c9e1;padding:10px 23px 16px;font-size:12px;border-top:1px solid #ffffff21;display:flex;gap:10px}.blueprint figcaption b{color:#e3efff}.chart{display:block;width:100%;height:auto;max-height:337px}.flow{stroke-dasharray:6 8;animation:travel 5s linear infinite}.art{animation:rise .4s ease-out}.pick{cursor:pointer}.pick:hover .focus,.pick:focus .focus{stroke:white;stroke-width:2.6}.pick:focus{outline:none}
+@keyframes travel{to{stroke-dashoffset:-112}}@keyframes rise{from{transform:translateY(5px);opacity:.65}}.panel{animation:rise .25s ease-out}.panel h2{display:flex;align-items:center;gap:8px}.panel p{font-size:13px}.panel .cap{margin:14px 0 5px;font-size:13px;font-weight:600}.panel .label{font-size:13px;font-weight:600}.panel .row .number{font-size:22px}.panel .full{margin-top:16px}
+.choice{display:flex;gap:10px;align-items:flex-start;text-align:left;width:100%;justify-content:flex-start;border:1px solid var(--line);border-radius:7px;padding:12px;font-size:13px;line-height:1.55;margin-top:13px}.choice small{display:block;margin-top:3px;font-weight:400}.choice.on{background:var(--weak);border-color:#83abfa;color:#1b49c7}.toggle{height:20px;width:34px;border-radius:12px;background:#b3bfd0;flex:none;position:relative;transition:background .2s}.toggle:before{content:"";position:absolute;width:14px;height:14px;top:3px;left:3px;border-radius:50%;background:white;transition:transform .15s}.on .toggle{background:var(--accent)}.on .toggle:before{transform:translateX(14px)}
+input[type=range]{display:block;margin:14px 0 5px;cursor:pointer;width:100%;accent-color:var(--accent);height:16px}input[type=number]{width:110px;padding:6px 10px;border:1px solid #b3c4d9;background:white;border-radius:5px;text-align:right;font-variant-numeric:tabular-nums}
+.compare{margin-top:18px}.grid{display:grid;grid-template-columns:1.52fr 1.42fr .7fr .9fr .7fr;gap:13px;align-items:center;width:100%;text-align:left;padding:15px 23px;border-top:1px solid #e7ecf3;font-size:14px}.grid>:nth-child(n+3){text-align:right}.ghead{color:var(--muted);font-size:12px;padding-block:9px;background:#f9fafc}.gitem{font-weight:500}.gitem.selected{background:var(--weak);box-shadow:inset 3px 0 var(--accent)}.gitem:hover:not(:disabled){background:#f4f8ff}.gitem.selected:hover{background:#e9f1ff}.name{font-weight:600;display:flex;align-items:center;gap:10px}.letter{font-weight:550;font-size:13px;display:inline-grid;place-items:center;width:25px;height:25px;background:#edf1f6;color:#4d6380;border-radius:5px;flex:none}.selected .letter,.letter.hit{color:white;background:var(--accent)}.bar{display:flex;align-items:center;gap:10px}.bar i{display:block;height:6px;flex:1;background:#dfe7f2;border-radius:4px;overflow:hidden}.bar em{height:100%;display:block;background:#8297b2;border-radius:4px;transition:width .25s}.selected .bar em{background:var(--accent)}.footnote{border-top:1px solid var(--line);font-size:12px;color:var(--muted);padding:12px 23px}.result{padding:15px 16px;background:#f1f6ff;border-left:3px solid var(--accent);margin-top:14px}.result h3{color:#1745b8;margin-bottom:7px}.result p{font-size:13px;color:#354e74}.speech{display:flex;gap:12px;padding:13px 0;border-bottom:1px solid #e5ebf3}.speech:last-child{border-bottom:0;padding-bottom:0}.speech p{font-size:13px}.speech b{white-space:nowrap;font-size:13px}.metric{display:flex;flex-wrap:wrap;gap:26px;align-items:center;padding:17px 0}.metric>div{display:grid;gap:2px}.metric .number{font-size:25px}.block{display:block}.item{padding:17px 0;display:flex;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid #e3eaf3;text-align:left;width:100%}.item p{font-size:13px;font-weight:400;margin-top:4px}.item:last-child{border:0}.item .mono{font-size:12px;color:var(--accent)}.ledger .item{display:grid;grid-template-columns:115px 1fr auto}.ledger .item strong{text-align:right}.ledger .item.chosen{color:var(--accent)}.ledger button:hover,.scene:hover{background:#f6f9fe}.summary{font-size:19px;line-height:1.6;font-weight:620;margin:12px 0 4px}.evidence{background:#f3f6fb;padding:14px;overflow-wrap:anywhere;margin-top:12px;font-size:13px;color:#304663}.task{font-size:14px;cursor:pointer;display:flex;gap:12px;align-items:center;padding:13px 0;border-bottom:1px solid var(--line)}.task input{accent-color:var(--accent);width:17px;height:17px}.task input:checked+span{text-decoration:line-through;color:var(--muted)}.task small{margin-left:auto;white-space:nowrap}
+dialog{width:min(520px,94%);max-height:90svh;overflow:auto;padding:24px;border:none;border-radius:12px;color:var(--ink);box-shadow:0 20px 72px #0f254437}dialog[open]{animation:rise .2s ease-out}dialog::backdrop{background:#081d3a75;backdrop-filter:blur(3px)}dialog .item{padding:17px 6px}dialog h2{font-size:19px}dialog .scene b{font-size:15px}.scene span:first-child{min-width:0}dialog .footer{justify-content:flex-end;margin-top:24px}footer{display:flex;align-items:center;justify-content:space-between;padding:18px 0;color:#62748b;font-size:12px;gap:12px}footer button{color:#455f85;font-weight:500}.mobilelinks{display:none}
+@media(min-width:1500px){.panel .rule{margin:25px 0}.gitem{padding-block:18px}}
+@media(max-width:1100px){.frame{width:95vw}.grid{gap:8px;padding-inline:15px;font-size:13px}.ghead{font-size:12px}.pad{padding:19px}.workspace{gap:14px}.bar i{display:none}.title .actions{gap:8px}.name{gap:6px}}
+@media(max-width:960px){.frame{width:92vw}header .frame{flex-wrap:wrap;gap:0;padding-top:12px}nav{width:100%;order:3;justify-content:space-between;gap:5px;height:48px;margin-top:6px}.workspace{grid-template-columns:1fr}.bar i{display:block}.title{align-items:start;flex-wrap:wrap;gap:14px}.title .actions{width:100%;justify-content:space-between}.panel{display:block}.panel .rule{margin:16px 0}.workspace>div>.sheet + .sheet{margin-top:14px}main{padding-top:21px}.grid{font-size:14px}.ghead{font-size:12px}}
+@media(max-width:620px){.logo{font-size:16px}.logo small{font-size:9px}nav button{font-size:13px;gap:4px}nav .icon{display:none}.title h1{font-size:23px}.title p{font-size:13px}.eyebrow{font-size:11px;gap:8px}.title{margin-bottom:15px}.btn{font-size:13px;padding:8px 11px}.blueprint .row,.section-head{padding:15px 14px 10px}.blueprint figcaption{padding:10px 13px}.section-head h2,.blueprint h2{font-size:16px}.chart{margin:0 auto 6px}.mobilelinks{display:flex;justify-content:space-evenly;padding:0 8px 10px}.mobilelinks button{font-size:11px;color:#cde1fe}.grid{grid-template-columns:1.55fr .8fr .58fr .85fr;gap:5px;font-size:12px;padding:14px 10px}.grid>:last-child,.bar i{display:none}.grid>:nth-child(2){justify-content:flex-end;text-align:right}.grid .letter{font-size:11px;width:18px;height:21px}.grid .name{gap:4px}.ghead{padding-block:9px;font-size:11px}.footnote{padding:11px 13px}.ledger .item{grid-template-columns:1fr auto;gap:7px}.ledger .item p{grid-area:2/1/3/3}.pad{padding:17px}.number{font-size:20px}.metric{gap:16px}.metric .number{font-size:21px}.item{gap:8px}.section-head small{font-size:11px}.offline{padding-right:8px}.reset-label{display:none}footer{flex-wrap:wrap}.task{font-size:13px}}
+@media(min-width:961px) and (max-height:820px){
+header .frame{min-height:54px}main{padding-top:14px}.title{margin-bottom:13px}.eyebrow{margin-bottom:4px}.title p{margin-top:4px}.title h1{font-size:24px}.blueprint .row{padding:12px 20px 0}.chart{max-height:211px}.blueprint figcaption{padding:7px 20px 9px}.section-head{padding:14px 20px 11px}.grid{padding-block:10px}.ghead{padding-block:6px}.compare{margin-top:12px}.panel .rule{margin:13px 0}.panel.pad{padding:17px 20px}.panel .choice{margin-top:9px}.footnote{padding-block:10px}.speech{padding:8px 0}.result{margin-top:10px;padding:12px}footer{padding:12px 0}.panel .number{font-size:20px}
+}
+@media(max-width:620px){
+.chart{display:none}.blueprint figcaption{display:block}.blueprint figcaption b{display:block;margin-bottom:4px}.mobilelinks{display:grid;grid-template-columns:1fr 1fr;padding:3px 13px 14px;gap:10px}
+.mobilelinks button{display:grid;text-align:center;justify-content:stretch;font-size:12px;gap:4px;background:#17395e;border-radius:7px;padding:9px 0;position:relative}
+.mobilelinks button:hover{color:white}.mobilelinks button:nth-child(-n+2){padding-top:4px;padding-bottom:11px;background:transparent}
+.mobilelinks button b{font-size:15px;color:white}.mobilelinks button:first-child:after{content:"→";color:#8dbfff;position:absolute;font-size:22px;right:-14px;top:26px}.mobilelinks svg{width:100%;height:64px}.mobilelinks button span{font-size:12px}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header><div class="frame">
+<div class="logo flex"><svg width="36" height="39" viewBox="0 0 36 39" aria-hidden="true"><path fill="#2255df" d="M18 1 35 10 18 19 1 10Z"/><path fill="#143891" d="M1 14 16 22 16 38 1 30Z"/><path fill="#417bff" d="M20 22 35 14 35 22 20 30Z"/><path fill="#86aaff" d="M20 33 35 25 35 30 20 38Z"/></svg><span>硅基沙盒<small>SILICONBOX</small></span></div>
+<nav id="nav" aria-label="演练步骤"></nav>
+<div class="flex"><span class="offline"><i class="dot"></i>离线演示</span><button id="reset" class="mini quiet" onclick="resetAsk()" aria-label="重置当前场景"></button></div>
+</div></header>
+<main class="frame" id="root"></main>
+<dialog id="modal"></dialog>
+<script>
+const cases = [
+  {
+    "code": "HB-01",
+    "industry": "汽车制造与服务 × 光电子信息",
+    "title": "车载显示模组缺料保交付",
+    "event": "黄石供方延期 48 小时，襄阳与十堰两笔订单须在 D3 18:00 前交付。",
+    "product": "显示模组",
+    "unit": "套",
+    "resource": "驱动板",
+    "ru": "片",
+    "origin": "黄石 · 驱动板",
+    "plant": "武汉 · 模组厂",
+    "clients": [
+      "襄阳整车厂",
+      "十堰装配厂"
+    ],
+    "orders": [
+      800,
+      400
+    ],
+    "finished": 360,
+    "book": 600,
+    "blocked": 120,
+    "incoming": 120,
+    "rate": 1,
+    "cap": 840,
+    "budget": 20000,
+    "b": "跨仓加急",
+    "c": "本地调拨",
+    "offer": [
+      240,
+      180
+    ],
+    "price": [
+      80,
+      50
+    ],
+    "shock": 120,
+    "change": "加急车次减半",
+    "note": "冻结批次未获放行。已核准的跨仓与本地现货互斥，均可在 D2 前入厂。",
+    "role": "采购",
+    "task": "向供方核对合格批次与到货窗口",
+    "condition": "每套用 1 片合格板，已扣冻结批次。"
+  },
+  {
+    "code": "HB-02",
+    "industry": "光电子信息 · 光通信",
+    "title": "光模块急单插单",
+    "event": "光谷新增 300 只急单，必须先保住鄂州原订单的测试机时。",
+    "product": "光模块",
+    "unit": "只",
+    "resource": "测试机时",
+    "ru": "小时",
+    "origin": "武汉 · 测试站",
+    "plant": "光谷 · 终检线",
+    "clients": [
+      "鄂州原订单",
+      "武汉急单"
+    ],
+    "orders": [
+      700,
+      300
+    ],
+    "finished": 200,
+    "book": 80,
+    "blocked": 10,
+    "incoming": 0,
+    "rate": 10,
+    "cap": 800,
+    "budget": 14000,
+    "b": "增开夜班",
+    "c": "外协测试",
+    "offer": [
+      10,
+      8
+    ],
+    "price": [
+      1200,
+      850
+    ],
+    "shock": 4,
+    "change": "夜班窗口缩短",
+    "note": "10 小时校验窗口不可占用。外协已在合格清单，返程占用已从可用时长扣除。",
+    "role": "测试",
+    "task": "确认夜班或外协检测窗口",
+    "condition": "每小时终检 10 只，待检品充足。"
+  },
+  {
+    "code": "HB-03",
+    "industry": "新材料 · 新能源",
+    "title": "电池材料批次隔离",
+    "event": "荆门一批材料等待复检，宜昌与襄阳客户要求维持本期交货量。",
+    "product": "已检材料",
+    "unit": "吨",
+    "resource": "合格原料",
+    "ru": "吨",
+    "origin": "宜昌 · 料库",
+    "plant": "荆门 · 分装厂",
+    "clients": [
+      "宜昌客户",
+      "襄阳客户"
+    ],
+    "orders": [
+      60,
+      40
+    ],
+    "finished": 20,
+    "book": 80,
+    "blocked": 16,
+    "incoming": 0,
+    "rate": 1,
+    "cap": 80,
+    "budget": 18000,
+    "b": "外库补货",
+    "c": "同级调剂",
+    "offer": [
+      16,
+      12
+    ],
+    "price": [
+      1000,
+      900
+    ],
+    "shock": 8,
+    "change": "外库合格量下调",
+    "note": "隔离的 16 吨不得出库。两批替代料均已按演示设定完成质量放行。",
+    "role": "质量",
+    "task": "复核替代批号与放行单",
+    "condition": "1 吨合格料折合 1 吨交付量，忽略分装损耗。"
+  },
+  {
+    "code": "HB-04",
+    "industry": "高端装备 · 激光",
+    "title": "激光加工设备停机",
+    "event": "武汉加工线停机占用 4 小时，需要在两笔订单之间调配备用机时。",
+    "product": "加工件",
+    "unit": "件",
+    "resource": "加工机时",
+    "ru": "小时",
+    "origin": "武汉 · 激光站",
+    "plant": "武汉 · 交验线",
+    "clients": [
+      "黄石客户",
+      "孝感客户"
+    ],
+    "orders": [
+      200,
+      100
+    ],
+    "finished": 60,
+    "book": 12,
+    "blocked": 4,
+    "incoming": 0,
+    "rate": 20,
+    "cap": 240,
+    "budget": 16000,
+    "b": "启用备机",
+    "c": "异线代工",
+    "offer": [
+      4,
+      3
+    ],
+    "price": [
+      3500,
+      3000
+    ],
+    "shock": 2,
+    "change": "备机可用时长减半",
+    "note": "停机设备不可计入产能。备机与代工产线的工艺资质已核对。",
+    "role": "设备",
+    "task": "核对备用设备工艺资质与排班",
+    "condition": "每小时产出 20 件，忽略换型与报废。"
+  }
+];
+
+const root=document.querySelector('#root'), modal=document.querySelector('#modal')
+const paths={
+  docs:"M5 2h10l5 5v15H5V2Zm9 0v6h6M9 12h7m-7 4h5",
+  chain:"M3 3h7v6H3zm11 12h7v6h-7zM6 9v9h8M10 6h8v9",
+  split:"M4 19v-6C4 8 8 6 13 6h7m-4-4 4 4-4 4M4 19c0-4 4-4 8-4h8m-4-4 4 4-4 4",
+  brief:"M5 3h14v18H5zM9 8h6m-6 5 2 2 4-4",
+  reset:"M3 11a9 9 0 1 1 2 7M3 4v7h7",
+  arrow:"M3 12h17m-7-7 7 7-7 7",down:"m6 9 6 6 6-6",close:"M5 5l14 14M5 19 19 5",
+  settings:"M3 7h4m4 0h10M3 17h10m4 0h4M7 5h4v4H7zm6 10h4v4h-4z",
+  download:"M12 2v13m-5-5 5 5 5-5M4 16v5h16v-5",ok:"m4 12 5 5L20 6",
+  info:"M12 22a10 10 0 1 1 0-20 10 10 0 1 1 0 20ZM12 11v6m0-10v.5"
+}
+const icon=(name,size=17)=>`<svg class="icon" width="${size}" height="${size}" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]}"/></svg>`
+const num=n=>n.toLocaleString("zh-CN"),money=n=>"¥"+num(n), letter=i=>"ABC"[i], total=c=>c.orders[0]+c.orders[1], qty=(c,n)=>num(n)+" "+c.unit
+const tabs=["材料建模","影响链路","方案推演","行动复盘"]
+let scene=0, tab=2
+const initial=c=>({budget:c.budget,shock:false,selected:null,verified:true,record:null})
+const states=cases.map(initial)
+const data=()=>[cases[scene],states[scene]]
+function calculate(c,s){
+  const demand=total(c),resource=c.book-c.blocked+c.incoming
+  const options=["维持原案",c.b,c.c].map((title,i)=>{
+    const add=i===0?0:i===1&&s.shock?c.shock:c.offer[i-1],cost=add*(c.price[i-1]||0)
+    const produced=Math.min((resource+add)*c.rate,c.cap),delivery=Math.min(c.finished+produced,demand)
+    const first=Math.min(c.orders[0],delivery),second=Math.min(c.orders[1],delivery-first)
+    return {title,i,add,cost,produced,delivery,allocation:[first,second],gap:demand-delivery,valid:cost<=s.budget}
+  })
+  const best=options.filter(o=>o.valid).sort((a,b)=>a.gap-b.gap||a.cost-b.cost||a.i-b.i)[0]
+  const chosen=options[s.selected]||best
+  return {resource,demand,options,best,chosen}
+}
+function evidence(c){
+  return [
+   ["订单优先级","订单.csv · 行 2–3",`${c.clients[0]} ${qty(c,c.orders[0])} 优先，其余分给${c.clients[1]} ${qty(c,c.orders[1])}。截止 D3 18:00，允许分批。`,qty(c,total(c))],
+   ["可用资源","台账.csv · 行 2",`${c.resource}登记 ${c.book} ${c.ru}，其中 ${c.blocked} ${c.ru} 不可用，两列存在包含关系。`,`${c.book-c.blocked} ${c.ru}`],
+   ["交付能力","产能.md · 第 1 段",`已有成品 ${qty(c,c.finished)}，另有确定增量 ${c.incoming} ${c.ru}。${c.condition}新增产出上限 ${qty(c,c.cap)}。`,qty(c,c.cap)+" 上限"],
+   ["备选报价","报价.csv · 行 2–3",`${c.b} ${c.offer[0]} ${c.ru} × ${money(c.price[0])}，${c.c} ${c.offer[1]} ${c.ru} × ${money(c.price[1])}。两份报价整包互斥。`,`${money(c.budget)} 初始`],
+   ["突发事件","演练脚本.md · 第 2 段",`仅注入事件后生效。${c.change}，${c.b}可用量变为 ${c.shock} ${c.ru}，按新数量结算，单价不变。`,`${c.shock} ${c.ru}`]
+  ]
+}
+function openBox(title,body){
+  modal.innerHTML=`<div class="row"><h2 id="dlgTitle">${title}</h2><button class="square" onclick="modal.close()" aria-label="关闭">${icon("close")}</button></div>${body}`
+  modal.setAttribute("aria-labelledby","dlgTitle")
+  if(!modal.open)modal.showModal()
+}
+function showScenes(){
+ openBox("选择产业场景",`<p class="mini">四个独立的演练样例，切换场景时保留当前页面内的进度。</p>`+cases.map((c,i)=>`<button class="item scene" onclick="switchTo(${i})"><span><span class="mono">${c.code}　</span><b>${c.title}</b><p>${c.industry} · ${qty(c,total(c))}</p></span>${i===scene?icon("ok"):icon("arrow")}</button>`).join(""))
+}
+function switchTo(i){scene=i;go(states[i].verified?2:0)}
+function resetAsk(){openBox("重置此场景？",`<p style="margin-top:12px">还原样例预算和供给，清除本场景的演练记录。其他场景保持原样。</p><div class="flex footer"><button class="btn" onclick="modal.close()">取消</button><button class="btn primary" onclick="states[scene]=initial(cases[scene]);switchTo(scene)">重置场景</button></div>`)}
+function go(n){
+  if(modal.open)modal.close()
+  tab=(!states[scene].verified&&n!==3)?0:n;render();window.scrollTo(0,0)
+}
+function inspect(i){
+  const [c,s]=data(),[name,file,excerpt,value]=evidence(c)[i]
+  openBox(`E0${i+1}　${name}`,`<p class="mini" style="margin-top:10px">合成材料　/　${file}</p><div class="evidence">${excerpt}</div><div class="metric"><div><small>建模取值</small><b class="number">${value}</b></div></div><p>${i===4?((tab===3&&s.record?s.record.shock:s.shock)?"本轮已注入":"本轮尚未注入"):i===1?c.note:"仅为演示设定。所有数量由该场景单独计算。"}</p><div class="flex footer"><button class="btn primary" onclick="modal.close()">返回</button></div>`)
+}
+function formulas(){
+ const [c,s]=data(),{options,resource,chosen:o,demand}=calculate(c,s)
+ openBox(`${letter(o.i)} · ${o.title}的计算依据`,`<div class="stack" style="margin-top:18px">
+ <p>可用${c.resource} = ${c.book} − ${c.blocked} + ${c.incoming} + ${o.add} = ${resource+o.add} ${c.ru}</p>
+ <p>新增产出 = min( ${c.cap}, ${resource+o.add} × ${c.rate} ) = ${qty(c,o.produced)}</p>
+ <p>可交付 = min( ${demand}, ${c.finished} + ${o.produced} ) = ${qty(c,o.delivery)}</p>
+ <p>缺口 = ${demand} − ${o.delivery} = ${qty(c,o.gap)}。比 A 多交 ${qty(c,o.delivery-options[0].delivery)}。</p>
+ <p>增量费用 = ${o.add} × ${money(c.price[o.i-1]||0)} = ${money(o.cost)}。上限 ${money(s.budget)}。</p>
+ <p class="mini">焦点订单按优先级顺序分配。报价互斥，资源按整包购买。计量到 D3，忽略迟交罚金和其他成本。</p>
+ <div class="flex wrap">${evidence(c).map((e,i)=>`<button class="plain" onclick="inspect(${i})">E0${i+1} ${e[0]}</button>`).join("")}</div></div>`)
+}
+
+
+function isoBox(x,y,w,d,h,a="#3170de",b="#174496",top="#86bcff",detail=""){
+  const points=arr=>arr.map(p=>p.join(",")).join(" ")
+  const poly=(list,color)=>`<polygon points="${points(list)}" fill="${color}" stroke="#bcdfff" stroke-width=".7" stroke-linejoin="round"/>`
+  return `<g transform="translate(${x},${y})">${poly([[0,0],[w,-w/2],[w,-w/2-h],[0,-h]],a)}${poly([[0,0],[-d,-d/2],[-d,-d/2-h],[0,-h]],b)}${poly([[0,-h],[w,-w/2-h],[w-d,-w/2-d/2-h],[-d,-d/2-h]],top)}${detail}</g>`
+}
+function site(type){
+ let g=`<path class="focus" d="M0 44 -77 5 0 -34 77 5Z" fill="#164788" stroke="#4b8cfe"/><path d="M-77 5v6L0 50 77 11V5L0 44Z" fill="#163969" stroke="#4884ce"/>`
+ if(type===0){
+   for(let layer of [0,1])for(let n of [[0,0],[26,13],[-26,13],[0,26]]){
+     if(layer&&n[0]===26)continue
+     g+=isoBox(n[0],n[1]+5-layer*23,23,23,21,"#3077ee","#164a9d","#97cdff",`<path d="m-10 -26 23 -12 5 3-23 12v8l-5-2Z" fill="#d4e8ff" opacity=".81"/>`)
+   }
+ }else if(type===1){
+  g+=isoBox(0,34,56,56,27,"#428bfa","#194d9c","#99cfff")
+  for(let j=0;j<3;j++)g+=isoBox(-32+j*16,-13+j*8,13,12,24,"#4d96ff","#1d54ad","#c4e4ff")
+  g+=isoBox(34,-14,12,10,46,"#377bec","#1b4795","#e3f4ff")
+  g+=isoBox(0,1,33,22,7,"#2c65c9","#1b4592","#c1e0ff")
+  for(let j=0;j<5;j++)g+=`<path d="M${j*10+6} ${14-j*5}l6 -3v9l-6 3Z" fill="#bfe6ff"/><path d="M${-j*10-6} ${14-j*5}l-6 -3v9l6 3Z" fill="#629ee7"/>`
+ }else{
+  g+=isoBox(0,30,48,48,39,"#377beb","#2155aa","#abdcff")
+  g+=isoBox(0,-11,30,30,8,"#3885f1","#2158a4","#dbf0ff")
+  for(let j=0;j<3;j++)g+=`<path d="M7 ${20-j*9}l33-16v-4L7 ${16-j*9}Z" fill="#b8e2ff"/><path d="M-7 ${20-j*9}l-33-16v-4l33 16Z" fill="#649fea"/>`
+ }
+ return g
+}
+function network(c,s,o){
+ const {resource}=calculate(c,s)
+ const labels=[c.origin,c.plant,...c.clients], refs=[1,2,0,0], missing=c.orders.map((n,i)=>n-o.allocation[i])
+ const txt=(x,y,t,fill="#fff",size=16,weight=500,align="middle")=>`<text x="${x}" y="${y}" font-size="${size}" font-weight="${weight}" fill="${fill}" text-anchor="${align}">${t}</text>`
+ const pipe=(path,color)=>`<path d="${path}" fill="none" stroke="${color}" stroke-width="6" opacity=".14"/><path d="${path}" stroke="${color}" fill="none" stroke-width="1.3" opacity=".65"/><path d="${path}" fill="none" stroke="${color}" stroke-width="2.5" class="flow"/>`
+ const nodes=[[113,131,1],[401,131,1],[654,68,.63],[654,193,.63]]
+ return `<figure class="blueprint"><div class="row"><h2>${tab===2?letter(o.i)+" · "+o.title:"基线 A"}　<span style="font-weight:400;color:#c6dafa">交付链路</span></h2><button class="plain" onclick="${tab===2?"go(1)":"inspect(0)"}">${tab===2?"查看影响":"订单优先级"} ${icon("arrow",14)}</button></div>
+ <svg class="chart" role="group" aria-label="从资源到生产再到两笔订单的交付链路" viewBox="0 0 880 254">
+ <defs><pattern id="grid" width="60" height="30" patternUnits="userSpaceOnUse"><path d="M0 15 30 0 60 15 30 30Z" fill="none" stroke="#78b5fa" opacity=".105"/></pattern></defs>
+ <path d="M0 130 380 0H880V215L120 245Z" fill="url(#grid)"/>
+ ${pipe("M178 133H336","#79bcff")}
+ ${[0,1].map(i=>pipe(`M465 133H515 Q535 133 535 ${i?153:113}V${i?173:90} Q535 ${i?195:70} 555 ${i?195:70}H612`,missing[i]?"#ffac6f":"#79bcff")).join("")}
+ <circle cx="535" cy="133" r="5" fill="#aed7ff"/><circle cx="535" cy="133" r="11" fill="none" stroke="#aed7ff" opacity=".35"/>
+ ${txt(254,117,o.add?"增补 "+o.add+" "+c.ru:"无额外增补","#b6d8ff",14)}
+ ${txt(254,157,"× "+c.rate+" "+c.unit+" / "+c.ru,"#a7bfde",13)}
+ ${nodes.map(([x,y,k],i)=>`<g class="pick" tabindex="0" role="button" aria-label="核对${labels[i]}" onclick="inspect(${refs[i]})" onkeydown="if(['Enter',' '].includes(event.key)){event.preventDefault();this.onclick()}">
+ <g transform="translate(${x},${y}) scale(${k})"><g class="art">${site(i)}</g></g>
+ ${i<2?txt(x,36,labels[i],"#e8f3ff",16,550)+txt(x,211,i===0?`${resource+o.add} ${c.ru}`:qty(c,o.delivery),"#fff",23,600)+txt(x,235,i===0?"可用总量":"含成品 "+c.finished+" "+c.unit,"#a4bfdd",14):
+ txt(x+56,y-20,labels[i],"#dcecff",15,550,"start")+txt(x+56,y+7,`${o.allocation[i-2]} / ${c.orders[i-2]} ${c.unit}`,"#ffffff",19,600,"start")+txt(x+56,y+30,missing[i-2]?"缺 "+qty(c,missing[i-2]):"足量交付",missing[i-2]?"#ffb579":"#9dccff",14,500,"start")}
+ </g>`).join("")}</svg>
+ <div class="mobilelinks">${labels.map((l,i)=>`<button onclick="inspect(${refs[i]})">${i<2?`<svg viewBox="-90 -75 180 130" aria-hidden="true">${site(i)}</svg>`:""}${l} ↗<b>${i===0?(resource+o.add)+" "+c.ru:i===1?qty(c,o.delivery):o.allocation[i-2]+" / "+c.orders[i-2]+" "+c.unit}</b>${i<2?"":missing[i-2]?`<span style="color:#ffc88e">缺 ${qty(c,missing[i-2])}</span>`:"<span>足量交付</span>"}</button>`).join("")}</div>
+ <figcaption><b>D3　18:00</b><span>预计可交 ${qty(c,o.delivery)}，${o.gap?"仍缺 "+qty(c,o.gap):"两笔订单均可满足"}。点节点可核对材料。</span></figcaption></figure>`
+}
+function compare(c,s,m){
+  return `<section class="sheet compare"><div class="section-head row"><h2>方案对比</h2><small>同一输入快照 · 按交付数量比较</small></div>
+  <div class="grid ghead"><span>干预方案</span><span>可交付 / ${c.unit}</span><span>缺口</span><span>增量费用</span><span>约束</span></div>
+  ${m.options.map(o=>`<button class="grid gitem ${o.i===m.chosen.i?"selected":""}" onclick="selectPlan(${o.i})" aria-pressed="${o.i===m.chosen.i}" aria-label="${letter(o.i)} ${o.title} ${o.valid?"":"超出预算"}"><span class="name"><span class="letter">${letter(o.i)}</span>${o.title}</span><span class="bar"><i><em style="width:${100*o.delivery/m.demand}%"></em></i><b>${num(o.delivery)}</b></span><span class="${o.gap?"alert":""}">${o.gap||"0"}</span><span class="${o.valid?"":"alert"}">${money(o.cost)}</span><span class="${!o.valid?"alert":o.i===m.best.i?"strong":"quiet"}">${!o.valid?"超预算":o.i===m.best.i?"推荐":"可选"}</span></button>`).join("")}
+  <div class="footnote row"><span>需求 ${qty(c,m.demand)} · 报价整包互斥</span><button class="plain mini" onclick="formulas()">计算依据 ${icon("info",14)}</button></div></section>`
+}
+
+
+function materials(c,s){
+ const {resource}=calculate(c,s)
+ return `<div class="workspace"><section class="sheet pad"><div class="row"><h2>材料与建模取值</h2><span class="tag">合成数据 · 5 项</span></div><p style="margin:8px 0 5px">点击任一行核对演示材料摘录。样例默认完成核对，可在右侧重新演练。</p>
+ <div class="ledger">${evidence(c).map(([title,file,excerpt,v],i)=>`<button class="item" onclick="inspect(${i})"><span><span class="mono">E0${i+1}</span><br>${title}</span><p>${excerpt}<br><small>${file}</small></p><strong>${v}</strong></button>`).join("")}</div>
+ <div class="rule"></div><h3>本轮约束</h3><p style="margin-top:8px">${c.note} 只比较截止时点的交付数量，暂不模拟完整排程。</p></section>
+ <aside class="sheet pad panel"><div class="row"><h2>口径核对</h2><span class="tag ${s.verified?"":"hot"}">${s.verified?"已确认":"待确认"}</span></div>
+ <div class="summary">${c.book} ${c.ru} 都能使用吗？</div><p>登记总量包含 ${c.blocked} ${c.ru} 不可用资源。请以可用净量计算，避免重复计入。</p>
+ <div class="result"><h3>净量 ${c.book-c.blocked} ${c.ru}</h3><p>${c.book} − ${c.blocked} + 确定增量 ${c.incoming} = ${resource} ${c.ru}</p></div>
+ <button class="btn primary full" onclick="states[scene].verified=true;go(1)">${s.verified?"查看影响链路":"确认净量并建模"} ${icon("arrow")}</button>
+ ${s.verified?`<button class="plain full" onclick="states[scene].verified=false;render()">重新核对本轮输入</button>`:""}
+ <div class="rule"></div><h3>约束来源</h3><p style="margin-top:8px">E01 决定分配顺序，E02 与 E03 决定基线。E04 是报价，E05 仅在注入事件时生效。</p></aside></div>`
+}
+function impact(c,s,m){
+ const o=m.options[0]
+ return `<div class="workspace"><div>${network(c,s,o)}<div class="sheet compare pad"><h2>损失落在哪一笔订单？</h2>
+ ${c.clients.map((client,i)=>`<div class="item"><div><b>${client}</b><p>优先级 ${i+1} · 需求 ${qty(c,c.orders[i])}</p></div><div style="text-align:right"><strong>可交 ${qty(c,o.allocation[i])}</strong><p class="${c.orders[i]>o.allocation[i]?"alert":""}">缺口 ${qty(c,c.orders[i]-o.allocation[i])}</p></div></div>`).join("")}</div></div>
+ <aside class="sheet panel pad"><h2>基线缺口</h2><div class="metric"><div><small>未覆盖的需求</small><b class="number alert">${qty(c,o.gap)}</b></div><div><small>可交付比例</small><b class="number">${(100*o.delivery/m.demand).toFixed(1)}%</b></div></div><p>${c.condition} ${c.clients[0]}优先获得 ${o.allocation[0]} ${c.unit}，剩下 ${o.allocation[1]} ${c.unit} 分给${c.clients[1]}。</p>
+ <div class="rule"></div><h3>从需求追到资源</h3>
+ ${[["订单总需求",qty(c,m.demand),0],["已有成品",qty(c,c.finished),2],["可用"+c.resource,`${m.resource} ${c.ru}`,1],["可新增产出",qty(c,o.produced),2]].map(([label,v,i])=>`<button class="item" onclick="inspect(${i})"><span>${label}</span><span>${v} <b class="mono">E0${i+1} ↗</b></span></button>`).join("")}
+ <button class="btn primary full" onclick="go(2)">对比干预方案 ${icon("arrow")}</button></aside></div>`
+}
+function why(c,s,m){
+ const b=m.best,alt=m.options.filter(o=>!o.valid).map(o=>letter(o.i)).join("、")
+ return `${alt?alt+" 超出预算。":""}${b.i?"与 A 相比，多交 "+qty(c,b.delivery-m.options[0].delivery)+"，增量费用 "+money(b.cost)+"。":"预算内维持现有安排。"}${b.gap?"还需与"+c.clients[1]+"协商 "+qty(c,b.gap)+" 的交期。":"两笔订单都能按量交付。"}`
+}
+function lab(c,s,m){
+ const o=m.chosen
+ return `<div class="workspace"><div>${network(c,s,o)}${compare(c,s,m)}</div>
+ <aside class="sheet pad panel"><div class="row"><h2>${icon("settings",18)} 推演条件</h2><button class="plain mini" onclick="defaults()">恢复初值</button></div>
+ <div class="rule"></div><div class="row"><label class="label" for="budget">增量预算上限</label><output id="cap" class="number">${money(s.budget)}</output></div>
+ <input id="budget" type="range" min="0" max="30000" step="100" value="${s.budget}" oninput="document.getElementById('cap').textContent=money(+this.value)" onchange="budgetChange(+this.value)">
+ <div class="row small"><span>¥0</span><span>¥30,000</span></div>
+ <div class="rule"></div><div class="row"><h3>突发事件</h3><button class="plain mini" onclick="inspect(4)">E05 ↗</button></div>
+ <button id="shock" role="switch" aria-checked="${s.shock}" class="choice ${s.shock?"on":""}" onclick="toggleEvent()"><span style="flex:1">${c.change}<small>${c.b}从 ${c.offer[0]} 降至 ${c.shock} ${c.ru}，按新数量结算</small></span><span class="toggle"></span></button>
+ <div class="rule"></div><div class="row"><h3>规则建议</h3><small>先减缺口，再比费用</small></div>
+ <div class="result" aria-live="polite"><h3>推荐 ${letter(m.best.i)} · ${m.best.title}</h3><p>${why(c,s,m)}</p></div>
+ <div class="rule"></div><div class="row"><h3>岗位意见</h3><small>预设台词</small></div>
+ <div class="speech"><b>${c.role}</b><p>${s.shock?`${c.b}现在只能提供 ${c.shock} ${c.ru}，需按最新回执核算。`:c.note}</p></div>
+ <div class="speech"><b>交付</b><p>${o.gap?`${letter(o.i)} 还差 ${qty(c,o.gap)}。先向${c.clients[1]}确认分批窗口。`:`${letter(o.i)} 可全量交付，请再确认到位时间。`}</p></div>
+ ${!o.valid?`<p class="alert" style="margin-top:10px">所选方案超预算，不能采用。</p>`:o!==m.best?`<p style="margin-top:10px">当前选中 ${letter(o.i)}，与建议不同。</p>`:""}
+ </aside></div>`
+}
+function refreshSelection(){states[scene].selected=null;render()}
+function defaults(){const [c,s]=data();s.budget=c.budget;s.shock=false;refreshSelection()}
+function budgetChange(value){states[scene].budget=value;refreshSelection();document.querySelector('#budget').focus({preventScroll:true})}
+function toggleEvent(){states[scene].shock=!states[scene].shock;refreshSelection();document.querySelector('#shock').focus({preventScroll:true})}
+function selectPlan(i){states[scene].selected=i;render()}
+function approve(){
+ const [c,s]=data(),m=calculate(c,s),o=m.chosen
+ if(!o.valid||!s.verified)return
+ openBox("确认演练选择",`<div class="summary">${letter(o.i)} · ${o.title}</div><p>可交 ${qty(c,o.delivery)}，缺口 ${qty(c,o.gap)}，费用 ${money(o.cost)}。</p>
+ <div class="result"><h3>${o.i===m.best.i?"与规则建议一致":"人工另选，规则建议 "+letter(m.best.i)}</h3><p>${why(c,s,m)}</p></div>
+ <p class="mini" style="margin-top:16px">只生成本地行动单，不会下单或发送消息。${s.record?"将替换上次演练记录，请先导出需要保留的简报。":""}</p><div class="footer flex"><button class="btn" onclick="modal.close()">返回</button><button class="btn primary" onclick="freeze()">生成行动单</button></div>`)
+}
+function freeze(){
+ const [c,s]=data(),m=calculate(c,s),o=m.chosen
+ if(!o.valid||!s.verified)return
+ s.record={budget:s.budget,shock:s.shock,selected:o.i,actual:null,tasks:[
+   [c.role,o.i?`落实${o.title}，${c.task}`:"复核可用净量，暂不新增支出","D0 12:00"],
+   ["计划",`确认 ${qty(c,o.produced)} 的新增产出与排程`,"D1 10:00"],
+   ["交付",o.gap?`与${c.clients[1]}确认余下 ${qty(c,o.gap)} 的交期`:"向两家客户复核收货窗口","D1 16:00"]
+ ].map(([owner,task,due])=>({owner,task,due,done:false}))}
+ go(3)
+}
+function record(c,s){
+ const r=s.record
+ if(!r)return `<section class="sheet pad"><h2>还没有采用方案</h2><p style="margin:10px 0 18px">在方案推演中选择预算内的方案，确认后即可生成行动单和复盘简报。</p><button class="btn primary" onclick="go(2)">选择方案 ${icon("arrow")}</button></section>`
+ const m=calculate(c,r),o=m.chosen,delta=r.actual===null?null:r.actual-o.delivery
+ return `<div class="workspace"><section class="sheet pad"><div class="row"><h2>演练决策简报</h2><span class="tag">${letter(o.i)} · ${o.title}</span></div>
+ <div class="summary">按 D3 截止，可交 ${qty(c,o.delivery)}，${o.gap?"还差 "+qty(c,o.gap):"覆盖全部订单"}。</div>
+ <p>确认时的预算为 ${money(r.budget)}，${r.shock?"已注入“"+c.change+"”":"未注入突发事件"}。下列结果保留确认时的输入。</p>
+ <div class="metric"><div><small>相对 A 多交</small><b class="number">+${qty(c,o.delivery-m.options[0].delivery)}</b></div><div><small>增量费用</small><b class="number">${money(o.cost)}</b></div><div><small>待协商</small><b class="number">${qty(c,o.gap)}</b></div></div>
+ <p>${c.clients.map((name,i)=>`${name} ${o.allocation[i]} / ${c.orders[i]} ${c.unit}`).join("　·　")}</p>
+ <div class="result"><h3>规则建议 ${letter(m.best.i)}　·　人工采用 ${letter(o.i)}</h3><p>${why(c,r,m)}</p></div>
+ <div class="rule"></div><div class="row"><h2>行动单</h2><small>${r.tasks.filter(t=>t.done).length} / 3 完成</small></div>
+ ${r.tasks.map((t,i)=>`<label class="task"><input type="checkbox" ${t.done?"checked":""} onchange="states[scene].record.tasks[${i}].done=this.checked;render()"><span><b>${t.owner}</b>　${t.task}</span><small>${t.due}</small></label>`).join("")}
+ <div class="flex wrap" style="margin-top:19px">${evidence(c).map(([n],i)=>`<button class="plain mini" onclick="inspect(${i})">E0${i+1} ${n}</button>`).join("")}</div>
+ </section><aside class="sheet panel pad"><h2>结果复盘</h2><p style="margin-top:10px">试填截止时实际交付数，对照选定方案。录入仅用于本次演示。</p>
+ <form onsubmit="event.preventDefault();states[scene].record.actual=Number(this.elements.actual.value);render()"><label class="item">实交数量 / ${c.unit}<input name="actual" type="number" min="0" max="${m.demand}" step="1" required value="${r.actual??""}" placeholder="0"></label><button class="btn full">记录结果</button></form>
+ ${delta===null?"":`<div class="result"><h3>比演练${delta===0?"无偏差":(delta>0?"多交 ":"少交 ")+qty(c,Math.abs(delta))}</h3><p>${delta<0?"请核对到货、可用资源和产能记录，确认原因后再修订场景。":"保留交付记录，供下次校对。"}</p></div>`}
+ <div class="rule"></div><h3>何时重新推演</h3><p style="margin-top:8px">若合格资源少于 ${m.resource+o.add} ${c.ru} 或 D3 产出上限低于 ${qty(c,o.produced)}，重新比较三案。</p>
+ <button class="plain full" onclick="go(2)">返回方案推演 ${icon("arrow",15)}</button></aside></div>`
+}
+
+
+function download(name,text,type){
+ const link=document.createElement("a");link.href=URL.createObjectURL(new Blob([text],{type}));link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+}
+function exportCase(){
+ const [c]=data()
+ download(c.code+"-fixture.json",JSON.stringify({synthetic:true,scenario:c,evidence:evidence(c).map(([key,source,excerpt],i)=>({id:"E0"+(i+1),key,source,excerpt})),checkpoints:[false,true].map(shock=>{const m=calculate(c,{...initial(c),shock});return {shock,budget:c.budget,expected:m.options,recommendation:letter(m.best.i)}})},null,2),"application/json")
+}
+function exportBrief(){
+ const [c,s]=data(),r=s.record
+ if(!r)return
+ const m=calculate(c,r),o=m.chosen
+ download(c.code+"-决策简报.md",`# ${c.title} · ${c.code}
+
+硅基沙盒｜合成数据 · 离线规则测算 · 未向任何外部系统下单
+
+## 决定
+
+采用 ${letter(o.i)} ${o.title}，D3 可交 ${qty(c,o.delivery)}，缺口 ${qty(c,o.gap)}，增量费用 ${money(o.cost)}。
+${c.clients.map((name,i)=>`${name} ${o.allocation[i]} / ${c.orders[i]} ${c.unit}`).join("，")}。
+
+## 约束与取舍
+
+预算 ${money(r.budget)}。${r.shock?"已注入 "+c.change+" [E05]":"事件未注入"}。${c.note}
+规则优先选预算内缺口最小者，再按增量费用排序。建议 ${letter(m.best.i)}。${why(c,r,m)}
+可交量 = min(${m.demand}, ${c.finished} + min(${c.cap}, (${m.resource} + ${o.add}) × ${c.rate}))。资源均按时到位，忽略延期损失及其他成本。
+
+| 方案 | 可交量 | 缺口 | 增量费用 | 预算 |
+|---|---:|---:|---:|---|
+${m.options.map(a=>`| ${letter(a.i)} ${a.title} | ${a.delivery} | ${a.gap} | ${money(a.cost)} | ${a.valid?"满足":"超出"} |`).join("\n")}
+
+## 行动与复盘
+
+${r.tasks.map(t=>`- [${t.done?"x":" "}] ${t.owner} ／ ${t.due} ／ ${t.task}`).join("\n")}
+
+${r.actual===null?"待录入交付结果。":`演示实交 ${qty(c,r.actual)}。实交减测算为 ${qty(c,r.actual-o.delivery)}。`}
+若资源少于 ${m.resource+o.add} ${c.ru} 或新增产能低于 ${qty(c,o.produced)}，请重算。
+
+## 合成材料
+
+${evidence(c).map(([title,file,excerpt],i)=>`- E0${i+1} ${title}（${file}） ${excerpt}`).join("\n")}`,"text/markdown;charset=utf-8")
+}
+function render(){
+ const [c,s]=data(),m=calculate(c,s)
+ const actions=[`<button class="btn primary" onclick="states[scene].verified=true;go(1)">${s.verified?"查看影响":"确认净量"} ${icon("arrow")}</button>`,`<button class="btn primary" onclick="go(2)">对比方案 ${icon("arrow")}</button>`,`<button id="adopt" class="btn primary" ${m.chosen.valid?"":"disabled"} onclick="approve()">${m.chosen.valid?"采用方案 "+letter(m.chosen.i):"所选超预算"} ${icon("arrow")}</button>`,s.record?`<button class="btn primary" onclick="exportBrief()">${icon("download")} 导出简报</button>`:""]
+ document.querySelector('#nav').innerHTML=tabs.map((name,i)=>`<button ${!s.verified&&i>0&&!(i===3&&s.record)?"disabled":""} class="${tab===i?"active":""}" ${tab===i?'aria-current="page"':""} onclick="go(${i})">${icon(["docs","chain","split","brief"][i])}${name}</button>`).join("")
+ document.querySelector('#reset').innerHTML=icon("reset",15)+'<span class="reset-label">重置</span>'
+ root.innerHTML=`<div class="row title"><div><div class="flex eyebrow"><span class="mono">${c.code}</span><i>/</i><span>${c.industry}</span></div><h1>${c.title}</h1><p>${c.event}</p></div><div class="actions flex"><button class="btn" onclick="showScenes()">切换场景 ${icon('down',15)}</button>${actions[tab]}</div></div>
+ ${[materials,impact,lab,record][tab](c,s,m)}
+ <footer><span>硅基沙盒 · 合成数据　/　规则测算，未接入模型或企业系统</span><button onclick="exportCase()">${icon("download",14)} 下载场景 JSON</button></footer>`
+}
+render()
+
+</script>
+</body>
+</html>
