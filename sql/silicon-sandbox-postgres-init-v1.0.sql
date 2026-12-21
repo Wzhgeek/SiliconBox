@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS documents (
 CREATE TABLE IF NOT EXISTS jobs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   project_id UUID NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-  job_type VARCHAR(32) NOT NULL CHECK (job_type IN ('parse', 'extract', 'graph_sync', 'agent_init', 'simulate', 'report')),
+  job_type VARCHAR(32) NOT NULL CHECK (job_type IN ('parse', 'extract', 'graph_sync', 'agent_init', 'simulate', 'simulation', 'report', 'industry_import', 'industry_review', 'industry_report')),
   status VARCHAR(32) NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'running', 'success', 'failed', 'cancelled')),
   progress NUMERIC(5,2) NOT NULL DEFAULT 0,
   request_json JSONB NOT NULL DEFAULT '{}'::jsonb,

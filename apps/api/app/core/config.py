@@ -76,6 +76,9 @@ class Settings(BaseSettings):
     # Keep the value out of source control and logs; configure via environment.
     app_api_key: str | None = None
 
+    # Stage-0 gate for the additive industrial decision drill module.
+    industry_module_enabled: bool = True
+
     sim_incremental_snapshot: bool = True
     sim_max_rounds: int = 30
 

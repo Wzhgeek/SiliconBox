@@ -53,6 +53,7 @@ DEFAULT_SCENARIO_TYPES = [
     "world_cup_sim",
     "peer_review",
     "three_kingdoms",
+    "industrial_delivery",
 ]
 _SCENARIO_TYPE_PATTERN = re.compile(r"^[a-z][a-z0-9_]{1,63}$")
 _ROLE_DISPLAY_NAMES = {
@@ -72,6 +73,10 @@ _ROLE_DISPLAY_NAMES = {
     "warlord": "诸侯/主公",
     "advisor": "军师/谋士",
     "envoy": "使节/说客",
+    "planner": "生产计划",
+    "procurement": "采购",
+    "quality": "质量",
+    "delivery": "交付",
 }
 
 

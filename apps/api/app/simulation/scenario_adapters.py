@@ -1307,6 +1307,24 @@ class ThreeKingdomsAdapter(BaseScenarioAdapter):
         return any(k in hay for k in keywords)
 
 
+class IndustrialDeliveryAdapter(BaseScenarioAdapter):
+    """Hubei supply-delivery drill template.
+
+    The deterministic delivery engine lives in ``app.simulation.industry``;
+    this adapter only registers the scenario type with the existing template
+    and registry machinery. Its numeric metrics intentionally avoid calibrated
+    probability/risk scores.
+    """
+
+    scenario_type = "industrial_delivery"
+    code = "industrial_delivery_hubei_v1"
+    name = "产业决策演练"
+    description = "围绕订单、资源、预算与突发事件，比较可核算的供应交付方案。"
+    initial_metrics: dict[str, float | int] = {"shortfall_units": 0, "incremental_cost_fen": 0}
+    role_round_quota = {"planner": 1, "procurement": 1, "quality": 1, "delivery": 1}
+    rule_flags: dict[str, float | int | bool] = {"deterministic_rules": True, "external_models_optional": True}
+
+
 def get_builtin_scenario_adapter(scenario_type: str) -> BaseScenarioAdapter:
     registry = {
         "case_reasoning": CaseReasoningAdapter(),
@@ -1314,6 +1332,7 @@ def get_builtin_scenario_adapter(scenario_type: str) -> BaseScenarioAdapter:
         "world_cup_sim": WorldCupSimAdapter(),
         "peer_review": PeerReviewAdapter(),
         "three_kingdoms": ThreeKingdomsAdapter(),
+        "industrial_delivery": IndustrialDeliveryAdapter(),
     }
     return registry.get(scenario_type, BaseScenarioAdapter())
 
