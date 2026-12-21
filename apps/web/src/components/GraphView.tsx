@@ -104,6 +104,34 @@ function buildGraphStylesheet(isDark: boolean): cytoscapeType.StylesheetStyle[] 
         "overlay-opacity": 0.1,
       },
     },
+    {
+      // 500-node maps stay readable as a map: compact dots and no permanent labels.
+      // The selected node's label comes back below, and the detail panel has the full record.
+      selector: "node.dense",
+      style: {
+        label: "",
+        width: 18,
+        height: 18,
+        "border-width": 1.5,
+      },
+    },
+    {
+      selector: "node.dense:selected",
+      style: {
+        label: "data(shortLabel)",
+        "font-size": 13,
+        "text-max-width": "180px",
+        "border-width": 3,
+      },
+    },
+    {
+      selector: "edge.dense",
+      style: {
+        width: 1,
+        opacity: 0.32,
+        label: "",
+      },
+    },
   ];
 }
 
@@ -179,14 +207,14 @@ function chooseLayoutOptions(nodeCount: number): cytoscapeType.LayoutOptions {
   // 大图：保持低迭代次数避免卡顿
   return {
     name: "cose-bilkent",
-    idealEdgeLength: 80,
-    nodeRepulsion: 6000,
-    gravity: 0.3,
+    idealEdgeLength: 44,
+    nodeRepulsion: 10000,
+    gravity: 0.45,
     numIter: 500,
     tile: false,
-    randomize: false,
+    randomize: true,
     fit: true,
-    padding: 24,
+    padding: 28,
     animate: false,
   } as cytoscapeType.LayoutOptions;
 }
@@ -478,6 +506,15 @@ export default function GraphView({
     const first = !initializedRef.current;
     const hasNewNodes = nodesToAdd.length > 0;
     const totalNodes = cy.nodes().length;
+    const dense = totalNodes > 200;
+    cy.batch(() => {
+      cy.nodes().forEach((n) => {
+        n.toggleClass("dense", dense);
+      });
+      cy.edges().forEach((e) => {
+        e.toggleClass("dense", dense);
+      });
+    });
 
     // Large graphs (>200 nodes): suppress auto-layout, only position new nodes incrementally
     if (totalNodes > 200) {
@@ -723,6 +760,7 @@ export default function GraphView({
             <div className="flex items-center gap-4 text-xs text-muted-foreground flex-wrap justify-end">
               <span>{stats.node_count} 个实体</span>
               <span>{stats.edge_count} 条关系</span>
+              {graph.nodes.length > 200 ? <span>点选节点查看标签</span> : null}
               <div className="flex items-center gap-2">
                 {Object.entries(COLOR_MAP).map(([type, color]) => (
                   <span key={type} className="flex items-center gap-1">

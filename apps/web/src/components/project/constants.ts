@@ -39,6 +39,8 @@ export const SCENARIO_TYPE_LABELS: Record<string, string> = {
   world_cup_sim: "世界杯叙事推演",
   peer_review: "论文审稿推演",
   three_kingdoms: "三国演义叙事",
+  industrial_delivery: "工业决策推演",
+  showcase_case: "跨域案例",
 };
 
 export function scenarioTypeLabel(t: string): string {

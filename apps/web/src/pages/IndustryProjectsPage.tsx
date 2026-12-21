@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -13,7 +14,6 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
-import type { Project } from "@/lib/api";
 import { formatDate } from "@/lib/utils";
 
 const CAPABILITIES = [
@@ -43,7 +43,10 @@ export default function IndustryProjectsPage() {
     queryKey: ["projects"],
     queryFn: api.listProjects,
   });
-  const projects: Project[] = projectsQuery.data ?? [];
+  const projects = useMemo(
+    () => (projectsQuery.data ?? []).filter((project) => project.scenario_type === "industrial_delivery"),
+    [projectsQuery.data],
+  );
 
   return (
     <div className="min-h-full bg-blueprint">

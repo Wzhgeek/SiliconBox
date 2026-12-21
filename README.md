@@ -21,6 +21,11 @@
 - [`sql`](sql/)：数据库初始化脚本。
 - [`plan`](plan/)：升级方案与设计文档。
 - [`docs/iterations/001-trust-first`](docs/iterations/001-trust-first/)：第一轮范围、契约、任务与验证记录。
+- [`docs/iterations/003-showcase-catalog`](docs/iterations/003-showcase-catalog/)：12 个跨行业图谱案例的数据说明与重建方式。
+
+### 跨行业图谱案例
+
+项目库内置 12 个由简到繁的合成图谱案例（8–520 个节点、10–920 条关系），覆盖城市零售、医疗应急、港航物流、半导体供应链等 12 个领域。运行 `cd apps/api && PYTHONPATH=. python scripts/seed_showcase_projects.py` 可幂等生成；案例集中在「项目总览」与「图谱洞察」中浏览，不会混入「工业推演」项目入口。
 
 ## 快速开始
 

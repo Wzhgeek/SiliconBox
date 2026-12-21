@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { api, type GraphData, type Project } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { scenarioTypeLabel } from "@/components/project/constants";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -76,6 +77,7 @@ function GraphCard({
               {project.name}
             </Link>
           </h2>
+          <p className="mt-1 text-[11px] text-muted-foreground">{scenarioTypeLabel(project.scenario_type)}</p>
         </div>
         <span
           className={cn(
@@ -184,12 +186,14 @@ function GraphCard({
             查看图谱
           </Link>
         </Button>
-        <Button asChild size="sm" variant="outline" className="h-8 rounded-md bg-card px-3 text-[12px]">
-          <Link to={`/projects/${project.id}/industry`}>
-            <Factory className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-            工业推演链路
-          </Link>
-        </Button>
+        {project.scenario_type === "industrial_delivery" ? (
+          <Button asChild size="sm" variant="outline" className="h-8 rounded-md bg-card px-3 text-[12px]">
+            <Link to={`/projects/${project.id}/industry`}>
+              <Factory className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+              工业推演链路
+            </Link>
+          </Button>
+        ) : null}
         <span className="ml-auto font-mono text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
           {graph?.stats && Object.keys(graph.stats).length > 0
             ? Object.entries(graph.stats)

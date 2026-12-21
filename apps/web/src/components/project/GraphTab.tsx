@@ -54,7 +54,11 @@ export function GraphTab({
       </Card>
       <div className="h-[clamp(420px,calc(100dvh-280px),860px)]">
         <Suspense fallback={<GraphViewFallback />}>
-          <GraphView graph={graph} onTapNode={onTapNode} />
+          <GraphView
+            graph={graph}
+            onTapNode={onTapNode}
+            hideEdgeLabels={(graph?.edges?.length ?? 0) > 80}
+          />
         </Suspense>
       </div>
       <div className="text-xs text-muted-foreground mt-3 px-1">
