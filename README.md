@@ -1,107 +1,93 @@
-# Silicon Sandbox
+# SiliconBox 硅基沙盒
 
-![Silicon Sandbox 品牌标识](silicon-sandbox-ui/src/assets/logo/SS_logo_text.png)
+面向高不确定性决策的**证据驱动情景推演与演练工作台**。SiliconBox 把材料、角色、规则、多轮互动、推演分支和报告连成一条可以回看的证据链，帮助团队在危机沟通、谈判教学和战略规划中先比较不同选择，再回到原始记录核对依据。
 
-Silicon Sandbox 是一套面向案件推理与舆情推演的分析工作台。它把材料整理、图谱抽取、角色生成、仿真推演和报告交付串成一条完整流程，让团队可以从原始材料快速进入结构化分析与情境推演。
+它不是“预测未来”的水晶球，也不是通用多 Agent 聊天平台。模型生成的内容是推演素材，不应被当作已经核实的事实；详见[升级方案](plan/siliconbox-upgrade-strategy-2026-12.md)。
 
-默认工作台是 [`silicon-sandbox-ui`](silicon-sandbox-ui/)，后端服务位于 [`apps/api`](apps/api/)。
+## 当前主线
 
-## 它能做什么
+本仓库正在以「可信优先」升级第一轮。唯一持续演进的工作台是 [`apps/web`](apps/web/)，[`silicon-sandbox-ui`](silicon-sandbox-ui/) 是历史版本，仅作对照保留。
 
-- 材料管理：创建项目，上传或导入材料，统一管理分析输入。
-- 图谱抽取：将文本转成实体、关系和时间线，并支持流式预览。
-- 角色生成：基于抽取结果初始化 Agent，用于后续多轮推演。
-- 模拟推演：围绕场景设定运行多轮仿真，观察关系变化与关键事件。
-- 报告交付：支持简版与详版两类报告，并提供报告问答与导出能力。
-
-## 两类报告
-
-- 简版报告：单次 LLM 生成，段落更少，适合快速交付、汇报或演示。
-- 详版报告：按 section 分段生成，并限制每段篇幅，适合正式分析、存档和复盘。
-
-## 适合的使用方式
-
-1. 创建项目并导入材料。
-2. 发起图谱与时间线抽取。
-3. 初始化角色并补充关键设定。
-4. 运行模拟，查看历史与演化过程。
-5. 生成报告，并通过问答继续追问结论依据。
+- **项目与材料**：创建项目、导入材料、管理场景输入。
+- **图谱与时间线**：从材料抽取实体、关系、事件与时间线。
+- **角色与仿真**：生成角色、配置场景、多轮推演并查看分支、历史和演化过程。
+- **报告与问答**：生成报告，围绕报告继续追问并导出。
+- **证据可信视图（第一轮）**：在项目详情中查看记录完整性、时间线哈希、文件哈希、模型调用、报告引用与未知项；它只检查系统内可核对的记录，不能替代对原文或外部事实的核验。
 
 ## 仓库结构
 
-- [`apps/api`](apps/api/)：主 API 与核心业务服务。
-- [`silicon-sandbox-ui`](silicon-sandbox-ui/)：推荐使用的前端工作台。
+- [`apps/api`](apps/api/)：FastAPI 主服务、业务编排与数据模型。
+- [`apps/web`](apps/web/)：React 工作台（当前主线，使用 `/api/v1`）。
 - [`sql`](sql/)：数据库初始化脚本。
-- [`api_doc/openapi.json`](api_doc/openapi.json)：接口定义导出。
-- [`plan`](plan/)：规划与补充设计文档。
+- [`plan`](plan/)：升级方案与设计文档。
+- [`docs/iterations/001-trust-first`](docs/iterations/001-trust-first/)：第一轮范围、契约、任务与验证记录。
 
-## 本地启动
+## 快速开始
 
-一键启动前后端：
-
-```bash
-./start-dev.sh
-```
-
-脚本会启动 Docker 数据库、预置内置场景、启动 FastAPI 后端和 `apps/web` 前端。默认后端为 `http://127.0.0.1:8000`，前端为 `http://localhost:3001`。
-
-### 1. 准备配置
+### 一键本地启动
 
 ```bash
 cp .env.example .env
+# 在 .env 中配置 LLM；APP_API_KEY 留空时，start-dev.sh 会为本次会话生成临时密钥
+./start-dev.sh
 ```
 
-至少需要补齐数据库连接与 LLM 相关配置。
+脚本会启动 Docker 数据库、预置内置场景、启动 API 与 `apps/web`。默认：
 
-### 2. 启动数据库
+- API：`http://127.0.0.1:8000`
+- 前端：`http://localhost:3001`
+
+脚本优先复用 shell 或根目录 `.env` 中的 `APP_API_KEY`，并将同一值注入前端构建环境；它不会把自动生成的密钥写入 `.env`。
+
+### 手动启动
+
+1. 配置 `.env`：至少填写数据库连接、LLM 配置与随机生成的 `APP_API_KEY`。
+2. 启动数据库：`docker compose up -d`。
+3. 启动后端：
+
+   ```bash
+   cd apps/api
+   pip install -r requirements.txt
+   uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+   ```
+
+4. 启动前端：
+
+   ```bash
+   cd apps/web
+   npm install
+   VITE_API_KEY=<与 APP_API_KEY 相同的值> npm run dev
+   ```
+
+手动启动前端时请设置 `VITE_API_KEY`；只启动后端时，请用 `X-API-Key` 或 `Authorization: Bearer` 调用受保护接口。
+
+### 鉴权边界
+
+除精确的 `GET/HEAD /api/v1/health` 与 CORS 预检外，API 默认拒绝匿名访问（包括 `/docs` 与 `/openapi.json`）：
+
+- 未配置 `APP_API_KEY` 时返回 `503 AUTH_NOT_CONFIGURED`，不会放行。
+- 缺少或错误的密钥返回 `401`；仅接受 `X-API-Key` 或 Bearer 头，查询参数不受理。
+- `APP_ENV=test` 仅为测试用途；不要用于部署。
+
+## 验证
 
 ```bash
-docker compose up -d
-```
-
-默认会启动 PostgreSQL 与 Neo4j。
-
-### 3. 内置场景模板（案件 / 舆情 / 世界杯叙事 / 审稿 / 三国）
-
-后端在 **首次启动** 时会自动建表并执行 `ScenarioRegistryService.bootstrap_defaults()`，把上述场景写入 `scenario_definitions` 及子资源（与「社会舆情基础模板」同一套机制）。也可在配置好 `.env` 后单独预置：
-
-```bash
+# API
 cd apps/api
-pip install -r requirements.txt
-python scripts/bootstrap_scenarios.py
-```
+.venv/bin/python -m pytest tests -q
 
-使用仓库根目录 [`start-dev.sh`](start-dev.sh) 时，在 Docker 就绪后会自动重试执行该脚本（可用 `SKIP_SCENARIO_BOOTSTRAP=1` 跳过）。
-
-### 4. 启动后端
-
-```bash
-cd apps/api
-pip install -r requirements.txt
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-```
-
-服务默认运行在 `http://127.0.0.1:8000`。
-
-### 5. 启动前端
-
-```bash
+# Web
 cd apps/web
-npm install
-npm run dev
+npm run build
+npm run lint
 ```
-
-工作台默认运行在 `http://localhost:3001`，开发环境会自动代理 `/api/v1` 到本地后端。
-
-## 产品特性
-
-- 多供应商 LLM 路由：可以按图谱、角色、仿真、报告等任务分配模型。
-- 场景控制面：支持管理角色模板、规则、交互模板与报告模板。
-- 报告问答：用户可以围绕已生成报告继续追问，而不必重新翻查全部原始过程。
-- 观测能力：记录 LLM 调用、场景错误和模拟指标，便于定位问题与复盘。
 
 ## 相关文档
 
-- [**前端工作台 `silicon-sandbox-ui`**](silicon-sandbox-ui/README.md)：技术栈、本地联调、页面与脚本文档。  
-- [**后端 `apps/api`**](apps/api/README.md)：环境、多供应商 LLM、接口与运维说明。  
-- [**OpenAPI 导出**](api_doc/openapi.json)：接口机器可读定义（可导入 Postman 等）。
+- [`apps/web/README.md`](apps/web/README.md)：前端结构、开发约定、质量关卡。
+- [`apps/api/README.md`](apps/api/README.md)：后端环境、模型路由、接口与运维。
+- [`plan/siliconbox-upgrade-strategy-2026-12.md`](plan/siliconbox-upgrade-strategy-2026-12.md)：全面升级与场景拓展方案。
+
+## 发布提醒
+
+仓库尚无明确许可证。在公开协作、商业分发或发布之前，需要先决定许可证。部署与线上差异核对见升级方案；本仓库不包含生产环境密钥或备份数据。
