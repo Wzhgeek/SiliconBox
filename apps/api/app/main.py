@@ -14,6 +14,7 @@ from app.core.exception_handlers import register_exception_handlers
 from app.core.logging_config import configure_json_logging
 from app.core.logging_config import generate_request_id
 from app.core.logging_config import request_id_ctx
+from app.core.security_headers import SecurityHeadersMiddleware
 from app.db.neo4j import close_neo4j_driver
 from app.db.neo4j import neo4j_ensure_indexes
 from app.db.session import SessionLocal
@@ -146,13 +147,18 @@ def create_app() -> FastAPI:
         version="0.0.2",
         lifespan=lifespan,
     )
-    @app.middleware("http")
-    async def add_request_id(request, call_next):
-        generate_request_id()
-        response = await call_next(request)
-        response.headers["X-Request-ID"] = request_id_ctx.get() or ""
-        return response
-
+    # Starlette wraps the *last-added* middleware outermost.  Desired request
+    # flow (outermost → innermost):
+    #
+    #   SecurityHeaders → request id → CORS → GZip → API-key auth → router
+    #
+    # - CORS must sit outside API-key auth so preflight is answered without
+    #   credentials and 401/503 responses still carry CORS headers.
+    # - SecurityHeaders must sit outside auth so auth-rejected responses also
+    #   get nosniff/DENY/no-referrer/Permissions-Policy.
+    # - The request-id middleware is registered after the three below (so it
+    #   wraps them) and SecurityHeaders is added last (outermost); this keeps
+    #   X-Request-ID on successful and auth-rejected responses alike.
     app.add_middleware(ApiKeyMiddleware)
     app.add_middleware(GZipMiddleware, minimum_size=1024)
     app.add_middleware(
@@ -162,6 +168,17 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @app.middleware("http")
+    async def add_request_id(request, call_next):
+        generate_request_id()
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = request_id_ctx.get() or ""
+        return response
+
+    # Outermost: must be added last.
+    app.add_middleware(SecurityHeadersMiddleware)
+
     app.include_router(api_router, prefix="/api/v1")
     register_exception_handlers(app)
 

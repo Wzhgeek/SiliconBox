@@ -11,6 +11,9 @@ ROOT_ENV_FILE = Path(__file__).resolve().parents[4] / ".env"
 
 class Settings(BaseSettings):
     app_name: str = "Silicon Sandbox API"
+    # TEST-ONLY: APP_ENV=test disables API-key authentication for automated
+    # tests (the explicit bypass in app.core.auth).  Never use it in a deployed
+    # environment; every other value enforces the fail-closed key boundary.
     app_env: str = "local"
     app_host: str = "0.0.0.0"
     app_port: int = 8000
@@ -65,6 +68,12 @@ class Settings(BaseSettings):
     llm_providers_json: dict[str, dict[str, Any]] = {}
     llm_task_provider_map_json: dict[str, str] = {}
     cors_allow_origins: list[str] = ["http://127.0.0.1:3000", "http://localhost:3000"]
+    # Shared API key for the protected API boundary.  Clients send it as
+    # ``X-API-Key: <key>`` or ``Authorization: Bearer <key>``; the ``api_key``
+    # query parameter is NOT accepted (URLs leak into logs/history).
+    # Missing/empty/whitespace-only => fail closed for every APP_ENV other than
+    # "test": protected requests receive 503 AUTH_NOT_CONFIGURED (never allow).
+    # Keep the value out of source control and logs; configure via environment.
     app_api_key: str | None = None
 
     sim_incremental_snapshot: bool = True
