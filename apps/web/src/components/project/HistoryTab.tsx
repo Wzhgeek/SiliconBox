@@ -7,7 +7,7 @@ import { cn, formatDate, pct, truncateText } from "@/lib/utils";
 import { Card, CardContent } from "@/components/ui/card";
 import { GraphViewFallback, AgentBehaviorExpandable, formatEdgeDisplay } from "./utils";
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "@/components/ui/resizable";
-import type { ImperativePanelHandle } from "react-resizable-panels";
+import type { PanelImperativeHandle } from "react-resizable-panels";
 import type { SimulationRun, SimulationDetailResponse, GraphData } from "@/lib/api";
 import type { EvolutionEntry } from "./constants";
 
@@ -35,7 +35,6 @@ interface HistoryTabProps {
   onSetReplayCurrentRound: (v: number | null) => void;
   onSetSimView: (v: "new" | "view" | "replay") => void;
   onSetReplayPlaying: (v: boolean) => void;
-  onRefreshSimulations: () => void;
   onOpenHistoryRun: (rid: string) => Promise<void>;
   onReplay: (rid: string) => Promise<void>;
   onDeleteRun: (rid: string) => Promise<void>;
@@ -50,9 +49,9 @@ export function HistoryTab({
   historyEditingId, historyEditingName,
   onSetHistoryEditingId, onSetHistoryEditingName, onSetReplayRound, onSetSelectedRound,
   onSetReplayCurrentRound, onSetSimView, onSetReplayPlaying,
-  onRefreshSimulations, onOpenHistoryRun, onReplay, onDeleteRun, onRenameRun, onReplayPlay,
+  onOpenHistoryRun, onReplay, onDeleteRun, onRenameRun, onReplayPlay,
 }: HistoryTabProps) {
-  const rightPanelRef = useRef<ImperativePanelHandle>(null);
+  const rightPanelRef = useRef<PanelImperativeHandle>(null);
 
   useEffect(() => {
     const panel = rightPanelRef.current;
@@ -179,13 +178,16 @@ export function HistoryTab({
             <ResizableHandle withHandle />
 
             <ResizablePanel
-              ref={rightPanelRef}
+              panelRef={rightPanelRef}
               defaultSize={35}
               minSize={15}
               collapsible
               collapsedSize={0}
-              onCollapse={() => onSetSimView("view")}
-              onExpand={() => onSetSimView("replay")}
+              onResize={() => {
+                const collapsed = rightPanelRef.current?.isCollapsed();
+                if (collapsed === true) onSetSimView("view");
+                if (collapsed === false) onSetSimView("replay");
+              }}
             >
               <div className="h-full flex flex-col">
                 <div className="px-3 py-2.5 border-b border-border flex items-center justify-between gap-2 shrink-0">

@@ -196,6 +196,106 @@ export interface SimulationRoundGraphResponse {
   metadata?: Record<string, unknown>;
 }
 
+/* ── Trust / 可信度 (iteration 01) ── */
+
+export type TrustCheckStatus = "pass" | "warn" | "fail";
+export type TrustCompletenessStatus = "traced" | "partial" | "insufficient";
+
+export interface TrustRunInfo {
+  run_name: string;
+  status: string;
+  scenario_type: string;
+  current_round: number;
+  max_rounds: number;
+  stop_reason: string | null;
+  scenario_id: string | null;
+  scenario_version_no: number | null;
+  parent_run_id: string | null;
+  based_on_branch_id: string | null;
+}
+
+export interface TrustWorldState {
+  id: string;
+  round_no: number;
+  state_hash: string | null;
+  is_checkpoint: boolean;
+}
+
+export interface TrustModelCallSummary {
+  total: number;
+  succeeded: number;
+  fallback_used: number;
+  providers: string[];
+  models: string[];
+  total_tokens: number;
+}
+
+export interface TrustReproducibility {
+  config_fingerprint: string;
+  scenario_snapshot_present: boolean;
+  world_states: TrustWorldState[];
+  model_calls: TrustModelCallSummary;
+  input_document_count: number;
+  /** 项目级上下文标记：input_document_count 是项目当前材料数，不是本次运行冻结的输入数。 */
+  input_document_scope?: "project";
+}
+
+export interface TrustReportItem {
+  id: string;
+  title: string;
+  status: string;
+  report_type: string;
+  citation_count: number;
+  event_citations_mapped: number;
+  has_generation_metrics: boolean;
+}
+
+export interface TrustBranchItem {
+  id: string;
+  branch_name: string;
+  probability_score: number | null;
+  risk_score: number | null;
+  has_evidence_reference: boolean;
+}
+
+export interface TrustCheckItem {
+  code: string;
+  label: string;
+  status: TrustCheckStatus;
+  detail: string;
+}
+
+export interface TrustGapItem {
+  code: string;
+  severity: string;
+  title: string;
+  detail: string;
+}
+
+export interface TrustCompleteness {
+  status: TrustCompletenessStatus;
+  passed: number;
+  total: number;
+  label: string;
+}
+
+export interface TrustSnapshot {
+  schema_version: string;
+  generated_at: string;
+  project_id: string;
+  run_id: string;
+  run: TrustRunInfo;
+  reproducibility: TrustReproducibility;
+  reports: TrustReportItem[];
+  branches: TrustBranchItem[];
+  event_count: number;
+  timeline_event_ids: string[];
+  checks: TrustCheckItem[];
+  gaps: TrustGapItem[];
+  completeness: TrustCompleteness;
+  disclaimer: string;
+}
+
 export interface BranchItem {
   id: string; project_id: string; run_id: string;
   parent_branch_id: string | null; branch_name: string;
@@ -592,6 +692,8 @@ export const api = {
       elapsed_ms?: number | null;
     }>(`/projects/${pid}/simulations`, { method: "POST", body: JSON.stringify(d) }),
   getSimulation: (pid: string, rid: string) => request<SimulationDetailResponse>(`/projects/${pid}/simulations/${rid}`),
+  getRunTrust: (pid: string, rid: string) =>
+    request<TrustSnapshot>(`/projects/${pid}/simulations/${rid}/trust`),
   listSimulationRounds: (pid: string, rid: string) =>
     request<{ rounds: unknown[] }>(`/projects/${pid}/simulations/${rid}/rounds`),
   getSimulationRound: (pid: string, rid: string, round: number) =>

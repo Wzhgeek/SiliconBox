@@ -1,6 +1,6 @@
 // Author: Zihan Wang
 // <wangzh011031@163.com>
-import { Loader2 } from "lucide-react";
+import { Loader2, ShieldCheck } from "lucide-react";
 import { useParams } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -16,6 +16,7 @@ import { AgentsTab } from "@/components/project/AgentsTab";
 import { EvolutionTab } from "@/components/project/EvolutionTab";
 import { ReportsTab } from "@/components/project/ReportsTab";
 import { HistoryTab } from "@/components/project/HistoryTab";
+import { TrustTab } from "@/components/project/TrustTab";
 import { PromoteModal } from "@/components/project/PromoteModal";
 
 export default function ProjectDetailPage() {
@@ -41,6 +42,10 @@ export default function ProjectDetailPage() {
         <Tabs value={ctx.activeTab} onValueChange={ctx.setActiveTab} className="flex-1 flex flex-col overflow-hidden">
             <TabsList className="rounded-none border-b border-border bg-transparent px-6 h-9 justify-start gap-0 overflow-x-auto overflow-y-hidden flex-nowrap whitespace-nowrap w-full">
               <TabsTrigger value="overview" className="text-xs data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-b-2 data-[state=active]:border-emerald-500 rounded-none">概览</TabsTrigger>
+              <TabsTrigger value="trust" className="text-xs gap-1.5 data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-b-2 data-[state=active]:border-emerald-500 rounded-none">
+                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                可信度
+              </TabsTrigger>
               {(ctx.graph != null || ctx.steps.extract.status === "loading") && (
                 <TabsTrigger value="graph" className="text-xs data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-b-2 data-[state=active]:border-emerald-500 rounded-none">图谱</TabsTrigger>
               )}
@@ -76,6 +81,8 @@ export default function ProjectDetailPage() {
                     onDeleteDocument={ctx.handleDeleteDocument}
                   />
                 )}
+
+                {ctx.activeTab === "trust" && <TrustTab pid={pid} />}
 
                 {ctx.activeTab === "graph" && (
                   <GraphTab
@@ -185,7 +192,6 @@ export default function ProjectDetailPage() {
                     onSetReplayCurrentRound={ctx.setReplayCurrentRound}
                     onSetSimView={ctx.setSimView}
                     onSetReplayPlaying={ctx.setReplayPlaying}
-                    onRefreshSimulations={() => queryClient.invalidateQueries({ queryKey: queryKeys.simulationRuns.all(pid) })}
                     onOpenHistoryRun={ctx.handleOpenHistoryRun}
                     onReplay={ctx.handleReplay}
                     onDeleteRun={ctx.handleDeleteRun}
