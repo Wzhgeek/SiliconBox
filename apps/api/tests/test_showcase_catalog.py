@@ -96,3 +96,4 @@ def test_showcase_label_expansion_stays_unique() -> None:
     assert max(labels.values()) == 1, [name for name, count in labels.items() if count > 1][:10]
     assert all(isinstance(node, Entity) for node in rowset["entities"])
     assert all(isinstance(edge, Relationship) for edge in rowset["relationships"])
+    assert rowset["project"].status == "ready"

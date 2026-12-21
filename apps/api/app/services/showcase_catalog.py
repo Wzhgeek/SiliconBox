@@ -457,7 +457,9 @@ def build_showcase_case(case: ShowcaseCase, *, now: datetime | None = None) -> d
         code=f"CASE-{case.level}",
         name=f"{case.level} · {case.name}",
         scenario_type=SHOWCASE_SCENARIO_TYPE,
-        status="completed",
+        # "ready" is accepted both by the current schema and by older preview
+        # databases that still carry the legacy projects_status_check constraint.
+        status="ready",
         description=f"{case.domain}｜{case.summary} 图谱规模：{case.node_count} 个节点 / {case.edge_count} 条关系。",
         demo_dataset_code=f"showcase-{case.level.lower()}",
         created_by=SHOWCASE_CREATED_BY,
