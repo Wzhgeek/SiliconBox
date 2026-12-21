@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
+import { scenarioBlurb } from "@/lib/scenario-blurbs";
 import { toast } from "sonner";
 import { createPortal } from "react-dom";
 import { confirm as confirmDialog } from "@/lib/confirm";
@@ -688,11 +689,16 @@ export default function ScenariosPage() {
   };
 
   return (
-    <div className="p-6 max-w-5xl mx-auto">
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h1 className="text-xl font-semibold">场景管理</h1>
-          <p className="text-sm text-muted-foreground mt-1">定义仿真场景的角色、规则、交互和报告模板</p>
+    <div className="min-h-full bg-blueprint">
+      <div className="mx-auto w-full max-w-[1320px] px-5 pb-14 pt-6 sm:px-8 lg:px-10 lg:pt-8">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between mb-7">
+        <div className="min-w-0">
+          <p className="bp-kicker flex items-center gap-2">
+            <span aria-hidden="true" className="h-px w-5 bg-primary" />
+            Scenarios · 场景库
+          </p>
+          <h1 className="mt-2 text-[28px] font-semibold leading-tight tracking-[-0.01em] sm:text-[32px]">场景库</h1>
+          <p className="text-[14px] leading-relaxed text-muted-foreground mt-2 max-w-2xl">管理可复用的推演场景：定义角色、规则、交互与报告模板，新项目可直接套用，也支持导出、校验与版本化维护。</p>
         </div>
         <div className="flex items-center gap-2">
           <Button
@@ -1128,7 +1134,7 @@ export default function ScenariosPage() {
                     </Badge>
                     <span className="text-[10px] text-muted-foreground font-mono shrink-0">v{s.version_no}</span>
                   </div>
-                  {s.description && <p className="text-xs text-muted-foreground">{s.description}</p>}
+                  <p className="text-xs text-muted-foreground">{scenarioBlurb(s.scenario_type, s.description)}</p>
                   <div className="text-[10px] text-muted-foreground mt-1 font-mono">{formatDate(s.updated_at)}</div>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
@@ -1292,6 +1298,7 @@ export default function ScenariosPage() {
         , document.body
         )
         }
+      </div>
     </div>
   );
 }

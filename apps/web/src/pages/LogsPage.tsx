@@ -134,7 +134,7 @@ export default function LogsPage() {
             日志
           </h1>
           <p className="text-sm text-muted-foreground mt-1 max-w-2xl leading-relaxed">
-            <span className="text-foreground/90">数据来源：服务端数据库中的 LLM 调用审计表（每次推理写入一条，非前端模拟）。</span>
+            <span className="text-foreground/90">数据来源：服务端数据库中的 LLM 调用审计表，每次推理写入一条，可按时间与项目回看。</span>
             本页会将最近 N 条合并写入浏览器本地缓存，刷新后仍可快速看到上次拉取结果；开启「自动刷新」后与数据库保持轮询同步。
           </p>
         </div>

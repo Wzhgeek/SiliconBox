@@ -21,10 +21,13 @@ from app.schemas.industry import IndustryDecisionCreate
 from app.schemas.industry import IndustryDraftCreate
 from app.schemas.industry import IndustryDraftUpdate
 from app.schemas.industry import IndustryFreezeRequest
+from app.schemas.industry import IndustryGraphSeedResponse
 from app.schemas.industry import IndustryOutcomeCreate
 from app.schemas.industry import IndustryReportCreate
 from app.schemas.industry import IndustryReviewCreate
+from app.services.industry import hb01_graph_seed
 from app.services.industry import service
+
 
 def _require_enabled() -> None:
     if not settings.industry_module_enabled:
@@ -191,3 +194,13 @@ def download_report(project_id: uuid.UUID, report_id: uuid.UUID, format: str = Q
 def get_audit(project_id: uuid.UUID, db: Session = Depends(get_db)) -> ApiResponse[list[dict[str, Any]]]:
     service._require_project(db, project_id)
     return ApiResponse(data=[service.audit_out(item) for item in repo.list_audit(db, project_id, 200)])
+
+
+@router.post("/hb01/graph", response_model=ApiResponse[IndustryGraphSeedResponse])
+def seed_hb01_graph(
+    project_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> ApiResponse[IndustryGraphSeedResponse]:
+    """Idempotently seed the five packaged HB-01 evidence docs + decision graph."""
+    service._require_project(db, project_id)
+    return ApiResponse(data=hb01_graph_seed.seed_hb01_graph(db, project_id))

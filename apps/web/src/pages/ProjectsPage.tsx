@@ -430,19 +430,19 @@ export default function ProjectsPage() {
   ];
 
   return (
-    <div className="mx-auto w-full max-w-[1200px] px-5 py-7 sm:px-8 sm:py-9 lg:px-10 lg:py-10">
+    <div className="mx-auto min-h-full w-full max-w-[1320px] bg-blueprint px-5 pb-14 pt-6 sm:px-8 lg:px-10 lg:pt-8">
       {/* ── Page header ─────────────────────────────────────────────────── */}
       <header className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
-          <p className="editorial-kicker flex items-center gap-2.5">
-            <span aria-hidden="true" className="h-px w-6 bg-brand" />
-            Projects · 推演档案
+          <p className="bp-kicker flex items-center gap-2.5">
+            <span aria-hidden="true" className="h-px w-5 bg-primary" />
+            Projects · 项目总览
           </p>
-          <h1 className="mt-3 font-serif text-[32px] font-semibold leading-[1.15] tracking-[-0.02em] sm:text-[38px]">
-            项目
+          <h1 className="mt-2 text-[28px] font-semibold leading-tight tracking-[-0.01em] sm:text-[32px]">
+            项目总览
           </h1>
-          <p className="mt-2 max-w-xl text-[13.5px] leading-relaxed text-muted-foreground">
-            管理你的仿真推演项目。每个项目保留自己的材料、角色、分支与报告。
+          <p className="mt-2 max-w-xl text-[14px] leading-relaxed text-muted-foreground">
+            管理你的推演项目。每个项目保留自己的材料、角色、分支与报告，随时回到任意一次推演。
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -471,10 +471,10 @@ export default function ProjectsPage() {
       <dl className="mt-8 grid grid-cols-2 gap-px overflow-hidden rounded-md border border-border bg-border lg:grid-cols-4">
         {statCells.map((cell) => (
           <div key={cell.label} className="min-w-0 bg-card px-4 py-4 sm:px-5">
-            <dt className="editorial-kicker">{cell.label}</dt>
+            <dt className="text-[11.5px] text-muted-foreground">{cell.label}</dt>
             <dd
               className={cn(
-                "mt-2 truncate font-mono leading-none tracking-[-0.02em] tabular-nums text-foreground",
+                "bp-num mt-2 truncate leading-none tracking-[-0.01em] text-foreground",
                 cell.isDate
                   ? "text-[16px] sm:text-[21px]"
                   : "text-[24px]"
@@ -701,11 +701,11 @@ export default function ProjectsPage() {
                 <AlertTriangle className="h-[18px] w-[18px]" aria-hidden="true" />
               </span>
               <div className="min-w-0 flex-1">
-                <h2 className="font-serif text-[22px] leading-tight tracking-[-0.01em]">
-                  项目列表没有加载出来。
+                <h2 className="text-[20px] font-semibold leading-tight tracking-[-0.01em]">
+                  项目列表没有加载出来
                 </h2>
-                <p className="mt-2 text-[13.5px] leading-[1.85] text-muted-foreground">
-                  可能是后端暂时不可用，或者这次请求失败了。错误原因如下，你可以直接重试。
+                <p className="mt-2 text-[13.5px] leading-relaxed text-muted-foreground">
+                  请检查连接后重试；下方为本次请求返回的原因。
                 </p>
                 <p className="mt-3 break-words rounded-[3px] border border-border bg-background/60 px-3 py-2 font-mono text-[11px] leading-relaxed text-muted-foreground">
                   {errorMessage}
@@ -742,8 +742,8 @@ export default function ProjectsPage() {
               <span className="inline-flex h-12 w-12 items-center justify-center rounded-[3px] border border-border bg-card text-brand">
                 <FolderPlus className="h-5 w-5" aria-hidden="true" />
               </span>
-              <h2 className="mt-5 font-serif text-[26px] leading-tight tracking-[-0.015em]">
-                还没有项目。
+              <h2 className="mt-5 text-[22px] font-semibold leading-tight tracking-[-0.01em]">
+                还没有项目
               </h2>
               <p className="mt-3 text-[13.5px] leading-[1.9] text-muted-foreground">
                 新建第一个项目，放入手头的材料，再选择最接近的场景模板。推演的每一步都会留在记录里。
@@ -771,8 +771,8 @@ export default function ProjectsPage() {
             <span className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-[3px] border border-border bg-card text-muted-foreground">
               <SearchX className="h-5 w-5" aria-hidden="true" />
             </span>
-            <h2 className="mt-5 font-serif text-[24px] leading-tight tracking-[-0.015em]">
-              没有符合条件的项目。
+            <h2 className="mt-5 text-[20px] font-semibold leading-tight tracking-[-0.01em]">
+              没有符合条件的项目
             </h2>
             <p className="mx-auto mt-2 max-w-md text-[13px] leading-[1.85] text-muted-foreground">
               换个关键词，或者放宽场景与状态筛选。当前共 {projects.length}{" "}
@@ -836,7 +836,7 @@ export default function ProjectsPage() {
                     {typeLabel}
                   </p>
 
-                  <h2 className="mt-2 line-clamp-2 break-words font-serif text-[22px] font-semibold leading-[1.3] tracking-[-0.01em] text-foreground">
+                  <h2 className="mt-2 line-clamp-2 break-words text-[22px] font-semibold leading-[1.3] tracking-[-0.01em] text-foreground">
                     <Link
                       to={`/projects/${p.id}`}
                       className="rounded-sm after:absolute after:inset-0 after:rounded-md focus-visible:outline-none focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-ring"
@@ -899,9 +899,9 @@ export default function ProjectsPage() {
       <Dialog open={open} onOpenChange={handleOpenChange}>
         <DialogContent className="max-w-[480px] gap-0 overflow-hidden rounded-lg border-border bg-card p-0 shadow-instrument sm:rounded-lg">
           <div className="border-b border-border bg-background/40 px-6 pb-5 pt-6">
-            <p className="editorial-kicker">New project</p>
+            <p className="bp-kicker">New project</p>
             <DialogHeader className="mt-2 space-y-0 text-left">
-              <DialogTitle className="pr-6 font-serif text-[24px] font-semibold leading-tight tracking-[-0.015em]">
+              <DialogTitle className="pr-6 text-[24px] font-semibold leading-tight tracking-[-0.015em]">
                 创建新项目
               </DialogTitle>
               <DialogDescription className="mt-2 text-[13px] leading-relaxed text-muted-foreground">

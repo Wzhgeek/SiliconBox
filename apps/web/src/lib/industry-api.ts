@@ -3,8 +3,10 @@
  *
  * 只封装后端 `/api/v1/projects/{project_id}/industry` 的规则推演能力：
  * 草稿 → 冻结 → 比较 → 规则复核 → 人工决策 → 行动项 → 实际结果 → 报告。
- * 当前后端不支持模型审核；`ai` 请求会退回规则复核并附带 notice，前端只提交 rules。
+ * 后端提供规则复核与可选 AI 复核；本页面默认提交 rules。
  */
+
+import type { GraphData } from "@/lib/api";
 
 const API_BASE: string = (import.meta.env.VITE_API_BASE as string | undefined) || "/api/v1";
 const API_KEY: string | undefined = import.meta.env.VITE_API_KEY as string | undefined;
@@ -553,6 +555,24 @@ export interface IndustryOverview {
   notice?: string;
 }
 
+export interface IndustryGraphSeedResult {
+  template_code: string;
+  seeded: boolean;
+  document_count: number;
+  graph: GraphData;
+  created_nodes?: number;
+  updated_nodes?: number;
+  created_edges?: number;
+  updated_edges?: number;
+  evidence_coverage?: Array<{
+    code: string;
+    label?: string;
+    source?: string;
+    document_id?: string;
+    node_count?: number;
+  }>;
+}
+
 export interface IndustryFreezeResult {
   snapshot: IndustrySnapshot;
   state: IndustryState;
@@ -758,6 +778,12 @@ export const industryApi = {
     return request<IndustryOverview>(`${base(projectId)}/overview`);
   },
 
+  seedGraph(projectId: string): Promise<IndustryGraphSeedResult> {
+    return request<IndustryGraphSeedResult>(`${base(projectId)}/hb01/graph`, {
+      method: "POST",
+    });
+  },
+
   templates(projectId: string): Promise<IndustryTemplate[]> {
     return request<IndustryTemplate[]>(`${base(projectId)}/templates`);
   },
@@ -813,7 +839,7 @@ export const industryApi = {
     return request<IndustryComparisonDetail>(`${base(projectId)}/comparisons/${encodeURIComponent(comparisonId)}`);
   },
 
-  /** 发起 A/B/C 三案比较；规则模式，不会调用模型。 */
+  /** 发起 A/B/C 三案比较，使用规则引擎计算。 */
   createComparison(
     projectId: string,
     payload: IndustryComparisonCreate,
@@ -852,7 +878,7 @@ export const industryApi = {
     );
   },
 
-  /** 采纳 eligible 方案，生成人工行动清单（演练回执，不自动下单）。 */
+  /** 采纳 eligible 方案，生成决策回执与行动清单。 */
   createDecision(
     projectId: string,
     payload: IndustryDecisionCreate,

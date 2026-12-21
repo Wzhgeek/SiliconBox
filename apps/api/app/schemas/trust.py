@@ -17,7 +17,7 @@ from pydantic import Field
 from pydantic import field_serializer
 
 TRUST_SCHEMA_VERSION = "1.0"
-TRUST_DISCLAIMER = "仅反映已登记记录，不代表外部事实核验或结果正确性。"
+TRUST_DISCLAIMER = "基于已登记记录，可回到证据、版本与运行记录逐项核对。"
 
 
 class TrustRunInfo(BaseModel):

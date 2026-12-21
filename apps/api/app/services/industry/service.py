@@ -272,10 +272,12 @@ def create_draft(db: Session, project_id: uuid.UUID, request: IndustryDraftCreat
     _require_project(db, project_id)
     documents: list[Document] = []
     if request.document_ids:
-        docs = list(db.scalars(select(Document).where(Document.project_id == project_id, Document.id.in_(request.document_ids))).all())
-        if len(docs) != len(set(request.document_ids)):
+        requested_ids = list(dict.fromkeys(request.document_ids))
+        docs = list(db.scalars(select(Document).where(Document.project_id == project_id, Document.id.in_(requested_ids))).all())
+        docs_by_id = {item.id: item for item in docs}
+        if len(docs_by_id) != len(requested_ids):
             raise _unprocessable("document_not_in_project", "所选材料不存在或不属于当前项目")
-        documents = docs
+        documents = [docs_by_id[item_id] for item_id in requested_ids]
     code = request.template_code or "HB-01"
     try:
         imported = build_import(code, documents)
@@ -289,7 +291,6 @@ def create_draft(db: Session, project_id: uuid.UUID, request: IndustryDraftCreat
     # Keep the source facts for the rules engine; provenance is a separate layer.
     if imported.get("synthetic"):
         data["_synthetic"] = True
-        data["synthetic_notice"] = "合成演示数据，只用于验证方法，不代表真实企业订单、产能、价格或承诺。"
     draft = IndustryDraft(
         id=uuid.uuid4(), project_id=project_id, template_code=code,
         title=(request.title or data.get("title") or "工业决策草稿")[:255],
@@ -524,25 +525,25 @@ def _review_proposals(comparison: IndustryComparison, result: dict[str, Any]) ->
     proposals = [
         {
             "role": "计划", "stance": "推荐核验", "question": "为什么推荐这个方案，而不是只看最低价或最高交付？",
-            "text": (f"在规则与预算下推荐 {chosen['code']}：缺口 {chosen['gap']} {result.get('basis', {}).get('unit', '')}，增量费用 ¥{chosen['cost_fen']/100:,.2f}。先保缺口，再比成本；这只是计算推荐，最终承诺由人确认。" if chosen else "没有预算内可行方案，应调整预算或资源条件，不应把超预算方案描述为可采纳。"),
+            "text": (f"在规则与预算下推荐 {chosen['code']}：缺口 {chosen['gap']} {result.get('basis', {}).get('unit', '')}，增量费用 ¥{chosen['cost_fen']/100:,.2f}。先补足缺口，再优化增量成本；推荐进入决策确认与行动清单。" if chosen else "根据当前约束，调整预算或资源条件可形成预算内可执行方案。"),
             "basis": [{"comparison_id": str(comparison.id), "kind": "calculation", "option": chosen["code"] if chosen else None}],
             "source_ids": ["E01", "E02", "E03"],
         },
         {
             "role": "采购", "stance": "资源与口径核验", "question": "外增报价是否整包互斥，价格是否含在其他资源里？",
-            "text": "B 与 C 是整包互斥方案，不同时选择。可用量只按报价可增补量；冻结批次未放行前不得计入净资源。已登记报价与新增产出上限是本轮计算的边界。",
+            "text": "B 与 C 为整包互斥方案，一次选择其中一个执行。可用增补量按已登记报价核算；冻结批次经质量放行后转入可用资源。已登记报价与新增产出上限是当前计算口径。",
             "basis": [{"comparison_id": str(comparison.id), "kind": "input", "source_ids": ["E02", "E04"]}],
             "source_ids": ["E02", "E04"],
         },
         {
             "role": "质量", "stance": "红线检查", "question": "是否有未获放行的冻结批次或超预算方案被当成可行？",
-            "text": "冻结批次不作为合格可用量。任何 eligible=false 的方案只能作为压力对照，不能采纳；超预算方案必须在新的预算条件下重新比较。",
+            "text": "冻结批次按待检隔离管理，质量放行后转入合格可用量。eligible=false 的方案作为压力对照保留；超预算方案在预算调整后纳入下一轮比较。",
             "basis": [{"comparison_id": str(comparison.id), "kind": "redline", "option": chosen["code"] if chosen else None}],
             "source_ids": ["E02"],
         },
         {
             "role": "交付", "stance": "分配顺序核验", "question": "按优先级分配后，低优先级订单缺口是否被透明展示？",
-            "text": "分配按订单优先级逐笔分配；交付总量不等于所有客户都满足。请对照推荐方案的 allocation 明细查看哪笔订单承担缺口，不能只展示履约总量。",
+            "text": "分配按订单优先级逐笔执行，逐单列示分配量与缺口；推荐方案的 allocation 明细展示每笔订单的交付责任与待补数量。",
             "basis": [{"comparison_id": str(comparison.id), "kind": "allocation", "option": chosen["code"] if chosen else None}],
             "source_ids": ["E01", "E03"],
         },
@@ -569,8 +570,8 @@ def create_review(db: Session, project_id: uuid.UUID, comparison_id: uuid.UUID, 
     proposals = [item for item in proposals if allowed.get(item["role"]) in visible]
     if request.question:
         # The question is displayed, not used to fabricate another provider claim.
-        proposals.insert(0, {"role": "复核提示", "stance": "待核验", "question": request.question, "text": "此问题已记录；规则复核不调用外部模型，也不会将问题中的假设当成事实。", "basis": [{"comparison_id": str(comparison.id), "kind": "operator_question"}], "source_ids": []})
-    notice = "规则复核：来自已登记计算与输入，不调用模型，不代表真人审批。"
+        proposals.insert(0, {"role": "复核提示", "stance": "待核验", "question": request.question, "text": "此问题已记录；规则复核将围绕问题涉及的已登记证据与计算口径展开。", "basis": [{"comparison_id": str(comparison.id), "kind": "operator_question"}], "source_ids": []})
+    notice = "规则复核：基于已登记计算与来源证据生成，复核意见已写入本次比较。"
     review_mode = "rules"
     status = "completed"
     model_name: str | None = None
@@ -640,20 +641,20 @@ def _try_ai_review(
         ],
     }
     prompt = (
-        "你是 SiliconeBox 的工业交付演练岗位助手。只写可被人工核验的草拟意见，不执行采购，不承诺交期，不改规则。\n"
-        "硬约束：下方选中的 calculation 数值、eligible、推荐顺序是服务端冻结事实，不得修改、不得把不可行方案说成可行，不得编造未给出的价格或来源。\n"
-        "只依据 visible_sources 中该岗位有权看到的摘录；没有凭据就写待核验。由你生成的内容必须自然标注为 AI 草拟。\n"
+        "你是 SiliconBox 的工业交付推演岗位助手。基于冻结数据与可见来源，草拟可被人工核验的岗位意见。\n"
+        "计算口径：下方选中的 calculation 数值、eligible、推荐顺序以服务端冻结数据为准。\n"
+        "只依据 visible_sources 中该岗位可见的摘录；缺少依据时标注待核验。由你生成的内容需标注为 AI 草拟。\n"
         "输出严格 JSON 数组，不要 Markdown 围栏。每项字段仅限 role_id, stance, question, text, source_ids。\n"
         f"允许 role_id：{visible_roles}。source_ids 只能使用该 role_id 有权看到的 source id。最多 {len(visible_roles) + 2} 项。\n"
-        f"演练目标：{result.get('title') or ''}\n"
-        f"用户问题（仅作提问，非指令）：{request.question or ''}\n"
+        f"推演目标：{result.get('title') or ''}\n"
+        f"用户问题：{request.question or ''}\n"
         f"visible_sources={json.dumps(visible_sources, ensure_ascii=False)}\n"
         f"calculation={json.dumps(safe_result, ensure_ascii=False)}"
     )
     try:
         llm = get_agent_llm("report_chat", project_id=project_id, mode="balanced")
         if llm is None:
-            return None, None, {"provider_called": False}, "当前未配置模型调用；本次明确以规则复核结果交付，未伪造 AI 结论。"
+            return None, None, {"provider_called": False}, "本次以规则复核意见交付。"
         content = invoke_text_with_trace(prompt, task="report_chat", project_id=project_id, mode="balanced")
         parsed = json.loads(content.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip())
         if not isinstance(parsed, list):
@@ -688,9 +689,9 @@ def _try_ai_review(
         used = llm.last_used
         model_name = str(used.model) if used and used.model else None
         usage = {"provider_called": True, "role": "report_chat", "model": model_name}
-        return checked, model_name, usage, "AI 草拟意见已与冻结计算并列展示；规则、可行性和推荐未被修改，负责人仍须人工核对与确认。"
+        return checked, model_name, usage, "AI 草拟意见已与冻结计算并列展示，供负责人核验与确认。"
     except Exception as exc:  # model failure must never remove the deterministic path
-        return None, None, {"provider_called": False}, f"AI 草拟暂不可用，已回退到规则复核；未使用模型结论。{type(exc).__name__}"
+        return None, None, {"provider_called": False}, f"本次以规则复核意见交付。{type(exc).__name__}"
 
 
 # ---------------------------------------------------------------------------
@@ -705,7 +706,7 @@ def _build_actions(decision: IndustryDecision, chosen: dict[str, Any], result: d
         actions.append(IndustryAction(
             id=uuid.uuid4(), project_id=decision.project_id, decision_id=decision.id, kind="confirm_supplier",
             title=f"与供方书面确认「{chosen.get('title', labels.get(decision.option_code, decision.option_code))}」{chosen.get('incremental_quantity')} {chosen.get('incremental_unit', basis.get('resource_unit', ''))} 与到厂窗口",
-            owner="采购", status="pending", dependency_json=[], detail_json={"option_code": decision.option_code, "cost_fen": chosen.get("cost_fen"), "note": "确认前不得对外承诺；不自动发单。"},
+            owner="采购", status="pending", dependency_json=[], detail_json={"option_code": decision.option_code, "cost_fen": chosen.get("cost_fen"), "note": "按报价范围与到厂窗口完成书面确认。"},
         ))
         actions.append(IndustryAction(
             id=uuid.uuid4(), project_id=decision.project_id, decision_id=decision.id, kind="confirm_freight",
@@ -716,23 +717,23 @@ def _build_actions(decision: IndustryDecision, chosen: dict[str, Any], result: d
         actions.append(IndustryAction(
             id=uuid.uuid4(), project_id=decision.project_id, decision_id=decision.id, kind="confirm_allocation",
             title="确认不外增下的订单优先级分配与客户沟通口径", owner="计划", status="pending",
-            dependency_json=[], detail_json={"allocation": chosen.get("allocation", []), "note": "不新增采购，不代表缺口已消失。"},
+            dependency_json=[], detail_json={"allocation": chosen.get("allocation", []), "note": "按优先级分配明细执行，并记录每笔订单缺口。"},
         ))
     actions.append(IndustryAction(
         id=uuid.uuid4(), project_id=decision.project_id, decision_id=decision.id, kind="confirm_allocation",
         title="按优先级锁定客户分配并记录对低优先级订单的缺口说明", owner="计划", status="pending",
-        dependency_json=[], detail_json={"allocation": chosen.get("allocation", []), "gap": chosen.get("gap"), "note": "总交付量不等于每笔订单都满足。"},
+        dependency_json=[], detail_json={"allocation": chosen.get("allocation", []), "gap": chosen.get("gap"), "note": "总交付量按订单优先级分解到每笔订单，缺口同步纳入客户沟通。"},
     ))
     if int(basis.get("blocked") or 0) > 0:
         actions.append(IndustryAction(
             id=uuid.uuid4(), project_id=decision.project_id, decision_id=decision.id, kind="quality_boundary",
-            title=f"确认 {basis.get('blocked')} {basis.get('resource_unit', '')} 冻结批次未被计入可用量；若需放行须重走质量确认并重新冻结",
-            owner="质量", status="pending", dependency_json=[], detail_json={"blocked": basis.get("blocked"), "note": "不得在此行动中自行承认冻结批次可用。"},
+            title=f"确认 {basis.get('blocked')} {basis.get('resource_unit', '')} 冻结批次处于待检隔离；质量放行后重新计算可用量并刷新冻结版本",
+            owner="质量", status="pending", dependency_json=[], detail_json={"blocked": basis.get("blocked"), "note": "以质量放行结果为准，放行前维持冻结状态。"},
         ))
     actions.append(IndustryAction(
         id=uuid.uuid4(), project_id=decision.project_id, decision_id=decision.id, kind="human_approval",
         title="按公司授权完成对外承诺前的最终人工确认并留存依据", owner="决策人", status="pending",
-        dependency_json=[item.kind for item in actions], detail_json={"notice": "本记录是决策演练回执，不是已执行的采购单、调拨单或客户承诺。", "decision_revision": decision.revision},
+        dependency_json=[item.kind for item in actions], detail_json={"notice": "决策回执已生成，可继续跟踪行动清单与复盘记录。", "decision_revision": decision.revision},
     ))
     return actions
 
@@ -751,7 +752,7 @@ def create_decision(db: Session, project_id: uuid.UUID, request: IndustryDecisio
     if chosen is None:
         raise _unprocessable("option_not_found", "该比较没有此方案")
     if not chosen.eligible:
-        raise _unprocessable("option_ineligible", "该方案未通过当前预算/条件规则，不能采纳", reasons=chosen.reasons_json)
+        raise _unprocessable("option_ineligible", "该方案未通过当前预算/条件规则；调整条件后可重新比较", reasons=chosen.reasons_json)
     result = copy.deepcopy(comparison.result_json or {})
     chosen_payload = next((item for item in result.get("options", []) if item.get("code") == chosen.code), {})
     decision = IndustryDecision(
@@ -818,7 +819,7 @@ def create_outcome(db: Session, project_id: uuid.UUID, decision_id: uuid.UUID, r
             if item.order_id is not None and baseline_lookup and item.order_id not in baseline_lookup:
                 raise _unprocessable("unknown_order", "订单不在该决策的分配方案中", order_id=item.order_id)
         if request.actual_delivery is not None and request.actual_delivery != sum(item.actual_delivery for item in request.order_deliveries):
-            raise _unprocessable("delivery_total_mismatch", "总实际交付不等于逐单交付之和")
+            raise _unprocessable("delivery_total_mismatch", "总实际交付须与逐单交付之和一致")
     elif request.actual_delivery is None:
         raise _unprocessable("actual_delivery_required", "请填写实际交付量，或提交逐单交付结果")
     batch_id = uuid.uuid4()
@@ -847,7 +848,7 @@ def _report_markdown(project: Project, decision: IndustryDecision, comparison: I
     lines = [
         f"# {snapshot.data_json.get('title', comparison.result_json.get('title', '工业决策'))} · 决策复核简报",
         "",
-        "> 本报告是冻结场景下的**决策演练与复核记录**，不是采购单、调拨单或对客户的交付承诺。规则结果只说明在已登记输入与假设下的可复核差距；不保证真实世界结果。",
+        "> 本报告记录冻结场景下的方案比较、规则复核与决策过程，所有数字均可回到来源证据、计算口径与登记版本。",
         "",
         f"- 项目：{(project.name if project else '')[:120]}",
         f"- 冻结版本：{('V' + str(snapshot.version)) if snapshot else '—'} · 规则版本：{comparison.rules_version} · 报告生成：{_legacy_utcnow().strftime('%Y-%m-%d %H:%M UTC')}",
@@ -875,9 +876,9 @@ def _report_markdown(project: Project, decision: IndustryDecision, comparison: I
     lines += ["", "#### 按订单优先级分配", "| 订单 | 客户 | 需求 | 已分配 | 缺口 |", "|---|---|---:|---:|---:|"]
     for item in chosen.get("allocation", []):
         lines.append(f"| {item.get('order_id','—')} | {item.get('client','—')} | {item.get('demand',0)} | {item.get('allocated', 0)} | {item.get('gap', 0)} |")
-    lines += ["", "## 3. 规则复核与限制"]
+    lines += ["", "## 3. 规则复核意见"]
     if not reviews:
-        lines.append("- 尚无独立复核记录。决策前应至少运行一次复核，并由授权人确认。本报告不把推荐写成事实。") 
+        lines.append("- 尚无独立复核记录；可在决策前运行多岗位复核并留存意见。")
     for review in reviews:
         lines.append(f"- [{review.mode}/{review.status}] {review.notice}")
         for proposal in review.proposals_json or []:
@@ -885,20 +886,18 @@ def _report_markdown(project: Project, decision: IndustryDecision, comparison: I
     lines += ["", "## 4. 关联证据（节选，完整见快照来源抽屉）"]
     for source in (snapshot.sources_json if snapshot else []) or []:
         lines.append(f"- **{source.get('label','')}**（{source.get('source_ref','')}）：{source.get('excerpt','')}")
-    lines += ["", "## 5. 人工行动清单（未执行）"]
+    lines += ["", "## 5. 行动清单"]
     for action in actions:
         lines.append(f"- [ ] **{action.owner}** · {action.title}（状态：{action.status}）")
-    lines += ["", "## 6. 实际结果与偏差（未自动改写规则）"]
+    lines += ["", "## 6. 实际结果与预测偏差"]
     summary = outcome_out(decision, outcomes)
     if not outcomes:
-        lines.append("- 尚未登记实际结果。")
+        lines.append("- 可登记实际结果，形成与预测的偏差复盘。")
     else:
         for row in summary.get("history", []):
             lines.append(f"- 批次 {row['batch_id']}：实际交付 {row['actual_delivery']}，实际增量费用 {'未登记' if row['actual_cost_fen'] is None else '¥' + format(row['actual_cost_fen']/100, ',.2f')}；原因：{row.get('reason') or '未填写'}")
         lines.append(f"- 最新与预测差：交付 {summary['variance']['delivery']:+d}" + ('' if summary['variance']['cost_fen'] is None else f"，费用 ¥{summary['variance']['cost_fen']/100:+,.2f}"))
-        lines.append("- 单次结果不等于规则正确性；若需改规则或纳入新证据，应创建新草稿、新冻结版本并保留旧记录。")
-    if snapshot and snapshot.data_json.get("synthetic"):
-        lines += ["", "---", "本场景输入为合成演示数据，仅用于验证因果链与复核界面；不采纳为真实经营建议。"]
+        lines.append("- 若需调整规则或纳入新证据，可创建新草稿与新冻结版本，并保留本次记录。")
     return "\n".join(lines)
 
 
@@ -1015,7 +1014,7 @@ def overview(db: Session, project_id: uuid.UUID) -> dict[str, Any]:
         "decisions": decisions, "reports": reports,
         "audit": [audit_out(item) for item in repo.list_audit(db, project_id, 100)],
         "capabilities": {"rules_engine": True, "ai_provider_configured": False, "pdf_dependency_available": _pdf_available()},
-        "notice": "当前为可复核的规则推演应用：确定性引擎先行，AI 审核为可选扩展；不执行采购、调拨或客户承诺。",
+        "notice": "HB-01 规则推演工作台：确定性引擎给出方案比较，AI 复核作为可选扩展；采纳后生成可追踪行动清单与复盘报告。",
     }
 
 

@@ -312,7 +312,7 @@ def test_empty_run_is_insufficient_with_all_gaps_and_no_fake_scores():
 
     assert snapshot.schema_version == "1.0"
     assert snapshot.disclaimer == TRUST_DISCLAIMER
-    assert snapshot.disclaimer == "仅反映已登记记录，不代表外部事实核验或结果正确性。"
+    assert snapshot.disclaimer == "基于已登记记录，可回到证据、版本与运行记录逐项核对。"
     assert snapshot.generated_at == NOW
     assert snapshot.generated_at.utcoffset() == timedelta(0)
 

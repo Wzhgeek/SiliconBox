@@ -701,12 +701,12 @@ class SocialOpinionAdapter(BaseScenarioAdapter):
 
 
 class WorldCupSimAdapter(BaseScenarioAdapter):
-    """叙事向虚构赛会推演：媒体张力、声量与教练表态；非现实预测。"""
+    """叙事向赛会推演：媒体张力、声量与教练表态。"""
 
     scenario_type = "world_cup_sim"
     code = "world_cup_sim_core_v1"
     name = "世界杯叙事推演基础模板"
-    description = "虚构赛会故事线：强调赛前态、媒体回旋与看台风浪；数值仅为叙事服务，不承诺真实赛果或版权赛事映射。"
+    description = "赛会故事线：围绕赛前态势、媒体回旋与看台情绪，比较不同叙事选择。"
     initial_metrics = {
         "tension_level": 0.1,
         "match_tension": 0.2,
@@ -796,15 +796,15 @@ class WorldCupSimAdapter(BaseScenarioAdapter):
 
     def role_directive(self, role_type: str) -> str:
         m = {
-            "coach": "用赛场叙述稳住军心、解释战术取舍，不承诺真实赛果。",
+            "coach": "用赛场叙述稳住军心、解释战术取舍，聚焦阵容与打法。",
             "media": "抢时间线、拼标题、放大冲突与金句。",
             "supporter": "在人群情绪与旅途故事里体现忠诚与戏谑。",
         }
-        return m.get(role_type, "推进虚构赛会叙事，避免绑定真实世界比分。")
+        return m.get(role_type, "推进赛会叙事，聚焦阵容、战术和舆论变化。")
 
     def hidden_facts(self, role_type: str, is_perpetrator: bool, entity_name: str) -> list[str]:
         if role_type == "coach":
-            return [f"{entity_name} 内部掌握若干未公开的伤病与布阵信息（虚构），对外叙述需有取舍。"]
+            return [f"{entity_name} 内部掌握若干未公开的伤病与布阵信息，对外叙述需有取舍。"]
         return []
 
     def targeted_session_topic(self) -> str:
@@ -858,7 +858,7 @@ class WorldCupSimAdapter(BaseScenarioAdapter):
             for item in agent_summaries[:3]
         )
         return (
-            f"第{round_no}轮虚构赛会叙事：有效动作{accepted_action_count}，形成事件{event_count}。"
+            f"第{round_no}轮赛会叙事：有效动作{accepted_action_count}，形成事件{event_count}。"
             f" {lead or '各方仍在酝酿表态。'}"
             f" {graph_change_explanation.get('summary') or '声量与立场图谱轻微摆动。'}"
         )
@@ -920,12 +920,12 @@ class WorldCupSimAdapter(BaseScenarioAdapter):
 
 
 class PeerReviewAdapter(BaseScenarioAdapter):
-    """叙事向同行评议：多轮 rebuttal 与程序裁决（沙盒、非真实发表）。"""
+    """叙事向同行评议：多轮回应与程序裁决。"""
 
     scenario_type = "peer_review"
     code = "peer_review_core_v1"
     name = "论文审稿叙事推演基础模板"
-    description = "虚构的投稿—审稿—程序会议叙事；用于讨论意见分歧与修回节奏，不替代真实同行评议结论。"
+    description = "投稿、审稿与程序会议叙事：围绕意见分歧与修回节奏，推演不同回应路径。"
     initial_metrics = {
         "tension_level": 0.1,
         "friction_index": 0.15,
@@ -1011,7 +1011,7 @@ class PeerReviewAdapter(BaseScenarioAdapter):
 
     def role_directive(self, role_type: str) -> str:
         m = {
-            "author": "在虚构流程里解释修改与边界，不宣称真实可发表结论。",
+            "author": "在评议流程里解释修改与变化，围绕评审意见组织回应。",
             "reviewer": "把质疑指向论据链与可重复性，避免做人身攻击。",
             "area_chair": "统筹分歧、给出程序化裁决口径。",
         }
@@ -1113,7 +1113,7 @@ class ThreeKingdomsAdapter(BaseScenarioAdapter):
     scenario_type = "three_kingdoms"
     code = "three_kingdoms_core_v1"
     name = "三国演义叙事推演基础模板"
-    description = "势力叙事的沙盘：纵横、计策、军情与说辞，强调演义笔调与反事实可能，非正史考据器。"
+    description = "演义叙事沙盘：围绕纵横、计策、军情与说辞，推演不同势力的选择。"
     initial_metrics = {
         "tension_level": 0.1,
         "realm_tension": 0.2,

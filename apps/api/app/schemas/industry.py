@@ -6,6 +6,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.extraction import GraphResponse
+
 
 class IndustryDraftCreate(BaseModel):
     template_code: str | None = Field(default=None, max_length=64)
@@ -94,3 +96,27 @@ class IndustrySourceOut(BaseModel):
     excerpt: str
     status: str
     locator_json: dict[str, Any]
+
+
+class IndustryEvidenceCoverage(BaseModel):
+    code: str
+    label: str | None = None
+    source: str | None = None
+    document_id: str | None = None
+    node_count: int = Field(default=0, ge=0)
+
+
+class IndustryGraphSeedResponse(BaseModel):
+    """Result of POST /projects/{id}/industry/hb01/graph."""
+
+    template_code: Literal["HB-01"] = "HB-01"
+    seeded: bool
+    document_count: int = Field(ge=0)
+    graph: GraphResponse
+    created_documents: int = 0
+    updated_documents: int = 0
+    created_nodes: int = 0
+    updated_nodes: int = 0
+    created_edges: int = 0
+    updated_edges: int = 0
+    evidence_coverage: list[IndustryEvidenceCoverage] = Field(default_factory=list)

@@ -376,5 +376,5 @@ def compute_comparison(
         ),
         "applied_events": applied_events,
         "exclusion_groups": [{"code": "EX-01", "option_codes": ["B", "C"], "rule": "整包二选一"}],
-        "assumptions": ["同一截止时点", "同一紧缺资源", "一次性整包可用量", "按订单优先级逐笔分配", "不自动发单或执行采购"],
+        "assumptions": ["同一截止时点", "同一紧缺资源", "一次性整包可用量", "按订单优先级逐笔分配", "采纳后生成行动清单并跟踪复盘"],
     }

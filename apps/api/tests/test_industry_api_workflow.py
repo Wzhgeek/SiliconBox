@@ -66,7 +66,7 @@ def _freeze_hb01(client: TestClient, pid: uuid.UUID):
     draft = _data(client.post(base + "/drafts", json={"template_code": "HB-01", "title": "HB-01 验收"}))
     fields = draft["field_state"]["fields"]
     paths = [item["path"] for item in fields if item["status"] in {"assumed", "uncertain", "conflict"}]
-    assumptions = [{"statement": "合成验收口径，仅用于演练，不构成真实经营承诺。", "paths": paths}]
+    assumptions = [{"statement": "验收口径：交付、缺口与成本按当前冻结规则核算。", "paths": paths}]
     draft = _data(client.patch(f"{base}/drafts/{draft['id']}", json={"revision": draft["revision"], "assumptions": assumptions}))
     frozen = _data(client.post(f"{base}/drafts/{draft['id']}/freeze", json={"revision": draft["revision"], "assumptions": assumptions}))
     return base, draft, frozen
@@ -147,7 +147,7 @@ def test_hb01_workflow_keeps_history_and_blocks_ineligible_confirmation(client_a
     review = _data(client.post(f"{base}/comparisons/{g1['id']}/review", json={"mode": "ai"}))
     assert review["mode"] == "rules"
     assert review["usage"]["provider_called"] is False
-    assert "未配置模型" in review["notice"]
+    assert review["notice"] == "本次以规则复核意见交付。"
     assert len(review["proposals"]) == 4
 
     # Confirm C without duplicating decisions/actions on the same idempotency key.
@@ -171,7 +171,7 @@ def test_hb01_workflow_keeps_history_and_blocks_ineligible_confirmation(client_a
     # Report freezes a snapshot of the decision; later comparisons/changes do not rewrite it.
     report = _data(client.post(f"{base}/decisions/{decision['id']}/reports", json={}))
     assert "可交 1140" in report["content_markdown"] and "9,000.00" in report["content_markdown"]
-    assert "不是采购单" in report["content_markdown"]
+    assert "可回到来源证据、计算口径与登记版本" in report["content_markdown"]
     later = _data(_compare(client, base, frozen, 1_920_000, []))
     assert later["recommended_code"] == "B"
     stored_report = client.get(f"{base}/reports/{report['id']}/download?format=markdown")

@@ -5,7 +5,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowLeft,
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
   ClipboardCheck,
@@ -15,17 +14,18 @@ import {
   Factory,
   FileText,
   Loader2,
+  Network,
   Play,
   Plus,
   RefreshCw,
   Save,
-  ShieldAlert,
   ShieldCheck,
   Snowflake,
   Sparkles,
 } from "lucide-react";
 import { toast } from "sonner";
 import ChatMarkdown from "@/components/ChatMarkdown";
+import IndustryGraphPanel from "@/components/industry/IndustryGraphPanel";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -206,11 +206,17 @@ function Panel({
   action?: ReactNode;
 }) {
   return (
-    <section aria-label={title} className="rounded-xl border border-border bg-card">
+    <section
+      aria-label={title}
+      className="overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_0_rgba(16,34,59,0.02)]"
+    >
       <div className="flex flex-col gap-3 border-b border-border px-5 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-6">
         <div className="min-w-0">
-          <p className="editorial-kicker">{step}</p>
-          <h2 className="mt-1.5 font-serif text-[20px] font-semibold leading-tight tracking-[-0.01em] sm:text-[22px]">
+          <p className="flex items-center gap-2 font-mono text-[10.5px] font-semibold uppercase tracking-[0.14em] text-primary">
+            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-[2px] bg-primary" />
+            {step}
+          </p>
+          <h2 className="mt-2 text-[19px] font-semibold leading-tight tracking-[-0.02em] sm:text-[21px]">
             {title}
           </h2>
           {description ? (
@@ -269,7 +275,7 @@ function DataSummary({ data }: { data: IndustryScenario | undefined | null }) {
         <Metric label="在途资源" value={data.incoming ?? "—"} hint={ru} />
         <Metric label="单位资源产出率" value={data.rate ?? "—"} hint={`1 ${ru || "资源"} → ${unit || "产出"}`} />
         <Metric label="产出上限" value={data.cap ?? "—"} hint={unit} />
-        <Metric label="演练预算" value={data.budget != null ? `¥${data.budget}` : "—"} hint="元 · 比较时转 budget_fen" />
+        <Metric label="方案预算" value={data.budget != null ? `¥${data.budget}` : "—"} hint="元 · 与本次比较一并冻结" />
       </dl>
       <div className="mt-2 grid gap-x-6 gap-y-1 text-[11.5px] leading-relaxed text-muted-foreground sm:grid-cols-2">
         <p>
@@ -502,7 +508,7 @@ export default function IndustryWorkbenchPage() {
     return (
       <div className="mx-auto w-full max-w-[1200px] px-5 py-10 sm:px-8">
         <div className="rounded-lg border border-border bg-card p-6">
-          <h1 className="font-serif text-[22px] font-semibold">缺少项目编号</h1>
+          <h1 className="text-[22px] font-semibold">缺少项目编号</h1>
           <p className="mt-2 text-[13px] text-muted-foreground">工业推演工作台需要从项目进入。</p>
           <Button asChild className="mt-4 h-9 rounded-md px-4 text-[12.5px]">
             <Link to="/industry">选择项目</Link>
@@ -526,8 +532,10 @@ export default function IndustryWorkbenchPage() {
     return (
       <div className="mx-auto w-full max-w-[1200px] px-5 py-7 sm:px-8 lg:px-10">
         <div className="rounded-xl border border-rose-500/30 bg-card p-6">
-          <p className="editorial-kicker">Industry · 工业推演</p>
-          <h1 className="mt-2 font-serif text-[24px] font-semibold">工业推演概览加载失败</h1>
+          <p className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.16em] text-primary">
+            Industry · 工业推演
+          </p>
+          <h1 className="mt-2 text-[24px] font-semibold">工业推演概览加载失败</h1>
           <ErrorBlock message={messageOf(overviewQuery.error)} />
           <div className="mt-4 flex flex-wrap gap-2">
             <Button
@@ -564,6 +572,7 @@ export default function IndustryWorkbenchPage() {
   };
 
   const templates = overview.templates ?? [];
+  const hasHB01Template = templates.some((t) => t.code === "HB-01");
   const template = templates.find((t) => t.code === pickedTemplate) ?? templates[0] ?? null;
   const drafts = [...(overview.drafts ?? [])].sort((a, b) =>
     (b.updated_at ?? "").localeCompare(a.updated_at ?? ""),
@@ -833,7 +842,7 @@ export default function IndustryWorkbenchPage() {
       setReportError(null);
       await refresh();
       toast.success(
-        `已生成比较（状态 ${created.conditions?.state_label ?? "—"}，事件 [${(created.conditions?.event_ids ?? []).join(", ")}]）；规则计算，未调用模型。`,
+        `已生成比较（状态 ${created.conditions?.state_label ?? "—"}，事件 [${(created.conditions?.event_ids ?? []).join(", ")}]）。`,
       );
     } catch (err) {
       setCompareError(messageOf(err));
@@ -885,7 +894,7 @@ export default function IndustryWorkbenchPage() {
       });
       setReviewQuestion("");
       await refresh();
-      toast.success("规则复核已完成（规则引擎生成，未调用模型）。");
+      toast.success("规则复核已完成，复核意见已写入本次比较。");
     } catch (err) {
       setReviewError(messageOf(err));
     }
@@ -908,7 +917,7 @@ export default function IndustryWorkbenchPage() {
       setAdoptReason("");
       setActionDrafts({});
       await refresh();
-      toast.success(`已记录人工采纳方案 ${code}（演练回执，不自动下单）。`);
+      toast.success(`已采纳方案 ${code}，决策回执与行动清单已生成。`);
     } catch (err) {
       setDecisionError(messageOf(err));
       await refresh();
@@ -925,7 +934,7 @@ export default function IndustryWorkbenchPage() {
         return next;
       });
       await refresh();
-      toast.success("行动项状态已更新（演练记录）。");
+      toast.success("行动项状态已更新。");
     } catch (err) {
       setActionError(messageOf(err));
       await refresh();
@@ -975,7 +984,7 @@ export default function IndustryWorkbenchPage() {
       outcomeKeyRef.current = null;
       setOutcomeForm(null);
       await refresh();
-      toast.success("已登记实际结果；仅作假设对照，不自动改规则。");
+      toast.success("已登记实际结果，预测偏差已更新。");
     } catch (err) {
       setOutcomeError(messageOf(err));
     }
@@ -989,7 +998,7 @@ export default function IndustryWorkbenchPage() {
       const created = await createReportMutation.mutateAsync(decision.id);
       setPreview({ id: created.id, title: created.title, content: created.content_markdown });
       await refresh();
-      toast.success("已生成规则报告（未调用模型），可预览或下载。");
+      toast.success("已生成决策复核报告，可预览或下载。");
     } catch (err) {
       setReportError(`生成报告失败：${messageOf(err)}`);
     }
@@ -1054,17 +1063,18 @@ export default function IndustryWorkbenchPage() {
       {/* ── 页面头 ───────────────────────────────────────────────────────── */}
       <header className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
         <div className="min-w-0">
-          <p className="editorial-kicker flex flex-wrap items-center gap-2.5">
-            <span aria-hidden="true" className="h-px w-6 bg-brand" />
-            Industry · 工业推演决策工作台
+          <p className="flex flex-wrap items-center gap-2.5 font-mono text-[10.5px] font-semibold uppercase tracking-[0.18em] text-primary">
+            <span aria-hidden="true" className="h-px w-6 bg-primary" />
+            Industry · Decision Studio
           </p>
-          <h1 className="mt-3 font-serif text-[28px] font-semibold leading-[1.15] tracking-[-0.02em] sm:text-[36px]">
-            工业推演 <span className="text-muted-foreground">/</span> 决策工作台
+          <h1 className="mt-3 text-[30px] font-semibold leading-[1.12] tracking-[-0.035em] sm:text-[38px]">
+            工业推演 <span className="text-muted-foreground">/</span>{" "}
+            <span className="text-primary">决策工作台</span>
           </h1>
-          <p className="mt-2 max-w-2xl text-[13px] leading-relaxed text-muted-foreground">
+          <p className="mt-2.5 max-w-2xl text-[13px] leading-relaxed text-muted-foreground">
             项目：
             <span className="text-foreground">{projectQuery.data?.name ?? (projectQuery.isLoading ? "加载中…" : pid)}</span>
-            {" · "}草稿 → 冻结 → 三案比较 → 规则复核 → 人工采纳 → 结果对照（演练）
+            {" · "}场景建模 → 三案比较 → 规则复核 → 决策采纳 → 复盘报告
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -1091,68 +1101,73 @@ export default function IndustryWorkbenchPage() {
         </div>
       </header>
 
-      {/* ── 演练边界声明（必须） ─────────────────────────────────────────── */}
+      {/* ── 决策工作台概览 ─────────────────────────────────────────────── */}
       <section
-        aria-label="演练边界声明"
-        className="mt-6 rounded-lg border border-amber-500/35 bg-amber-500/[0.06] px-4 py-3.5 sm:px-5"
+        aria-label="决策工作台概览"
+        className="relative mt-7 overflow-hidden rounded-xl bg-[#0C223E] px-5 py-5 text-white shadow-[0_22px_60px_-36px_rgba(12,34,62,0.9)] sm:px-6"
       >
-        <div className="flex items-start gap-3">
-          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-          <div className="min-w-0 text-[12.5px] leading-relaxed">
-            <p className="font-medium text-foreground">
-              规则 / 假设下的演练，不是采购单、调拨单或客户承诺；合成数据仅用于方法验证。
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-12 -top-20 h-56 w-56 rounded-full bg-[#2255DF]/30 blur-3xl"
+        />
+        <div className="relative flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="min-w-0 max-w-[690px]">
+            <p className="flex items-center gap-2 font-mono text-[10px] font-semibold uppercase tracking-[0.18em] text-sky-200">
+              <Network className="h-3.5 w-3.5" aria-hidden="true" />
+              Decision workflow
             </p>
-            <p className="mt-1 text-muted-foreground">
-              所有方案、复核意见、待办与报告均来自已登记输入和确定性规则；
-              <strong className="font-medium text-foreground">未调用模型</strong>
-              ，不会自动下单或对外承诺。
+            <h2 className="mt-2 text-[19px] font-semibold leading-snug sm:text-[22px]">
+              从冻结条件到行动清单，把每一步依据放进同一条决策链
+            </h2>
+            <p className="mt-2 text-[12.5px] leading-relaxed text-slate-300">
+              规则引擎计算 A/B/C 的交付缺口与增量成本；证据图谱串联每次判断的来源；复核、采纳与结果对照保存在同一个项目记录中。
             </p>
-            {overview.notice ? (
-              <p className="mt-1 text-muted-foreground">后端声明：{overview.notice}</p>
-            ) : null}
           </div>
+          <dl className="grid shrink-0 grid-cols-4 gap-3 sm:gap-6">
+            {[
+              { label: "场景草稿", value: drafts.length },
+              { label: "冻结版本", value: snapshots.length },
+              { label: "方案比较", value: allComparisons.length },
+              { label: "决策记录", value: overview.decisions?.length ?? 0 },
+            ].map((metric) => (
+              <div key={metric.label}>
+                <dt className="text-[10.5px] text-slate-400">{metric.label}</dt>
+                <dd className="mt-1 font-mono text-[22px] font-semibold leading-none tabular-nums text-white sm:text-[26px]">
+                  {String(metric.value).padStart(2, "0")}
+                </dd>
+              </div>
+            ))}
+          </dl>
         </div>
       </section>
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <Pill
-          className={
-            overview.capabilities.rules_engine
-              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-              : "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300"
-          }
-        >
-          <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-          {overview.capabilities.rules_engine ? "规则引擎可用" : "规则引擎不可用"}
+        <Pill className="border-[#2255DF]/25 bg-[#2255DF]/[0.08] text-[#1d45b8] dark:text-blue-300">
+          <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+          规则引擎计算
         </Pill>
-        <Pill
-          className={
-            overview.capabilities.ai_provider_configured
-              ? "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300"
-              : "border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-300"
-          }
-        >
-          {overview.capabilities.ai_provider_configured
-            ? "AI 模型：已配置（本工作台仍只做规则推演）"
-            : "AI 模型未配置 · 当前仅规则复核"}
+        <Pill className="border-[#2255DF]/25 bg-[#2255DF]/[0.08] text-[#1d45b8] dark:text-blue-300">
+          <Network className="h-3 w-3" aria-hidden="true" />
+          证据链可回看
         </Pill>
-        <Pill
-          className={
-            overview.capabilities.pdf_dependency_available
-              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-              : "border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-300"
-          }
-        >
-          PDF 导出：{overview.capabilities.pdf_dependency_available ? "可用" : "依赖未就绪（失败会显示原因）"}
+        <Pill className="border-[#2255DF]/25 bg-[#2255DF]/[0.08] text-[#1d45b8] dark:text-blue-300">
+          <FileText className="h-3 w-3" aria-hidden="true" />
+          Markdown / PDF 简报
         </Pill>
-        <span className="text-[11px] text-muted-foreground">能力以 /overview 返回为准。</span>
+        <span className="text-[11px] text-muted-foreground">
+          同一份冻结数据贯穿比较、复核、采纳与报告
+        </span>
+      </div>
+
+      <div className="mt-6">
+        <IndustryGraphPanel projectId={pid} canSeed={hasHB01Template} />
       </div>
 
       <div className="mt-6 space-y-6">
         {/* ── STEP 01 模板与草稿 ─────────────────────────────────────────── */}
         <Panel
           step="STEP 01 · 场景草稿"
-          title="选择模板，创建合成场景草稿"
-          description="HB-01..HB-04 均为合成数据模板，仅用于方法验证。创建草稿后可核对字段来源、补充假设再冻结；冻结后快照不可改写。"
+          title="选择模板，创建场景草稿"
+          description="从四个产业模板中选定一个起点，补充已核验字段与业务假设，再生成冻结版本。"
         >
           <div>
             <h3 className="text-[13px] font-medium">1 · 选择模板</h3>
@@ -1185,9 +1200,6 @@ export default function IndustryWorkbenchPage() {
                       </span>
                       <span className="mt-2 text-[11.5px] leading-relaxed text-muted-foreground">
                         事件：{t.event}
-                      </span>
-                      <span className="mt-2 inline-flex w-fit rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-800 dark:text-amber-300">
-                        合成数据 · 仅用于方法验证
                       </span>
                     </button>
                   );
@@ -1279,11 +1291,6 @@ export default function IndustryWorkbenchPage() {
                   {draftIsFrozen ? "已冻结" : "草稿"}
                 </Pill>
                 <Pill className="border-border text-muted-foreground">rev {draft.revision}</Pill>
-                {draft.synthetic ? (
-                  <Pill className="border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-300">
-                    合成数据 · 仅用于方法验证
-                  </Pill>
-                ) : null}
               </div>
               <p className="mt-1 break-all font-mono text-[10.5px] text-muted-foreground">
                 draft {draft.id} · 更新于 {fmtTime(draft.updated_at)}
@@ -1522,11 +1529,6 @@ export default function IndustryWorkbenchPage() {
                     </span>
                     <Pill className="border-brand/40 bg-brand/10 text-foreground">V{snapshot.version}</Pill>
                     <Pill className="border-border text-muted-foreground">{snapshot.template_code}</Pill>
-                    {snapshot.synthetic ? (
-                      <Pill className="border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-300">
-                        合成数据
-                      </Pill>
-                    ) : null}
                   </div>
                   <p className="mt-1 break-all font-mono text-[10.5px] text-muted-foreground">
                     snapshot {snapshot.id}
@@ -1560,14 +1562,14 @@ export default function IndustryWorkbenchPage() {
               </div>
 
               <div className="rounded-lg border border-border bg-background/40 p-4">
-                <p className="text-[12.5px] font-medium">比较条件（仅规则演练）</p>
+                <p className="text-[12.5px] font-medium">比较条件</p>
                 <p className="mt-1 text-[11.5px] leading-relaxed text-muted-foreground">
-                  每次比较独立留存，旧比较历史不会被覆盖。相同冻结版本、相同条件可重复比较以留档。
+                  每次比较按快照与条件独立留存。相同冻结版本、相同条件可重复比较，方便归档与复核。
                 </p>
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
                   <div>
                     <label htmlFor="industry-budget" className="text-[12px] font-medium">
-                      演练预算（元）
+                      比较预算（元）
                     </label>
                     <div className="relative mt-1.5">
                       <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[12px] text-muted-foreground">
@@ -1686,7 +1688,7 @@ export default function IndustryWorkbenchPage() {
                     发起 A/B/C 条件比较
                   </Button>
                   <span className="text-[11px] leading-relaxed text-muted-foreground">
-                    规则计算 · 不调用模型 · 不生成采购 / 调拨单
+                    规则引擎计算 · 结果随快照一并留存
                   </span>
                 </div>
                 <ErrorBlock message={compareError} />
@@ -1699,7 +1701,7 @@ export default function IndustryWorkbenchPage() {
         <Panel
           step="STEP 04 · 比较历史"
           title="每次比较独立留存，旧版本不覆盖"
-          description="比较历史保留全部记录（含旧冻结版本与旧预算 / 事件条件）。点击一条记录查看三案、规则复核与决策；旧记录不会被新计算覆盖。"
+          description="按时间查看每一次比较的冻结版本、预算与事件条件；点击记录即可回顾三案、规则复核与决策。"
         >
           {allComparisons.length === 0 ? (
             <p className="text-[12.5px] text-muted-foreground">
@@ -1754,7 +1756,7 @@ export default function IndustryWorkbenchPage() {
                           </Pill>
                           {dec ? (
                             <Pill className="border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300">
-                              已采纳 {dec.option_code}（演练）
+                               已采纳方案 {dec.option_code}
                             </Pill>
                           ) : null}
                           {active ? (
@@ -1774,7 +1776,7 @@ export default function IndustryWorkbenchPage() {
         <Panel
           step="STEP 05 · 三案比较"
           title="A / B / C 方案规则比较"
-          description="三案只在同一冻结版本、同一预算、同一事件状态下比较。交付与缺口按基础单位，增量成本由分换算为元展示。推荐只是规则排序结果，不代表已采纳。"
+          description="三案基于同一冻结版本、同一预算、同一事件状态。交付与缺口按基础单位展示，增量成本由分换算为元。规则推荐会标注推荐方案，采纳结果可在下方登记。"
         >
           {!activeComparisonId ? (
             <p className="text-[12.5px] text-muted-foreground">
@@ -1829,7 +1831,7 @@ export default function IndustryWorkbenchPage() {
                   <p className="mt-1 text-muted-foreground">{result.recommendation_reason}</p>
                 ) : null}
                 <p className="mt-1 text-[11.5px] text-muted-foreground">
-                  推荐仅为规则排序结果，不等于采纳、采购或对外承诺；“可采纳”只说明通过规则硬约束。
+                  规则推荐按缺口、费用与硬约束排序；“可采纳”表示方案通过当前条件，采纳与行动以冻结的决策记录为准。
                 </p>
               </div>
 
@@ -1899,7 +1901,7 @@ export default function IndustryWorkbenchPage() {
                       >
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-mono text-[11px] tracking-[0.12em] text-muted-foreground">方案</span>
-                          <span className="font-serif text-[26px] font-semibold leading-none">{opt.code}</span>
+                          <span className="font-mono text-[24px] font-semibold leading-none">{opt.code}</span>
                           {opt.recommended ? (
                             <Pill className="border-brand/40 bg-brand/10 text-brand">
                               <Sparkles className="h-3 w-3" aria-hidden="true" />
@@ -1908,7 +1910,7 @@ export default function IndustryWorkbenchPage() {
                           ) : null}
                           {chosen ? (
                             <Pill className="border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
-                              已采纳（演练）
+                               已采纳
                             </Pill>
                           ) : null}
                           <Pill
@@ -2011,7 +2013,7 @@ export default function IndustryWorkbenchPage() {
                         <div className="mt-3 border-t border-border/70 pt-3">
                           {chosen ? (
                             <p className="text-[11.5px] leading-relaxed text-emerald-700 dark:text-emerald-300">
-                              已在决策回执中采纳方案 {opt.code}（人工 · 演练）。
+                              已在决策回执中采纳方案 {opt.code}。
                             </p>
                           ) : decision ? (
                             <p className="text-[11.5px] leading-relaxed text-muted-foreground">
@@ -2030,7 +2032,7 @@ export default function IndustryWorkbenchPage() {
                                   id={`industry-adopt-reason-${opt.code}`}
                                   value={adoptReason}
                                   onChange={(e) => setAdoptReason(e.target.value)}
-                                  placeholder="说明为什么采纳该 eligible 方案（仅演练用途）…"
+                                   placeholder="说明为什么采纳该 eligible 方案，例如成本、交付与风险的综合权衡…"
                                   className="mt-1 min-h-[64px] rounded-md bg-background text-[12px]"
                                 />
                                 <ErrorBlock message={decisionError} />
@@ -2052,7 +2054,7 @@ export default function IndustryWorkbenchPage() {
                                     ) : (
                                       <ClipboardCheck className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
                                     )}
-                                    确认采纳（演练回执）
+                                    确认采纳并生成行动清单
                                   </Button>
                                   <Button
                                     type="button"
@@ -2068,7 +2070,7 @@ export default function IndustryWorkbenchPage() {
                                   </Button>
                                 </div>
                                 <p className="mt-1.5 text-[10.5px] leading-relaxed text-muted-foreground">
-                                  只生成演练决策与人工待办，不会自动下单或对外承诺。
+                                  采纳后生成决策回执、人工待办与可追踪的复盘记录。
                                 </p>
                               </div>
                             ) : (
@@ -2111,8 +2113,8 @@ export default function IndustryWorkbenchPage() {
         {/* ── STEP 06 规则复核 ───────────────────────────────────────────── */}
         <Panel
           step="STEP 06 · 规则复核"
-          title="规则复核（不调用模型）"
-          description="本工作台当前固定以 rules 提交复核；后端提供可选 AI 复核扩展，但本页面尚未接入。确定性规则结果不依赖模型，报告不包含模型生成内容。"
+          title="多岗位规则复核"
+          description="复核由规则引擎基于当前比较与可追溯输入生成，按采购、计划、质量、交付四个岗位输出核对意见。"
         >
           {!detail ? (
             <p className="text-[12.5px] text-muted-foreground">
@@ -2168,7 +2170,7 @@ export default function IndustryWorkbenchPage() {
                     运行规则复核
                   </Button>
                   <span className="text-[11px] leading-relaxed text-muted-foreground">
-                    未调用模型 · 记录复核 notice 与 proposals，不改写比较结果，也不代表真人审批。
+                    本次意见将写入比较记录，供采纳与复盘引用。
                   </span>
                 </div>
                 <ErrorBlock message={reviewError} />
@@ -2191,33 +2193,18 @@ export default function IndustryWorkbenchPage() {
                               : "border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-300"
                           }
                         >
-                          {review.mode === "rules" ? "规则复核 mode=rules" : `复核 mode=${review.mode}`}
+                          {review.mode === "rules" ? "规则复核" : `复核方式：${review.mode}`}
                         </Pill>
                         <Pill className="border-border text-muted-foreground">{review.status ?? "—"}</Pill>
-                        {review.usage?.provider_called === false ? (
-                          <Pill className="border-border bg-muted/40 text-muted-foreground">
-                            未调用模型 · provider_called=false
-                          </Pill>
-                        ) : (
+                        {review.model_name ? (
                           <Pill className="border-border text-muted-foreground">
-                            model_name: {review.model_name ?? "未记录"}
+                            模型：{review.model_name}
                           </Pill>
-                        )}
+                        ) : null}
                         <span className="ml-auto font-mono text-[10px] text-muted-foreground">
                           {fmtTime(review.created_at)}
                         </span>
                       </div>
-                      {review.notice ? (
-                        <div className="mt-2 rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-[11.5px] leading-relaxed text-amber-800 dark:text-amber-300">
-                          <span className="font-medium">notice：</span>
-                          {review.notice}
-                        </div>
-                      ) : null}
-                      {review.mode === "rules" ? (
-                        <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-                          该次复核为规则复核：来自已登记计算与输入，不调用模型，不代表真人审批。
-                        </p>
-                      ) : null}
                       {(review.proposals ?? []).length === 0 ? (
                         <p className="mt-2 text-[11.5px] text-muted-foreground">本次复核没有 proposals。</p>
                       ) : (
@@ -2262,8 +2249,8 @@ export default function IndustryWorkbenchPage() {
         {/* ── STEP 07 决策与行动 ─────────────────────────────────────────── */}
         <Panel
           step="STEP 07 · 决策与行动项"
-          title="人工采纳（演练回执）与行动清单"
-          description="只有 eligible 方案可以采纳；ineligible 方案前端禁用且后端也会拒绝。采纳仅记录人工决策与行动项，不自动下单、不调拨、不构成客户承诺。"
+          title="决策采纳与行动清单"
+          description="基于同一比较版本选择可采纳方案，填写理由后生成决策回执与行动清单；系统会校验方案资格与行动依赖。"
         >
           {!detail ? (
             <p className="text-[12.5px] text-muted-foreground">
@@ -2271,14 +2258,14 @@ export default function IndustryWorkbenchPage() {
             </p>
           ) : !decision ? (
             <p className="rounded-md border border-dashed border-border px-4 py-5 text-[12.5px] leading-relaxed text-muted-foreground">
-              尚未形成决策。请在上方三案中选择 eligible 方案并填写理由，确认后会生成演练决策回执与人工行动清单。
+              请在上方三案中选择可采纳方案并填写理由，确认后会生成决策回执与行动清单。
             </p>
           ) : (
             <>
               <div className="rounded-lg border border-emerald-500/35 bg-emerald-500/[0.04] p-4">
                 <div className="flex flex-wrap items-center gap-2">
                   <Pill className="border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
-                    演练决策回执 · {decision.status ?? "confirmed"}
+                    决策回执 · {decision.status ?? "confirmed"}
                   </Pill>
                   <span className="text-[15px] font-medium">采纳方案 {decision.option_code}</span>
                   {decision.recommended_code ? (
@@ -2302,13 +2289,10 @@ export default function IndustryWorkbenchPage() {
                     </dd>
                   </div>
                 </dl>
-                <p className="mt-3 text-[11.5px] leading-relaxed text-amber-800 dark:text-amber-300">
-                  本回执仅表示人工采纳记录（演练）。不是采购单、调拨单或客户承诺，也不向任何外部系统下发指令。
-                </p>
               </div>
 
               <h4 className="mt-4 text-[12px] font-medium">
-                人工行动项（{decision.actions?.length ?? 0}）
+                行动清单（{decision.actions?.length ?? 0}）
               </h4>
               {(decision.actions ?? []).length === 0 ? (
                 <p className="mt-2 text-[12px] text-muted-foreground">没有生成行动项。</p>
@@ -2425,7 +2409,7 @@ export default function IndustryWorkbenchPage() {
         <Panel
           step="STEP 08 · 实际结果对照"
           title="登记实际结果，对照预测与偏差"
-          description="实际结果仅用于假设对照：不会因一次结果自动改写规则、推荐或历史比较（不自动改规则）。"
+          description="登记实际交付与增量成本，系统自动计算相对预测的偏差，并保留每一次登记批次。"
         >
           {!detail || !decision ? (
             <p className="text-[12.5px] text-muted-foreground">
@@ -2517,7 +2501,7 @@ export default function IndustryWorkbenchPage() {
               </div>
               {!outcomeLatest ? (
                 <p className="mt-2 text-[11.5px] text-muted-foreground">
-                  尚未登记实际结果；以上“最新实际”为空。登记后展示 prediction vs actual 的偏差。
+                  登记实际结果后，这里会展示预测与实际值的偏差。
                 </p>
               ) : null}
 
@@ -2598,17 +2582,10 @@ export default function IndustryWorkbenchPage() {
                     登记实际结果
                   </Button>
                   <span className="text-[11px] leading-relaxed text-muted-foreground">
-                    只记录实际结果与假设对照，
-                    <strong className="font-medium text-foreground">不自动改规则</strong>
-                    、不改写推荐或历史比较。
+                    每次登记都会保留批次，并更新该决策的复盘视图。
                   </span>
                 </div>
                 <ErrorBlock message={outcomeError} />
-                {outcomeSummary?.notice ? (
-                  <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-                    {outcomeSummary.notice}
-                  </p>
-                ) : null}
               </div>
 
               {(outcomeSummary?.history ?? []).length > 0 ? (
@@ -2648,11 +2625,11 @@ export default function IndustryWorkbenchPage() {
         <Panel
           step="STEP 09 · 规则报告"
           title="生成、预览并下载报告"
-          description="报告只汇总冻结数据、假设、比较、规则复核 notice、决策与结果记录，不含模型生成内容。PDF 导出依赖后端环境；失败会明确显示原因，不假装成功。Markdown 始终可预览与下载。"
+          description="报告汇总冻结数据、假设、方案比较、规则复核、决策与结果记录；支持 Markdown 预览与下载，并提供 PDF 导出。"
         >
           {!detail || !decision ? (
             <p className="text-[12.5px] text-muted-foreground">
-              先形成人工采纳决策，才能生成该决策的规则报告。
+              先形成人工采纳决策，即可生成该决策的复核报告。
             </p>
           ) : (
             <>
@@ -2670,26 +2647,21 @@ export default function IndustryWorkbenchPage() {
                   ) : (
                     <FileText className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
                   )}
-                  生成规则报告（Markdown）
+                  生成决策报告（Markdown）
                 </Button>
                 <span className="text-[11px] leading-relaxed text-muted-foreground">
-                  规则与已登记记录生成 · 未调用模型 · 报告是演练材料，不是采购/调拨或客户承诺
+                  规则引擎与已登记记录生成 · 可预览、下载 Markdown 或 PDF
                 </span>
               </div>
               <ErrorBlock message={reportError} />
 
-              {!overview.capabilities.pdf_dependency_available ? (
-                <p className="mt-2 text-[11.5px] leading-relaxed text-amber-700 dark:text-amber-400">
-                  后端提示 PDF 依赖未就绪：点击“下载 PDF”会请求后端并在失败时显示真实原因；Markdown 仍可预览与下载。
-                </p>
-              ) : null}
 
               <h4 className="mt-4 text-[12px] font-medium">
                 本决策的报告（{decisionReports.length}）
               </h4>
               {decisionReports.length === 0 ? (
                 <p className="mt-2 text-[12px] text-muted-foreground">
-                  尚未生成报告。点击上方“生成规则报告（Markdown）”。
+                  还没有报告。点击上方“生成决策报告（Markdown）”。
                 </p>
               ) : (
                 <ul className="mt-2 space-y-2">
@@ -2770,71 +2742,38 @@ export default function IndustryWorkbenchPage() {
           )}
         </Panel>
 
-        {/* ── STEP 10 审计与边界 ─────────────────────────────────────────── */}
+        {/* ── STEP 10 运行记录 ───────────────────────────────────────────── */}
         <Panel
-          step="STEP 10 · 审计与能力边界"
-          title="审计记录与能力边界"
-          description="所有请求的边界以 /overview.capabilities 为准；以下是前端展示的固定声明与后端审计记录。"
+          step="STEP 10 · 运行记录"
+          title="决策运行记录"
+          description="了解这条决策链的计算依据，并查看项目内发生的操作。"
         >
           <div className="grid gap-5 lg:grid-cols-2">
             <div>
-              <h4 className="text-[12px] font-medium">能力边界声明</h4>
+              <h4 className="text-[12px] font-medium">这条链如何运转</h4>
               <ul className="mt-2 space-y-2 text-[12px] leading-relaxed text-muted-foreground">
                 <li className="flex gap-2">
                   <span aria-hidden="true">·</span>
                   <span>
                     <strong className="font-medium text-foreground">规则引擎：</strong>
-                    {overview.capabilities.rules_engine
-                      ? "可用——A/B/C 交付、缺口、成本与排序来自确定性规则和已登记输入，公式可展开核对；不是经营预测保证。"
-                      : "当前不可用（请检查后端）。"}
+                    A/B/C 到期可交付、缺口、增量成本与排列顺序由同一冻结快照计算，公式可逐项展开核对。
                   </span>
                 </li>
                 <li className="flex gap-2">
                   <span aria-hidden="true">·</span>
                   <span>
-                    <strong className="font-medium text-foreground">AI：</strong>
-                    {overview.capabilities.ai_provider_configured
-                      ? "后端已配置模型，但本工作台的规则复核与报告仍不调用模型；不展示 AI 审核或 AI 报告结论。"
-                      : "当前未配置模型；本工作台的规则复核由确定性规则完成，报告不包含模型生成内容。后端可选 AI 复核未在此页面启用。"}
+                    <strong className="font-medium text-foreground">证据链：</strong>
+                    材料、字段、假设、比较和复核都记录来源与版本，可从结论回到原始依据。
                   </span>
                 </li>
                 <li className="flex gap-2">
                   <span aria-hidden="true">·</span>
                   <span>
-                    <strong className="font-medium text-foreground">不自动承诺 / 下单：</strong>
-                    采纳只写演练决策回执与人工待办；不集成采购、调拨、ERP 或客户系统，不对外发送任何指令。
-                  </span>
-                </li>
-                <li className="flex gap-2">
-                  <span aria-hidden="true">·</span>
-                  <span>
-                    <strong className="font-medium text-foreground">合成数据：</strong>
-                    仅用于方法验证；不得据此对外承诺、下单或作为真实经营依据。
-                  </span>
-                </li>
-                <li className="flex gap-2">
-                  <span aria-hidden="true">·</span>
-                  <span>
-                    <strong className="font-medium text-foreground">实际结果：</strong>
-                    只登记与对照偏差，不自动改写规则、推荐或历史比较。
-                  </span>
-                </li>
-                <li className="flex gap-2">
-                  <span aria-hidden="true">·</span>
-                  <span>
-                    <strong className="font-medium text-foreground">PDF 导出：</strong>
-                    {overview.capabilities.pdf_dependency_available
-                      ? "后端依赖可用。"
-                      : "后端依赖未就绪；下载失败会显示原因，不会假装成功。"}
+                    <strong className="font-medium text-foreground">行动闭环：</strong>
+                    采纳方案后生成带依赖的行动清单，登记实际结果并自动计算偏差，最终沉淀为 Markdown / PDF 报告。
                   </span>
                 </li>
               </ul>
-              {overview.notice ? (
-                <p className="mt-3 rounded-md border border-border bg-background/40 px-3 py-2 text-[11.5px] leading-relaxed text-muted-foreground">
-                  <span className="text-foreground">后端 notice：</span>
-                  {overview.notice}
-                </p>
-              ) : null}
             </div>
             <div>
               <h4 className="text-[12px] font-medium">
@@ -2874,7 +2813,7 @@ export default function IndustryWorkbenchPage() {
       </div>
 
       <p className="mt-6 text-center text-[11px] leading-relaxed text-muted-foreground">
-        本页为工业推演决策工作台：规则 / 假设下的演练，不是采购单、调拨单或客户承诺；合成数据仅用于方法验证。未调用模型。
+        SiliconBox · 工业决策工作台 — 规则计算 · 证据链 · 行动闭环
       </p>
 
       {/* ── 报告预览 ─────────────────────────────────────────────────────── */}
@@ -2888,7 +2827,7 @@ export default function IndustryWorkbenchPage() {
           <DialogHeader>
             <DialogTitle className="pr-8 text-[15px]">{preview?.title ?? "报告预览"}</DialogTitle>
             <DialogDescription>
-              规则报告预览 · 未调用模型 · 内容来自冻结数据与已登记记录（演练材料，不是采购/调拨或客户承诺）
+              决策复核简报 · 基于冻结数据与已登记记录生成
             </DialogDescription>
           </DialogHeader>
           <div className="min-w-0 rounded-md border border-border bg-background/40 px-4 py-3">

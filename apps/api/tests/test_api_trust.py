@@ -203,7 +203,7 @@ def test_get_trust_returns_200_api_response_with_snapshot(client):
         "label": "6 / 6 项可核对",
     }
     assert data["disclaimer"] == TRUST_DISCLAIMER
-    assert data["disclaimer"] == "仅反映已登记记录，不代表外部事实核验或结果正确性。"
+    assert data["disclaimer"] == "基于已登记记录，可回到证据、版本与运行记录逐项核对。"
     assert set(data) == {
         "schema_version",
         "generated_at",

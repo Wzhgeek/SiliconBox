@@ -21,6 +21,9 @@ const COLOR_MAP: Record<string, string> = {
   event: "#ef4444",
   evidence: "#8b5cf6",
   resource: "#06b6d4",
+  order: "#d97706",
+  offer: "#2563eb",
+  constraint: "#be123c",
 };
 
 /** 统一字体栈：英文 Inter，中文回落到苹方 / 微软雅黑 / 系统字体 */
@@ -43,7 +46,7 @@ function buildGraphStylesheet(isDark: boolean): cytoscapeType.StylesheetStyle[] 
   const edgeArrow = isDark ? "#5b5b85" : "#64748b"; // 比线略亮 / slate-500
   const edgeLabelColor = isDark ? "#cbd5e1" : "#475569"; // slate-300 / slate-600
   const edgeLabelOutline = isDark ? "#0b0b13" : "#ffffff";
-  const selectedBorder = isDark ? "#818cf8" : "#6366f1"; // indigo-400 / indigo-500
+  const selectedBorder = isDark ? "#60a5fa" : "#2255df";
 
   return [
     {
@@ -111,6 +114,9 @@ const TYPE_LABEL: Record<string, string> = {
   event: "事件",
   evidence: "证据",
   resource: "资源",
+  order: "订单",
+  offer: "方案",
+  constraint: "约束",
 };
 
 /**
@@ -272,14 +278,14 @@ function toNode(n: GraphNode) {
   };
 }
 
-function toEdge(e: GraphEdge) {
+function toEdge(e: GraphEdge, showLabel = true) {
   return {
     data: {
       id: e.id,
       source: e.source,
       target: e.target,
       label: e.type,
-      shortLabel: truncateText(e.type, 16),
+      shortLabel: showLabel ? truncateText(e.type, 16) : "",
       weight: e.weight ?? null,
     },
   };
@@ -294,6 +300,8 @@ export default function GraphView({
   repaintKey,
   layoutKey,
   staggerMs = 0,
+  hideEdgeLabels = false,
+  showHoverCard = true,
 }: {
   graph: GraphData | null;
   onTapNode?: (node: TappedNode) => void;
@@ -308,6 +316,10 @@ export default function GraphView({
   layoutKey?: string | number;
   /** >0 时新节点逐个淡入动画（毫秒间隔），0 表示一次性全部出现 */
   staggerMs?: number;
+  /** 密集关系图默认隐藏边标签；点选节点后在侧栏查看关系文字 */
+  hideEdgeLabels?: boolean;
+  /** 页面已有节点详情侧栏时可关闭悬停卡片，避免两块详情遮挡图谱 */
+  showHoverCard?: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const cyRef = useRef<cytoscapeType.Core | null>(null);
@@ -330,8 +342,8 @@ export default function GraphView({
 
   const elements = useMemo(() => {
     if (!graph) return [];
-    return [...graph.nodes.map(toNode), ...graph.edges.map(toEdge)];
-  }, [graph]);
+    return [...graph.nodes.map(toNode), ...graph.edges.map((edge) => toEdge(edge, !hideEdgeLabels))];
+  }, [graph, hideEdgeLabels]);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -416,6 +428,9 @@ export default function GraphView({
 
     const newNodeIds = new Set(graph.nodes.map((n) => String(n.id)));
     const newEdgeIds = new Set(graph.edges.map((e) => String(e.id)));
+    cy.edges().forEach((edge) => {
+      edge.data("shortLabel", hideEdgeLabels ? "" : truncateText(String(edge.data("label") ?? ""), 16));
+    });
 
     const existingNodes = cy.nodes();
     const existingEdges = cy.edges();
@@ -451,7 +466,7 @@ export default function GraphView({
     const edgesToAdd = graph.edges
       .filter((e) => !existingEdgeIds.has(String(e.id)))
       .filter((e) => validNodeIds.has(String(e.source)) && validNodeIds.has(String(e.target)))
-      .map(toEdge);
+      .map((edge) => toEdge(edge, !hideEdgeLabels));
     if (edgesToAdd.length > 0) cy.add(edgesToAdd);
 
     // Restore stable positions for known nodes.
@@ -563,7 +578,7 @@ export default function GraphView({
     } catch {
       /* ignore */
     }
-  }, [graph, elements, layoutKey, staggerMs]);
+  }, [graph, elements, layoutKey, staggerMs, hideEdgeLabels]);
 
   useEffect(() => {
     const cy = cyRef.current;
@@ -624,6 +639,10 @@ export default function GraphView({
   useEffect(() => {
     const cy = cyRef.current;
     if (!cy) return;
+    if (!showHoverCard) {
+      setHovered(null);
+      return;
+    }
     const onOver = (evt: cytoscapeType.EventObject) => {
       const node = evt.target as cytoscapeType.NodeSingular;
       const data = node.data() as {
@@ -655,7 +674,7 @@ export default function GraphView({
       cy.off("drag", "node", onOut);
       cy.off("viewport", onViewport);
     };
-  }, []);
+  }, [showHoverCard]);
 
   /**
    * 复位视图：若已有初始坐标快照，则把所有已知节点恢复到初始位置（新增节点保留当前位置），
@@ -753,7 +772,9 @@ export default function GraphView({
           </Button>
         )}
 
-        {hovered && <GraphHoverCard hovered={hovered} container={containerRef.current} onClose={() => setHovered(null)} />}
+        {showHoverCard && hovered && (
+          <GraphHoverCard hovered={hovered} container={containerRef.current} onClose={() => setHovered(null)} />
+        )}
 
         {graph === null && (
           <div className="absolute inset-0 flex items-center justify-center">

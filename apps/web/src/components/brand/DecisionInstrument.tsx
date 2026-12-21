@@ -1,291 +1,219 @@
-import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-function Stage({
-  index,
-  zh,
-  en,
-  last = false,
-  children,
+function NodeCard({
+  code,
+  name,
+  value,
+  unit,
+  detail,
+  warn = false,
+  selected = false,
 }: {
-  index: string;
-  zh: string;
-  en: string;
-  last?: boolean;
-  children: ReactNode;
+  code: string;
+  name: string;
+  value: string;
+  unit: string;
+  detail?: string;
+  warn?: boolean;
+  selected?: boolean;
 }) {
   return (
-    <li className="relative grid grid-cols-[28px_minmax(0,1fr)] gap-x-3.5 sm:gap-x-4">
-      <div className="flex flex-col items-center">
-        <span className="flex h-7 w-7 shrink-0 items-center justify-center border border-border bg-secondary/60 font-mono text-[10px] font-medium tabular-nums text-muted-foreground">
-          {index}
+    <div
+      className={cn(
+        "min-w-0 rounded-md border px-3 py-3 backdrop-blur-sm",
+        selected
+          ? "border-[#7FA4FF] bg-[#2255DF]/25"
+          : warn
+            ? "border-[#F0A06A]/70 bg-[#A5460D]/15"
+            : "border-white/15 bg-white/[0.055]",
+      )}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#A9C3EA]">
+          {code}
         </span>
-        {!last && (
-          <span aria-hidden="true" className="mt-1 w-px flex-1 bg-border" />
+        {selected && (
+          <span className="rounded-sm bg-[#3E70E4] px-1.5 py-0.5 text-[10px] font-medium leading-none text-white">
+            推荐
+          </span>
+        )}
+        {warn && (
+          <span className="inline-flex items-center gap-1 rounded-sm bg-[#A5460D] px-1.5 py-0.5 text-[10px] font-medium leading-none text-white">
+            <svg viewBox="0 0 12 12" className="h-2.5 w-2.5" aria-hidden="true">
+              <path d="M6 1.2 11 10.4H1Z" fill="currentColor" />
+              <path d="M6 4.4v3.1" stroke="#A5460D" strokeWidth="1.2" />
+              <circle cx="6" cy="8.8" r="0.6" fill="#A5460D" />
+            </svg>
+            缺口
+          </span>
         )}
       </div>
-      <div className={cn("min-w-0", !last && "pb-5")}>
-        <div className="flex h-7 flex-wrap items-baseline gap-x-2">
-          <p className="font-serif text-[16px] font-semibold leading-none tracking-[-0.005em] text-foreground">
-            {zh}
-          </p>
-          <span className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-muted-foreground">
-            {en}
-          </span>
-        </div>
-        <div className="mt-2.5">{children}</div>
-      </div>
-    </li>
+      <p className="mt-1.5 text-[12.5px] leading-tight text-[#DCE8FA]">{name}</p>
+      <p className="mt-2 flex flex-wrap items-baseline gap-x-1.5">
+        <span className="bp-num text-[26px] font-semibold leading-none text-white sm:text-[28px]">
+          {value}
+        </span>
+        <span className="text-[11px] text-[#A9C3EA]">{unit}</span>
+      </p>
+      {detail && (
+        <p
+          className={cn(
+            "mt-1.5 text-[11px] leading-snug",
+            warn ? "text-[#FFC08C]" : "text-[#A9C3EA]",
+          )}
+        >
+          {detail}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Link({
+  label,
+  tone = "default",
+}: {
+  label: string;
+  tone?: "default" | "warn";
+}) {
+  return (
+    <div className="flex items-center justify-center gap-2 py-1 sm:flex-col sm:py-0">
+      <span
+        aria-hidden="true"
+        className={cn(
+          "h-5 w-px shrink-0 border-l sm:h-px sm:w-full sm:border-l-0",
+          tone === "warn"
+            ? "border-dashed border-[#F0A06A]/80"
+            : "border-[#8FB4FF]/45",
+        )}
+      />
+      <span className="whitespace-nowrap font-mono text-[9.5px] leading-none tracking-[0.04em] text-[#A9C3EA]">
+        {label}
+      </span>
+      <span
+        aria-hidden="true"
+        className={cn(
+          "h-5 w-px shrink-0 border-l sm:h-px sm:w-full sm:border-l-0",
+          tone === "warn"
+            ? "border-dashed border-[#F0A06A]/80"
+            : "border-[#8FB4FF]/45",
+        )}
+      />
+    </div>
   );
 }
 
 /**
- * Schematic product visual: evidence → scenario → branches → report.
- * Everything is HTML/CSS/SVG; it labels itself as a schematic and shows
- * the trust boundary (uncited model estimates are named as such).
+ * Landing-page link diagram: a delivery chain on a deep-blue drafting canvas,
+ * answering "which order is hit when supply slips?" with the same numbers the
+ * workbench shows. Pure HTML/CSS, responsive from 320px upward.
  */
 export function DecisionInstrument({ className }: { className?: string }) {
   return (
-    <figure className={cn("relative mx-auto w-full max-w-[600px]", className)}>
-      <div
-        aria-hidden="true"
-        className="absolute -bottom-3.5 -right-3.5 -z-10 hidden h-full w-full border border-border sm:block"
-      />
-      <div className="relative overflow-hidden rounded-md border border-border bg-card shadow-instrument">
-        <div className="flex items-center justify-between gap-3 border-b border-border bg-secondary/40 px-4 py-2.5 sm:px-5">
-          <span className="flex items-center gap-2 font-mono text-[9.5px] uppercase tracking-[0.2em] text-muted-foreground">
+    <figure className={cn("relative mx-auto w-full max-w-[880px]", className)}>
+      <div className="bp-canvas overflow-hidden border border-white/10">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-4 py-3 sm:px-5">
+          <div className="flex min-w-0 items-center gap-2">
             <span
               aria-hidden="true"
-              className="h-1.5 w-1.5 rounded-full bg-brand"
+              className="h-2 w-2 shrink-0 rounded-[2px] bg-[#7FA4FF]"
             />
-            Decision record
-          </span>
-          <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-muted-foreground">
-            示意 · Schematic
+            <span className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-[#A9C3EA]">
+              HB-01 · 交付链路
+            </span>
+          </div>
+          <span className="rounded-full border border-white/15 px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.12em] text-[#DCE8FA]">
+            方案 C · 本地调拨
           </span>
         </div>
 
-        <div className="px-4 py-5 sm:px-6 sm:py-6">
-          <p className="editorial-kicker">From evidence to decision</p>
-          <p className="mt-1.5 font-serif text-[21px] leading-snug tracking-[-0.01em] sm:text-[23px]">
-            一条可以回看的推演链
-          </p>
+        <div className="px-4 pb-5 pt-4 sm:px-5">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+            <p className="text-[16px] font-semibold leading-snug text-white sm:text-[18px]">
+              车载显示模组缺料保交付
+            </p>
+            <p className="font-mono text-[10.5px] uppercase tracking-[0.08em] text-[#A9C3EA]">
+              需求 1,200 套 · D3 18:00 交付
+            </p>
+          </div>
 
-          <ol className="mt-5">
-            <Stage index="01" zh="证据" en="Evidence">
-              <div className="grid grid-cols-2 gap-2.5">
-                <div className="rounded-[3px] border border-border bg-background/70 px-3 py-2.5">
-                  <div className="flex items-center justify-between gap-2 font-mono text-[8.5px] uppercase tracking-[0.14em] text-muted-foreground">
-                    <span>原始材料</span>
-                    <span className="text-brand">p. 12</span>
-                  </div>
-                  <div className="mt-2.5 space-y-1.5" aria-hidden="true">
-                    <div className="h-[3px] w-full bg-muted-foreground/25" />
-                    <div className="h-[3px] w-11/12 bg-muted-foreground/20" />
-                    <div className="h-[3px] w-3/4 bg-brand/55" />
-                    <div className="h-[3px] w-5/6 bg-muted-foreground/20" />
-                  </div>
-                </div>
-                <div className="rounded-[3px] border border-border bg-background/70 px-3 py-2">
-                  <div className="flex items-center justify-between gap-2 font-mono text-[8.5px] uppercase tracking-[0.14em] text-muted-foreground">
-                    <span>图谱关系</span>
-                    <span>graph</span>
-                  </div>
-                  <svg
-                    viewBox="0 0 132 46"
-                    className="mt-1.5 h-11 w-full text-muted-foreground"
-                    role="img"
-                    aria-label="图谱关系示意：材料、角色与事件彼此连接"
-                  >
-                    <g
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1"
-                      opacity="0.55"
-                    >
-                      <path d="M20 30 48 12M48 12l30 14M78 26l30-14M108 12l14 20M78 26l-8 12M70 38l40-12" />
-                    </g>
-                    <circle
-                      cx="20"
-                      cy="30"
-                      r="3.5"
-                      fill="hsl(var(--card))"
-                      stroke="currentColor"
-                      strokeWidth="1.2"
-                    />
-                    <circle
-                      cx="48"
-                      cy="12"
-                      r="3.5"
-                      fill="hsl(var(--card))"
-                      stroke="currentColor"
-                      strokeWidth="1.2"
-                    />
-                    <circle cx="78" cy="26" r="5" className="fill-brand" />
-                    <circle
-                      cx="108"
-                      cy="12"
-                      r="3.5"
-                      fill="hsl(var(--card))"
-                      stroke="currentColor"
-                      strokeWidth="1.2"
-                    />
-                    <circle
-                      cx="122"
-                      cy="32"
-                      r="3.5"
-                      fill="hsl(var(--card))"
-                      stroke="currentColor"
-                      strokeWidth="1.2"
-                    />
-                    <circle
-                      cx="70"
-                      cy="38"
-                      r="3"
-                      fill="hsl(var(--card))"
-                      stroke="currentColor"
-                      strokeWidth="1.2"
-                    />
-                  </svg>
-                </div>
-              </div>
-            </Stage>
+          <div
+            role="img"
+            aria-label="交付链路：黄石驱动板可用 780 片，经增补 180 片进入武汉模组厂，形成 1,140 套可交付；其中襄阳整车厂 800 / 800 套足量交付，十堰装配厂 340 / 400 套，缺 60 套，尚未满足交付约束。"
+            className="mt-4 grid grid-cols-1 items-stretch gap-1 sm:grid-cols-[1fr_56px_1fr_56px_1.1fr] sm:gap-0"
+          >
+            <NodeCard
+              code="上游 · 黄石"
+              name="驱动板"
+              value="780"
+              unit="片 可用总量"
+              detail="增补 180 片已计入"
+            />
+            <Link label="×1 套/片" />
+            <NodeCard
+              code="加工 · 武汉"
+              name="模组厂"
+              value="1,140"
+              unit="套 可交付"
+              detail="含成品 360 套"
+              selected
+            />
+            <Link label="按单分配" tone="warn" />
+            <div className="grid grid-cols-1 gap-2">
+              <NodeCard
+                code="下游 · 襄阳"
+                name="整车厂"
+                value="800"
+                unit="/ 800 套"
+                detail="足量交付"
+              />
+              <NodeCard
+                code="下游 · 十堰"
+                name="装配厂"
+                value="340"
+                unit="/ 400 套"
+                detail="缺 60 套 · 待协商分批窗口"
+                warn
+              />
+            </div>
+          </div>
 
-            <Stage index="02" zh="情境" en="Scenario">
-              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-2">
-                {["角色", "互动规则", "时间线快照"].map((label, i) => (
-                  <span key={label} className="flex items-center gap-1.5">
-                    {i > 0 && (
-                      <span
-                        aria-hidden="true"
-                        className="h-px w-3 bg-border"
-                      />
-                    )}
-                    <span className="inline-flex items-center gap-1.5 rounded-[3px] border border-border bg-background/70 px-2.5 py-1 text-[11.5px] leading-5 text-foreground/90">
-                      <span
-                        aria-hidden="true"
-                        className="h-1 w-1 shrink-0 bg-brand"
-                      />
-                      {label}
-                    </span>
-                  </span>
-                ))}
-              </div>
-            </Stage>
-
-            <Stage index="03" zh="分支" en="Branches">
-              <div className="flex items-center gap-3">
-                <svg
-                  viewBox="0 0 60 100"
-                  className="h-[92px] w-[50px] shrink-0 overflow-visible"
-                  aria-hidden="true"
-                >
-                  <g
-                    fill="none"
-                    strokeWidth="1.25"
-                    strokeLinecap="round"
-                  >
-                    <path
-                      d="M2 50 C 22 50, 26 16, 54 16"
-                      stroke="hsl(var(--border))"
-                    />
-                    <path
-                      d="M2 50 C 24 50, 26 50, 54 50"
-                      stroke="hsl(var(--brand))"
-                      strokeWidth="1.6"
-                    />
-                    <path
-                      d="M2 50 C 22 50, 26 84, 54 84"
-                      stroke="hsl(var(--border))"
-                    />
-                  </g>
-                  <circle cx="2" cy="50" r="2.5" className="fill-brand" />
-                  <circle
-                    cx="56"
-                    cy="16"
-                    r="3"
-                    fill="hsl(var(--card))"
-                    stroke="hsl(var(--border))"
-                    strokeWidth="1.25"
-                  />
-                  <circle cx="56" cy="50" r="3.2" className="fill-brand" />
-                  <circle
-                    cx="56"
-                    cy="84"
-                    r="3"
-                    fill="hsl(var(--card))"
-                    stroke="hsl(var(--border))"
-                    strokeWidth="1.25"
-                  />
-                </svg>
-                <ul className="min-w-0 flex-1 space-y-1.5">
-                  <li className="flex min-h-8 flex-wrap items-center justify-between gap-x-2 gap-y-0.5 rounded-[3px] border border-transparent px-2.5 py-1 text-[12px] leading-5 text-muted-foreground">
-                    <span className="font-medium text-foreground/80">
-                      分支 A
-                    </span>
-                    <span className="text-[10.5px]">模型估计 · 未附引用</span>
-                  </li>
-                  <li className="flex min-h-8 flex-wrap items-center justify-between gap-x-2 gap-y-0.5 rounded-[3px] border border-brand/25 bg-brand-soft/70 px-2.5 py-1 text-[12px] leading-5">
-                    <span className="font-medium">分支 B</span>
-                    <span className="text-[10.5px] text-brand">
-                      模型估计 · 引用时间线 [1]
-                    </span>
-                  </li>
-                  <li className="flex min-h-8 flex-wrap items-center justify-between gap-x-2 gap-y-0.5 rounded-[3px] border border-transparent px-2.5 py-1 text-[12px] leading-5 text-muted-foreground">
-                    <span className="font-medium text-foreground/80">
-                      分支 C
-                    </span>
-                    <span className="text-[10.5px]">模型估计 · 未附引用</span>
-                  </li>
-                </ul>
-              </div>
-            </Stage>
-
-            <Stage index="04" zh="报告" en="Report" last>
-              <div className="rounded-[3px] border border-border bg-background/70">
-                <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2 font-mono text-[8.5px] uppercase tracking-[0.14em] text-muted-foreground">
-                  <span>Situation report</span>
-                  <span className="text-brand">引用可回链</span>
-                </div>
-                <div className="px-3 py-2.5">
-                  <div className="flex items-baseline justify-between gap-3 font-mono text-[8.5px] uppercase tracking-[0.14em] text-muted-foreground">
-                    <span>报告段落</span>
-                    <span>Citation index</span>
-                  </div>
-                  <p className="mt-1.5 text-[12.5px] leading-relaxed text-foreground/85">
-                    若回应延后一天，讨论焦点可能从「发生了什么」转向「为何迟」。
-                    <sup className="mx-0.5 font-mono text-[9px] text-brand">
-                      [1]
-                    </sup>
-                    <span className="text-muted-foreground">
-                      这是情境中的模型推演，不是事实陈述。
-                    </span>
-                  </p>
-                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                    <span className="inline-flex items-center gap-1.5 rounded-[3px] border border-border bg-card px-2 py-0.5 font-mono text-[9px] text-muted-foreground">
-                      <span className="text-brand">[1]</span> 时间线事件
-                    </span>
-                    <span className="inline-flex items-center gap-1.5 rounded-[3px] border border-border bg-card px-2 py-0.5 font-mono text-[9px] text-muted-foreground">
-                      <span className="text-brand">[2]</span> 角色发言
-                    </span>
-                    <span className="inline-flex items-center gap-1.5 rounded-[3px] border border-dashed border-border px-2 py-0.5 font-mono text-[9px] text-muted-foreground">
-                      缺口 · 未定位引用
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </Stage>
-          </ol>
+          <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-white/10 pt-3 text-[11.5px] text-[#A9C3EA]">
+            <span>
+              可交付{" "}
+              <b className="bp-num ml-1 text-[13px] font-semibold text-white">
+                1,140 套
+              </b>
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <svg viewBox="0 0 12 12" className="h-3 w-3 text-[#FFC08C]" aria-hidden="true">
+                <path d="M6 1.2 11 10.4H1Z" fill="currentColor" />
+              </svg>
+              未满足约束{" "}
+              <b className="bp-num ml-1 text-[13px] font-semibold text-[#FFC08C]">
+                缺口 60 套
+              </b>
+            </span>
+            <span>
+              增量费用{" "}
+              <b className="bp-num ml-1 text-[13px] font-semibold text-white">
+                ¥9,000
+              </b>
+            </span>
+            <span className="ml-auto hidden font-mono text-[10px] uppercase tracking-[0.14em] text-[#8FB4FF] lg:inline">
+              点节点 · 回看证据
+            </span>
+          </div>
         </div>
       </div>
 
-      <figcaption className="mt-3 flex max-w-[600px] items-start gap-2.5 px-1 text-[11.5px] leading-relaxed text-muted-foreground">
+      <figcaption className="mt-3 flex items-start gap-2.5 px-1 text-[11.5px] leading-relaxed text-muted-foreground">
         <span
           aria-hidden="true"
-          className="mt-[7px] h-1 w-1 shrink-0 bg-brand"
+          className="mt-[7px] h-1 w-1 shrink-0 rounded-[1px] bg-primary"
         />
         <span>
-          示意图。分支是情境中的模型估计，不是概率承诺，也不是对未来的预测；没有事件引用的分支会被如实标出。
+          同一输入快照下的 A / B / C 方案比较：每个数字都能追溯到材料、规则与计算过程。
         </span>
       </figcaption>
     </figure>

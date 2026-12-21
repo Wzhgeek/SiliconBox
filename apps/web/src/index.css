@@ -3,10 +3,12 @@
 @tailwind utilities;
 
 /* ==========================================================================
-   SiliconBox — "decision intelligence instrument"
-   Warm paper, ink typography, one restrained emerald signal.
-   Typography is 100% local (system serif / sans / mono). No network imports.
-   Every shadcn token below stays compatible with untouched feature pages.
+   SiliconBox — industrial blueprint
+   Light gray work surface, deep-blue link canvas, white data sheets, one
+   signal blue for actions/selection and one orange for unmet constraints.
+   Typography is 100% local (Chinese system sans + tabular figures). No
+   network imports. Every shadcn token below stays compatible with untouched
+   feature pages.
    ========================================================================== */
 
 @layer base {
@@ -14,76 +16,88 @@
     color-scheme: light;
 
     /* Surfaces & ink */
-    --background: 44 36% 95%;            /* warm paper */
-    --foreground: 160 14% 11%;           /* ink */
-    --card: 44 45% 98%;                  /* raised sheet */
-    --card-foreground: 160 14% 11%;
-    --popover: 44 45% 98%;
-    --popover-foreground: 160 14% 11%;
+    --background: 233 36% 96%;           /* #F2F5F9 work surface */
+    --foreground: 215 57% 15%;           /* #10223B text */
+    --card: 0 0% 100%;                   /* white data sheet */
+    --card-foreground: 215 57% 15%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 215 57% 15%;
 
-    /* Emerald signal — the only accent hue in the system */
-    --primary: 158 55% 24%;
-    --primary-foreground: 44 45% 97%;
-    --secondary: 42 22% 91%;
-    --secondary-foreground: 160 14% 15%;
-    --muted: 42 22% 91%;
-    --muted-foreground: 155 8% 36%;
-    --accent: 152 24% 90%;
-    --accent-foreground: 158 40% 17%;
+    /* Signal blue — actions and selection only */
+    --primary: 224 74% 50%;              /* #2255DF */
+    --primary-foreground: 0 0% 100%;
+    --secondary: 217 39% 94%;
+    --secondary-foreground: 215 57% 18%;
+    --muted: 214 33% 95%;
+    --muted-foreground: 215 20% 41%;
+    --accent: 220 78% 95%;
+    --accent-foreground: 224 60% 22%;
 
     /* Status */
-    --destructive: 4 64% 42%;
-    --destructive-foreground: 44 45% 97%;
+    --destructive: 4 76% 40%;
+    --destructive-foreground: 0 0% 100%;
+    --warning: 22 85% 35%;               /* #A5460D on light */
+    --warning-foreground: 0 0% 100%;
+    --warning-soft: 26 82% 94%;
 
     /* Lines */
-    --border: 40 16% 83%;
-    --input: 40 14% 74%;
-    --ring: 158 55% 28%;
-    --radius: 0.375rem;
+    --border: 214 30% 89%;               /* #DCE3EC */
+    --input: 211 24% 81%;
+    --ring: 224 74% 50%;
+    --radius: 0.75rem;
 
-    /* Editorial extensions */
-    --sidebar: 42 28% 93%;
-    --paper: 44 43% 98%;
-    --ink: 158 14% 9%;
-    --brand: 158 55% 24%;
-    --brand-foreground: 44 43% 97%;
-    --brand-soft: 152 26% 90%;
-    --brand-ink: 158 32% 12%;
+    /* Blueprint extensions */
+    --sidebar: 0 0% 100%;
+    --paper: 0 0% 100%;
+    --ink: 215 57% 15%;
+    --brand: 224 74% 50%;
+    --brand-foreground: 0 0% 100%;
+    --brand-soft: 222 79% 95%;
+    --brand-ink: 215 57% 15%;
+    --canvas: 214 68% 15%;               /* #0C223E deep-blue link canvas */
+    --canvas-foreground: 214 62% 96%;
+    --grid-line: 215 57% 15%;
   }
 
   .dark {
     color-scheme: dark;
 
-    --background: 160 12% 6%;
-    --foreground: 42 22% 90%;
-    --card: 160 10% 9%;
-    --card-foreground: 42 22% 90%;
-    --popover: 160 10% 11%;
-    --popover-foreground: 42 22% 90%;
+    --background: 215 55% 9%;
+    --foreground: 214 45% 94%;
+    --card: 215 53% 13%;
+    --card-foreground: 214 45% 94%;
+    --popover: 215 50% 11%;
+    --popover-foreground: 214 45% 94%;
 
-    --primary: 155 46% 56%;
-    --primary-foreground: 160 24% 7%;
-    --secondary: 160 8% 14%;
-    --secondary-foreground: 42 18% 88%;
-    --muted: 160 8% 14%;
-    --muted-foreground: 42 9% 64%;
-    --accent: 155 16% 17%;
-    --accent-foreground: 42 22% 90%;
+    --primary: 222 83% 65%;
+    --primary-foreground: 216 68% 9%;
+    --secondary: 216 36% 17%;
+    --secondary-foreground: 214 40% 90%;
+    --muted: 216 33% 16%;
+    --muted-foreground: 215 22% 68%;
+    --accent: 221 46% 20%;
+    --accent-foreground: 214 60% 93%;
 
-    --destructive: 4 62% 56%;
-    --destructive-foreground: 44 40% 97%;
+    --destructive: 4 72% 60%;
+    --destructive-foreground: 0 0% 100%;
+    --warning: 27 88% 66%;
+    --warning-foreground: 24 60% 10%;
+    --warning-soft: 26 50% 18%;
 
-    --border: 158 9% 19%;
-    --input: 158 9% 25%;
-    --ring: 155 46% 55%;
+    --border: 216 32% 21%;
+    --input: 216 28% 28%;
+    --ring: 222 83% 65%;
 
-    --sidebar: 160 11% 8%;
-    --paper: 160 10% 9%;
-    --ink: 42 22% 90%;
-    --brand: 155 46% 56%;
-    --brand-foreground: 160 24% 7%;
-    --brand-soft: 155 22% 15%;
-    --brand-ink: 42 25% 92%;
+    --sidebar: 216 52% 8%;
+    --paper: 216 48% 11%;
+    --ink: 214 45% 94%;
+    --brand: 222 83% 65%;
+    --brand-foreground: 216 68% 9%;
+    --brand-soft: 222 45% 20%;
+    --brand-ink: 214 60% 92%;
+    --canvas: 216 62% 10%;
+    --canvas-foreground: 214 62% 96%;
+    --grid-line: 214 62% 96%;
   }
 
   * {
@@ -104,16 +118,17 @@
 
   body {
     @apply bg-background font-sans text-foreground antialiased;
-    font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+    font-feature-settings: "kern" 1, "liga" 1, "calt" 1, "tnum" 1;
+    font-variant-numeric: tabular-nums;
     text-rendering: optimizeLegibility;
   }
 
   ::selection {
-    background-color: hsl(var(--brand) / 0.22);
+    background-color: hsl(var(--brand) / 0.2);
     color: hsl(var(--foreground));
   }
 
-  :where(a, button, input, select, textarea, summary, [role="button"], [role="tab"], [role="menuitem"]):focus-visible {
+  :where(a, button, input, select, textarea, summary, [role="button"], [role="tab"], [role="menuitem"], [tabindex]):focus-visible {
     outline: 2px solid hsl(var(--ring));
     outline-offset: 2px;
   }
@@ -167,30 +182,44 @@
 }
 
 @layer components {
-  /* Small, letterspaced mono label used above headings */
+  /* Small engineering label used above headings and beside figures */
   .editorial-kicker {
-    @apply font-mono text-[10px] font-medium uppercase tracking-[0.22em] text-muted-foreground;
+    @apply font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-muted-foreground;
   }
 
-  /* Drafting-paper grid: pure CSS, tuned per theme */
+  .bp-kicker {
+    @apply font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-primary;
+  }
+
+  /* Paper grid on the light work surface */
   .bg-blueprint {
     background-image:
-      linear-gradient(to right, hsl(var(--foreground) / 0.055) 1px, transparent 1px),
-      linear-gradient(to bottom, hsl(var(--foreground) / 0.055) 1px, transparent 1px);
+      linear-gradient(to right, hsl(var(--grid-line) / 0.055) 1px, transparent 1px),
+      linear-gradient(to bottom, hsl(var(--grid-line) / 0.055) 1px, transparent 1px);
     background-size: 40px 40px;
   }
 
   .dark .bg-blueprint {
     background-image:
-      linear-gradient(to right, hsl(var(--foreground) / 0.07) 1px, transparent 1px),
-      linear-gradient(to bottom, hsl(var(--foreground) / 0.07) 1px, transparent 1px);
+      linear-gradient(to right, hsl(var(--grid-line) / 0.06) 1px, transparent 1px),
+      linear-gradient(to bottom, hsl(var(--grid-line) / 0.06) 1px, transparent 1px);
   }
 
   .bg-blueprint-fine {
     background-image:
-      linear-gradient(to right, hsl(var(--foreground) / 0.05) 1px, transparent 1px),
-      linear-gradient(to bottom, hsl(var(--foreground) / 0.05) 1px, transparent 1px);
+      linear-gradient(to right, hsl(var(--grid-line) / 0.05) 1px, transparent 1px),
+      linear-gradient(to bottom, hsl(var(--grid-line) / 0.05) 1px, transparent 1px);
     background-size: 12px 12px;
+  }
+
+  /* Blueprint grid drawn above a deep-blue canvas (link diagrams) */
+  .bg-blueprint-dark {
+    background-color: hsl(var(--canvas));
+    background-image:
+      linear-gradient(to right, hsl(214 70% 90% / 0.07) 1px, transparent 1px),
+      linear-gradient(to bottom, hsl(214 70% 90% / 0.07) 1px, transparent 1px);
+    background-size: 28px 28px;
+    color: hsl(var(--canvas-foreground));
   }
 
   .mask-fade-radial {
@@ -198,20 +227,20 @@
     mask-image: radial-gradient(ellipse 78% 72% at 55% 38%, #000 22%, transparent 78%);
   }
 
-  /* Warm radial light in the hero — emerald glow + a low amber paper warmth */
+  /* Soft light wash for page headers — cool gray only, no warm glow */
   .hero-wash {
     background-image:
-      radial-gradient(58% 70% at 82% 16%, hsl(var(--brand) / 0.13) 0%, transparent 62%),
-      radial-gradient(52% 55% at 6% 96%, hsl(38 70% 82% / 0.5) 0%, transparent 60%);
+      radial-gradient(60% 80% at 88% 0%, hsl(var(--brand) / 0.08) 0%, transparent 60%),
+      radial-gradient(55% 60% at 0% 100%, hsl(214 40% 85% / 0.4) 0%, transparent 62%);
   }
 
   .dark .hero-wash {
     background-image:
-      radial-gradient(58% 70% at 82% 16%, hsl(var(--brand) / 0.16) 0%, transparent 62%),
-      radial-gradient(50% 55% at 6% 96%, hsl(38 36% 30% / 0.3) 0%, transparent 60%);
+      radial-gradient(60% 80% at 88% 0%, hsl(var(--brand) / 0.12) 0%, transparent 60%),
+      radial-gradient(55% 60% at 0% 100%, hsl(216 40% 22% / 0.32) 0%, transparent 62%);
   }
 
-  /* Inline SVG fractal noise, applied as a pseudo-element beneath content */
+  /* Subtle drafting grain; kept at a whisper so data stays crisp */
   .grain-overlay {
     position: relative;
     isolation: isolate;
@@ -223,17 +252,48 @@
     inset: 0;
     z-index: -1;
     pointer-events: none;
-    opacity: 0.05;
+    opacity: 0.025;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
     background-size: 160px 160px;
   }
 
   .dark .grain-overlay::before {
-    opacity: 0.09;
+    opacity: 0.05;
   }
 
   .hide-search-cancel::-webkit-search-cancel-button {
     -webkit-appearance: none;
     appearance: none;
+  }
+
+  /* ── Blueprint primitives ───────────────────────────────────────────── */
+  .bp-card {
+    @apply rounded-lg border border-border bg-card text-card-foreground;
+    box-shadow: 0 1px 2px hsl(215 57% 15% / 0.03), 0 10px 28px -24px hsl(214 68% 15% / 0.35);
+  }
+
+  .bp-canvas {
+    @apply rounded-lg bg-blueprint-dark;
+    box-shadow: 0 18px 40px -28px hsl(214 68% 15% / 0.65);
+  }
+
+  .bp-num {
+    font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
+  }
+
+  /* Blue rule beside a recommendation / rule note */
+  .bp-rule {
+    border-left: 3px solid hsl(var(--brand));
+  }
+
+  /* Orange rule beside an unmet constraint */
+  .bp-warn-rule {
+    border-left: 3px solid hsl(var(--warning));
+  }
+
+  .num {
+    font-variant-numeric: tabular-nums;
   }
 }

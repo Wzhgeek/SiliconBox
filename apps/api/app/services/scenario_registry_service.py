@@ -55,6 +55,11 @@ DEFAULT_SCENARIO_TYPES = [
     "three_kingdoms",
     "industrial_delivery",
 ]
+_LEGACY_DEFENSIVE_DESCRIPTIONS = {
+    "world_cup_sim": "虚构赛会故事线：强调赛前态、媒体回旋与看台风浪；数值仅为叙事服务，不承诺真实赛果或版权赛事映射。",
+    "peer_review": "虚构的投稿—审稿—程序会议叙事；用于讨论意见分歧与修回节奏，不替代真实同行评议结论。",
+    "three_kingdoms": "势力叙事的沙盘：纵横、计策、军情与说辞，强调演义笔调与反事实可能，非正史考据器。",
+}
 _SCENARIO_TYPE_PATTERN = re.compile(r"^[a-z][a-z0-9_]{1,63}$")
 _ROLE_DISPLAY_NAMES = {
     "investigator": "调查者",
@@ -123,6 +128,10 @@ class ScenarioRegistryService:
                 changed = True
             else:
                 base_config = dict(existing.config_json or {})
+                if existing.description == _LEGACY_DEFENSIVE_DESCRIPTIONS.get(scenario_type):
+                    existing.description = adapter.description
+                    update_scenario(self.db, existing)
+                    changed = True
                 if base_config.get("base_adapter") != scenario_type:
                     base_config["base_adapter"] = scenario_type
                     existing.config_json = base_config

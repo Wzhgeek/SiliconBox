@@ -1,7 +1,8 @@
 // Author: Zihan Wang
 // <wangzh011031@163.com>
+import { useEffect } from "react";
 import { Factory, Loader2, ShieldCheck } from "lucide-react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useQueryClient } from "@tanstack/react-query";
@@ -19,27 +20,62 @@ import { HistoryTab } from "@/components/project/HistoryTab";
 import { TrustTab } from "@/components/project/TrustTab";
 import { PromoteModal } from "@/components/project/PromoteModal";
 
+const TAB_KEYS = [
+  "overview",
+  "trust",
+  "graph",
+  "timeline",
+  "agents",
+  "evolution",
+  "reports",
+  "history",
+];
+
+const TAB_TRIGGER =
+  "h-9 rounded-none border-b-2 border-transparent bg-transparent px-3 text-[13px] font-medium text-muted-foreground shadow-none data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-primary data-[state=active]:shadow-none";
+
 export default function ProjectDetailPage() {
   const { id } = useParams<{ id: string }>();
   const pid = id!;
   const queryClient = useQueryClient();
 
   const ctx = useProjectDetail(pid);
+  const [searchParams] = useSearchParams();
+  const requestedTab = searchParams.get("tab");
+  const { setActiveTab } = ctx;
 
-  if (!ctx.project) return <div className="flex justify-center py-20"><Loader2 className="w-6 h-6 animate-spin text-emerald-500" /></div>;
+  useEffect(() => {
+    if (requestedTab && TAB_KEYS.includes(requestedTab)) setActiveTab(requestedTab);
+  }, [requestedTab, setActiveTab]);
+
+  if (!ctx.project)
+    return (
+      <div role="status" aria-live="polite" className="flex flex-col items-center justify-center gap-3 py-24 text-muted-foreground">
+        <Loader2 className="h-6 w-6 animate-spin text-primary" aria-hidden="true" />
+        <span className="text-[13px]">正在加载项目…</span>
+      </div>
+    );
 
   return (
     <>
       <div className="flex flex-col h-full overflow-hidden">
-        <div className="px-6 py-3 border-b border-border flex flex-wrap items-center gap-3 shrink-0">
-          <h1 className="font-semibold">{ctx.project.name}</h1>
-          <Badge variant="secondary" className="text-[10px]">{scenarioTypeLabel(ctx.project.scenario_type)}</Badge>
-          <Badge variant="outline" className="text-[10px]">{ctx.project.status}</Badge>
+        <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-card px-4 py-4 sm:px-6 lg:px-8">
+          <div className="min-w-0">
+            <p className="bp-kicker truncate">
+              {ctx.project.code} · {scenarioTypeLabel(ctx.project.scenario_type)}
+            </p>
+            <h1 className="mt-1 truncate text-[20px] font-semibold leading-tight tracking-[-0.01em] sm:text-[24px]">
+              {ctx.project.name}
+            </h1>
+          </div>
+          <Badge variant="secondary" className="ml-1 text-[10px]">
+            {ctx.project.status}
+          </Badge>
           <Link
             to={`/projects/${pid}/industry`}
-            className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1.5 text-[11.5px] text-foreground transition-colors hover:bg-accent"
+            className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-[12px] font-medium text-primary-foreground transition-colors hover:bg-primary/90"
           >
-            <Factory className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
+            <Factory className="h-3.5 w-3.5" aria-hidden="true" />
             工业推演 / 决策工作台
           </Link>
         </div>
@@ -47,25 +83,25 @@ export default function ProjectDetailPage() {
         <StepPanel steps={ctx.steps} />
 
         <Tabs value={ctx.activeTab} onValueChange={ctx.setActiveTab} className="flex-1 flex flex-col overflow-hidden">
-            <TabsList className="rounded-none border-b border-border bg-transparent px-6 h-9 justify-start gap-0 overflow-x-auto overflow-y-hidden flex-nowrap whitespace-nowrap w-full">
-              <TabsTrigger value="overview" className="text-xs data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-b-2 data-[state=active]:border-emerald-500 rounded-none">概览</TabsTrigger>
-              <TabsTrigger value="trust" className="text-xs gap-1.5 data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-b-2 data-[state=active]:border-emerald-500 rounded-none">
+            <TabsList className="h-11 w-full flex-nowrap justify-start gap-1 overflow-x-auto overflow-y-hidden whitespace-nowrap rounded-none border-b border-border bg-card px-3 sm:px-6">
+              <TabsTrigger value="overview" className={TAB_TRIGGER}>概览</TabsTrigger>
+              <TabsTrigger value="trust" className={`${TAB_TRIGGER} gap-1.5`}>
                 <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
                 可信度
               </TabsTrigger>
               {(ctx.graph != null || ctx.steps.extract.status === "loading") && (
-                <TabsTrigger value="graph" className="text-xs data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-b-2 data-[state=active]:border-emerald-500 rounded-none">图谱</TabsTrigger>
+                <TabsTrigger value="graph" className={TAB_TRIGGER}>图谱</TabsTrigger>
               )}
               {(ctx.timeline.length > 0 || ctx.steps.extract.status === "loading") && (
-                <TabsTrigger value="timeline" className="text-xs data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-b-2 data-[state=active]:border-emerald-500 rounded-none">时间线</TabsTrigger>
+                <TabsTrigger value="timeline" className={TAB_TRIGGER}>时间线</TabsTrigger>
               )}
-              <TabsTrigger value="agents" className="text-xs data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-b-2 data-[state=active]:border-emerald-500 rounded-none">角色管理</TabsTrigger>
-              <TabsTrigger value="evolution" className="text-xs data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-b-2 data-[state=active]:border-emerald-500 rounded-none">演化</TabsTrigger>
-              <TabsTrigger value="reports" className="text-xs data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-b-2 data-[state=active]:border-emerald-500 rounded-none">
+              <TabsTrigger value="agents" className={TAB_TRIGGER}>角色管理</TabsTrigger>
+              <TabsTrigger value="evolution" className={TAB_TRIGGER}>演化</TabsTrigger>
+              <TabsTrigger value="reports" className={TAB_TRIGGER}>
                 报告
                 {ctx.reports.length > 0 && <span className="ml-1 text-muted-foreground font-mono text-[10px]">{ctx.reports.length}</span>}
               </TabsTrigger>
-              <TabsTrigger value="history" className="text-xs data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-b-2 data-[state=active]:border-emerald-500 rounded-none">历史</TabsTrigger>
+              <TabsTrigger value="history" className={TAB_TRIGGER}>历史</TabsTrigger>
             </TabsList>
 
             <div ref={ctx.tabBodyScrollRef} className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">

@@ -5,9 +5,11 @@ import {
   ChevronRight,
   Cpu,
   Factory,
+  FileText,
   Layers,
   Menu,
   Moon,
+  Network,
   PanelLeft,
   PanelLeftClose,
   ScrollText,
@@ -27,21 +29,48 @@ import { cn } from "@/lib/utils";
 
 const SIDEBAR_STORAGE_KEY = "siliconbox:sidebar-collapsed";
 
-const NAV_ITEMS = [
-  { to: "/projects", label: "项目", hint: "Projects", icon: Briefcase },
-  { to: "/industry", label: "工业推演", hint: "Industry", icon: Factory },
-  { to: "/scenarios", label: "场景", hint: "Scenarios", icon: Layers },
-  { to: "/llm", label: "LLM 配置", hint: "Models", icon: Cpu },
-  { to: "/logs", label: "日志", hint: "Logs", icon: ScrollText },
+const NAV_GROUPS = [
+  {
+    title: "工作区",
+    en: "Workspace",
+    items: [
+      { to: "/projects", label: "项目总览", icon: Briefcase },
+      { to: "/industry", label: "工业推演", icon: Factory },
+      { to: "/scenarios", label: "场景库", icon: Layers },
+    ],
+  },
+  {
+    title: "决策资产",
+    en: "Assets",
+    items: [
+      { to: "/reports", label: "报告中心", icon: FileText },
+      { to: "/graph", label: "图谱洞察", icon: Network },
+    ],
+  },
+  {
+    title: "管理",
+    en: "Admin",
+    items: [
+      { to: "/llm", label: "模型路由", icon: Cpu },
+      { to: "/logs", label: "运行日志", icon: ScrollText },
+    ],
+  },
 ] as const;
 
 const SEGMENT_LABELS: Record<string, string> = {
-  projects: "项目",
+  projects: "项目总览",
   industry: "工业推演",
-  scenarios: "场景",
-  llm: "LLM 配置",
-  logs: "日志",
-  observability: "日志",
+  scenarios: "场景库",
+  reports: "报告中心",
+  graph: "图谱洞察",
+  llm: "模型路由",
+  logs: "运行日志",
+  observability: "运行日志",
+  studio: "材料建模",
+  impact: "影响链路",
+  lab: "方案推演",
+  decisions: "行动复盘",
+  trust: "可信度",
 };
 
 const NOT_FOUND_LABEL = "未找到页面";
@@ -61,11 +90,21 @@ function buildCrumbs(pathname: string): { label: string; to: string }[] {
     } else if (segments[0] === "projects" && index === 2 && segment === "industry") {
       label = "工业推演";
     } else {
-      label = NOT_FOUND_LABEL;
+      label = SEGMENT_LABELS[segment] ?? "详情";
     }
     crumbs.push({ label, to: acc });
   });
   return crumbs;
+}
+
+function isItemActive(to: string, pathname: string, navLinkActive: boolean) {
+  if (to === "/projects") {
+    return navLinkActive && !/\/industry(\/|$)/.test(pathname);
+  }
+  if (to === "/industry") {
+    return navLinkActive || /\/industry(\/|$)/.test(pathname);
+  }
+  return navLinkActive;
 }
 
 function NavItems({
@@ -75,81 +114,154 @@ function NavItems({
   collapsed?: boolean;
   onNavigate?: () => void;
 }) {
+  const { pathname } = useLocation();
   return (
-    <nav aria-label="主导航" className="flex flex-col gap-1">
-      {NAV_ITEMS.map((item) => {
-        const Icon = item.icon;
-        const link = (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            onClick={onNavigate}
-            className={({ isActive }) =>
-              cn(
-                "group relative flex h-10 items-center rounded-md text-[13.5px] transition-colors duration-150",
-                collapsed ? "justify-center px-0" : "gap-3 px-3",
-                isActive
-                  ? "bg-card text-foreground shadow-[inset_0_0_0_1px_hsl(var(--border))]"
-                  : "text-muted-foreground hover:bg-card/60 hover:text-foreground"
-              )
-            }
-          >
-            {({ isActive }) => (
-              <>
-                {isActive && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute left-0 top-1/2 h-5 w-[2px] -translate-y-1/2 bg-brand"
-                  />
-                )}
-                <Icon
-                  className={cn(
-                    "h-4 w-4 shrink-0",
-                    isActive
-                      ? "text-brand"
-                      : "text-muted-foreground group-hover:text-foreground"
-                  )}
-                  aria-hidden="true"
-                />
-                {collapsed ? (
-                  <span className="sr-only">{item.label}</span>
-                ) : (
-                  <>
-                    <span className="truncate">{item.label}</span>
-                    <span
-                      aria-hidden="true"
-                      className="ml-auto font-mono text-[8.5px] uppercase tracking-[0.16em] text-muted-foreground/60"
-                    >
-                      {item.hint}
-                    </span>
-                  </>
-                )}
-              </>
-            )}
-          </NavLink>
-        );
+    <nav aria-label="主导航" className="flex flex-col gap-5">
+      {NAV_GROUPS.map((group, groupIndex) => (
+        <div key={group.title}>
+          {collapsed ? (
+            groupIndex > 0 && (
+              <div
+                aria-hidden="true"
+                className="mx-auto mb-4 h-px w-6 bg-border"
+              />
+            )
+          ) : (
+            <p className="mb-2 flex items-baseline justify-between px-3">
+              <span className="text-[11px] font-semibold tracking-[0.08em] text-muted-foreground">
+                {group.title}
+              </span>
+              <span
+                aria-hidden="true"
+                className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted-foreground/60"
+              >
+                {group.en}
+              </span>
+            </p>
+          )}
+          <div className="flex flex-col gap-1">
+            {group.items.map((item) => {
+              const Icon = item.icon;
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  onClick={onNavigate}
+                  className={({ isActive }) =>
+                    cn(
+                      "group relative flex h-10 items-center rounded-md text-[13.5px] transition-colors duration-150",
+                      collapsed ? "justify-center px-0" : "gap-3 px-3",
+                      isItemActive(item.to, pathname, isActive)
+                        ? "bg-brand-soft font-medium text-primary"
+                        : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                    )
+                  }
+                >
+                  {({ isActive }) => {
+                    const active = isItemActive(item.to, pathname, isActive);
+                    return (
+                      <>
+                        {active && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-sm bg-primary"
+                          />
+                        )}
+                        <Icon
+                          className={cn(
+                            "h-4 w-4 shrink-0",
+                            active
+                              ? "text-primary"
+                              : "text-muted-foreground group-hover:text-foreground",
+                          )}
+                          aria-hidden="true"
+                        />
+                        {collapsed ? (
+                          <span className="sr-only">{item.label}</span>
+                        ) : (
+                          <span className="truncate">{item.label}</span>
+                        )}
+                      </>
+                    );
+                  }}
+                </NavLink>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+    </nav>
+  );
+}
 
-        return collapsed ? (
-          <Tooltip key={item.to} delayDuration={100}>
-            <TooltipTrigger asChild>{link}</TooltipTrigger>
-            <TooltipContent side="right">{item.label}</TooltipContent>
-          </Tooltip>
-        ) : (
-          link
-        );
-      })}
+function NavItemsWithTooltips({
+  collapsed = false,
+  onNavigate,
+}: {
+  collapsed?: boolean;
+  onNavigate?: () => void;
+}) {
+  const { pathname } = useLocation();
+  if (!collapsed) return <NavItems onNavigate={onNavigate} />;
+  return (
+    <nav aria-label="主导航" className="flex flex-col gap-5">
+      {NAV_GROUPS.map((group, groupIndex) => (
+        <div key={group.title}>
+          {groupIndex > 0 && (
+            <div aria-hidden="true" className="mx-auto mb-4 h-px w-6 bg-border" />
+          )}
+          <div className="flex flex-col gap-1">
+            {group.items.map((item) => {
+              const Icon = item.icon;
+              return (
+                <Tooltip key={item.to} delayDuration={100}>
+                  <TooltipTrigger asChild>
+                    <NavLink
+                      to={item.to}
+                      onClick={onNavigate}
+                      aria-label={item.label}
+                      className={({ isActive }) =>
+                        cn(
+                          "group relative flex h-10 items-center justify-center rounded-md transition-colors duration-150",
+                          isItemActive(item.to, pathname, isActive)
+                            ? "bg-brand-soft text-primary"
+                            : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                        )
+                      }
+                    >
+                      {({ isActive }) => (
+                        <>
+                          {isItemActive(item.to, pathname, isActive) && (
+                            <span
+                              aria-hidden="true"
+                              className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-sm bg-primary"
+                            />
+                          )}
+                          <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          <span className="sr-only">{item.label}</span>
+                        </>
+                      )}
+                    </NavLink>
+                  </TooltipTrigger>
+                  <TooltipContent side="right">{item.label}</TooltipContent>
+                </Tooltip>
+              );
+            })}
+          </div>
+        </div>
+      ))}
     </nav>
   );
 }
 
 function ProductPromise({ className }: { className?: string }) {
   return (
-    <div className={cn("border-l-2 border-brand pl-3", className)}>
+    <div className={cn("border-l-2 border-primary pl-3", className)}>
       <p className="text-[12.5px] font-medium leading-relaxed text-foreground">
-        先看证据，再推演下一步。
+        规则推演 · 证据回看 · 行动复盘
       </p>
       <p className="mt-0.5 text-[11.5px] leading-relaxed text-muted-foreground">
-        可回看、可核对的情境推演工作台。
+        方案比较 · 记录可追溯 · 行动可复盘
       </p>
     </div>
   );
@@ -197,23 +309,23 @@ export default function AppLayout() {
           id="app-sidebar"
           className={cn(
             "relative hidden shrink-0 flex-col border-r border-border bg-sidebar transition-[width] duration-200 lg:flex",
-            collapsed ? "w-[68px]" : "w-60"
+            collapsed ? "w-[72px]" : "w-[232px]",
           )}
         >
           <div
             className={cn(
-              "flex h-16 shrink-0 items-center border-b border-border/70",
-              collapsed ? "justify-center px-2" : "px-4"
+              "flex h-16 shrink-0 items-center border-b border-border",
+              collapsed ? "justify-center px-2" : "px-4",
             )}
           >
             <Link
               to="/"
-              aria-label="SiliconBox 首页"
-              title={collapsed ? "SiliconBox · 首页" : undefined}
+              aria-label="硅基沙盒首页"
+              title={collapsed ? "硅基沙盒 · 首页" : undefined}
               className="rounded-sm focus-visible:outline-offset-4"
             >
               {collapsed ? (
-                <BrandMark className="h-7 w-7 text-foreground" />
+                <BrandMark className="h-8 w-8" />
               ) : (
                 <BrandLockup />
               )}
@@ -229,16 +341,13 @@ export default function AppLayout() {
           <div
             className={cn(
               "flex-1 overflow-y-auto overflow-x-hidden pb-4",
-              collapsed ? "px-2.5 pt-5" : "px-3 pt-7"
+              collapsed ? "px-2.5 pt-5" : "px-3 pt-6",
             )}
           >
-            {!collapsed && (
-              <p className="editorial-kicker px-3 pb-2.5">Workspace</p>
-            )}
-            <NavItems collapsed={collapsed} />
+            <NavItemsWithTooltips collapsed={collapsed} />
           </div>
 
-          <div className="border-t border-border/70 p-2.5">
+          <div className="border-t border-border p-2.5">
             <button
               type="button"
               onClick={toggleCollapsed}
@@ -247,8 +356,8 @@ export default function AppLayout() {
               aria-controls="app-sidebar"
               title={collapsed ? "展开侧栏" : undefined}
               className={cn(
-                "flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-[12px] text-muted-foreground transition-colors hover:bg-card/70 hover:text-foreground",
-                collapsed && "justify-center px-0"
+                "flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-[12px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+                collapsed && "justify-center px-0",
               )}
             >
               {collapsed ? (
@@ -260,14 +369,6 @@ export default function AppLayout() {
                 />
               )}
               {!collapsed && <span>收起侧栏</span>}
-              {!collapsed && (
-                <span
-                  aria-hidden="true"
-                  className="ml-auto font-mono text-[8.5px] uppercase tracking-[0.16em] text-muted-foreground/60"
-                >
-                  Sidebar
-                </span>
-              )}
             </button>
           </div>
         </aside>
@@ -280,14 +381,14 @@ export default function AppLayout() {
           >
             <SheetTitle className="sr-only">工作台导航</SheetTitle>
             <SheetDescription className="sr-only">
-              在项目、场景、LLM 配置与日志之间切换。
+              在工作区、决策资产与管理入口之间切换。
             </SheetDescription>
 
-            <div className="flex h-16 shrink-0 items-center border-b border-border/70 px-5 pr-12">
+            <div className="flex h-16 shrink-0 items-center border-b border-border px-5 pr-12">
               <Link
                 to="/"
                 onClick={() => setMobileOpen(false)}
-                aria-label="SiliconBox 首页"
+                aria-label="硅基沙盒首页"
                 className="rounded-sm focus-visible:outline-offset-4"
               >
                 <BrandLockup />
@@ -298,16 +399,15 @@ export default function AppLayout() {
               <ProductPromise />
             </div>
 
-            <div className="flex-1 overflow-y-auto px-3 pb-4 pt-7">
-              <p className="editorial-kicker px-3 pb-2.5">Workspace</p>
+            <div className="flex-1 overflow-y-auto px-3 pb-4 pt-6">
               <NavItems onNavigate={() => setMobileOpen(false)} />
             </div>
 
-            <div className="border-t border-border/70 px-5 py-4">
+            <div className="border-t border-border px-5 py-4">
               <p className="text-[11px] leading-relaxed text-muted-foreground">
-                证据先于观点，失败可见。
+                硅基沙盒 · 工业推演工作台
                 <br />
-                不把模型推演写成既定事实。
+                方案比较 · 记录可追溯 · 行动可复盘
               </p>
             </div>
           </SheetContent>
@@ -329,12 +429,12 @@ export default function AppLayout() {
 
             <Link
               to="/"
-              aria-label="SiliconBox 首页"
+              aria-label="硅基沙盒首页"
               className="flex min-w-0 items-center gap-2 rounded-sm lg:hidden"
             >
-              <BrandMark className="h-5 w-5 shrink-0 text-foreground" />
-              <span className="truncate font-serif text-[17px] font-semibold leading-none tracking-[-0.01em]">
-                SiliconBox
+              <BrandMark className="h-6 w-6 shrink-0" />
+              <span className="truncate text-[17px] font-semibold leading-none tracking-[0.01em]">
+                硅基沙盒
               </span>
             </Link>
 
@@ -382,8 +482,8 @@ export default function AppLayout() {
                 aria-hidden="true"
                 className="hidden items-center gap-1.5 pr-1 font-mono text-[9px] uppercase tracking-[0.18em] text-muted-foreground xl:flex"
               >
-                <span className="h-1.5 w-1.5 rounded-full bg-brand" />
-                Trust-first workspace
+                <span className="h-1.5 w-1.5 rounded-sm bg-primary" />
+                工业推演工作台
               </span>
               <button
                 type="button"
@@ -395,7 +495,7 @@ export default function AppLayout() {
                 <Sun
                   className={cn(
                     "h-4 w-4 transition-all",
-                    theme === "dark" && "rotate-90 scale-0"
+                    theme === "dark" && "rotate-90 scale-0",
                   )}
                   aria-hidden="true"
                 />
@@ -404,7 +504,7 @@ export default function AppLayout() {
                     "absolute h-4 w-4 transition-all",
                     theme === "light"
                       ? "-rotate-90 scale-0"
-                      : "rotate-0 scale-100"
+                      : "rotate-0 scale-100",
                   )}
                   aria-hidden="true"
                 />

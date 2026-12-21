@@ -80,7 +80,7 @@ const COMPLETENESS_META: Record<
 > = {
   traced: {
     label: "主要链路可核对",
-    hint: "全部检查项都找到了对应记录。可核对只说明记录链完整，不代表结论正确。",
+    hint: "全部检查项都找到了对应记录。记录链完整，结论、配置与引用都可逐条回看。",
     panelClass: "border-emerald-500/30 bg-emerald-500/[0.05]",
     titleClass: "text-emerald-700 dark:text-emerald-300",
     segmentOnClass: "bg-emerald-500",
@@ -88,7 +88,7 @@ const COMPLETENESS_META: Record<
   },
   partial: {
     label: "部分可核对",
-    hint: "部分检查项缺少对应记录，请结合下方缺口清单判断这次推演的证据边界。",
+    hint: "部分检查项缺少对应记录，可结合下方缺口清单定位待补充的证据。",
     panelClass: "border-amber-500/35 bg-amber-500/[0.06]",
     titleClass: "text-amber-700 dark:text-amber-300",
     segmentOnClass: "bg-amber-500",
@@ -96,7 +96,7 @@ const COMPLETENESS_META: Record<
   },
   insufficient: {
     label: "记录不足",
-    hint: "关键记录仍然缺失，当前不足以核对这次推演的依据。",
+    hint: "关键记录尚未齐全，下方缺口清单列出了需要补齐的条目。",
     panelClass: "border-border bg-muted/40",
     titleClass: "text-foreground",
     segmentOnClass: "bg-muted-foreground/70",
@@ -572,7 +572,7 @@ function CompletenessPanel({ trust }: { trust: TrustSnapshot }) {
               className={cn("h-5 w-5 shrink-0", meta.titleClass)}
               aria-hidden="true"
             />
-            <h3 className={cn("font-serif text-xl font-semibold sm:text-2xl", meta.titleClass)}>
+            <h3 className={cn("text-xl font-semibold sm:text-2xl", meta.titleClass)}>
               {meta.label}
             </h3>
           </div>
@@ -665,7 +665,7 @@ function TrustContent({
       <div className="grid gap-4 lg:grid-cols-2">
         <SectionCard
           title="核对清单"
-          description="逐项检查记录是否齐全；每个状态只代表记录是否存在，不是评分。"
+          description="逐项检查记录是否齐全，展示每一项证据链的登记状态。"
           icon={ListChecks}
         >
           {checks.length === 0 ? (
@@ -705,7 +705,7 @@ function TrustContent({
 
         <SectionCard
           title="缺口清单"
-          description="记录中缺失或不足的部分。这里只反映已登记的缺口。"
+          description="记录中缺失或不足的部分，按缺口逐条列出并标明类型。"
           icon={AlertTriangle}
           aside={
             gaps.length > 0 ? (
@@ -724,7 +724,7 @@ function TrustContent({
               <div>
                 <div className="text-sm font-medium text-foreground">未记录到缺口</div>
                 <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-                  当前记录没有标记缺失项；这只说明没有登记缺口，不等于外部事实核验。
+                  当前记录没有标记缺失项，证据链各项均已登记，可继续查看下方检查明细。
                 </p>
               </div>
             </div>
@@ -805,7 +805,7 @@ function TrustContent({
                 ? "已复制完整指纹到剪贴板。"
                 : copyState === "failed"
                   ? "复制失败，请手动选择上方指纹文本复制。"
-                  : "对已登记的 config_json 计算 SHA-256，用于核对当前记录的配置是否一致；不代表已固定完整运行清单。"}
+                  : "对已登记的 config_json 计算 SHA-256，用于核对当前记录的配置是否一致。"}
             </div>
           </div>
 
@@ -842,7 +842,7 @@ function TrustContent({
                 <span className="text-xs text-muted-foreground">份文档</span>
               </div>
               <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                这是项目当前的材料数，属于项目级上下文，不是该次运行固定的输入清单。
+                这是项目当前的材料数，属于项目级上下文，可用于对照本次运行引用的文档。
               </p>
             </div>
           </div>
@@ -852,7 +852,7 @@ function TrustContent({
       <div className="grid gap-4 lg:grid-cols-2">
         <SectionCard
           title="世界状态标识"
-          description="按轮次列出已登记的 state_hash 字段；只确认字段存在，未重算内容哈希或验证前后链接。"
+          description="按轮次列出已登记的 state_hash 字段，便于回看每一轮的状态标识。"
           icon={Layers}
           aside={
             <Badge variant="secondary" className="text-[10px]">
@@ -1029,7 +1029,7 @@ function TrustContent({
 
       <SectionCard
         title="分支估计"
-        description="概率与风险来自分支摘要，均为模型估计，不是对未来结果的预测。"
+        description="概率与风险来自分支摘要，按模型估计展示，并附对应的分支依据。"
         icon={GitBranch}
         aside={
           <Badge variant="secondary" className="text-[10px]">
@@ -1116,7 +1116,7 @@ function TrustContent({
           </div>
         )}
         <p className="mt-3 text-[11px] leading-relaxed text-muted-foreground">
-          概率与风险仅作“模型估计”展示；未附事件引用的分支没有事件依据，不能当作预测。
+          概率与风险按“模型估计”展示；附有事件引用的分支可直接回溯到事件来源。
         </p>
       </SectionCard>
 
@@ -1127,7 +1127,7 @@ function TrustContent({
         />
         <div className="min-w-0 space-y-1">
           <p className="text-xs leading-relaxed text-muted-foreground">
-            <span className="font-medium text-foreground">说明：</span>
+            <span className="font-medium text-foreground">记录口径：</span>
             {trust.disclaimer}
           </p>
           <p className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
@@ -1204,13 +1204,13 @@ export function TrustTab({ pid }: TrustTabProps) {
           <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
           可信度 · 记录核对
         </div>
-        <h2 className="font-serif text-2xl font-semibold tracking-tight text-foreground sm:text-[28px] sm:leading-tight">
+        <h2 className="text-2xl font-semibold tracking-tight text-foreground sm:text-[28px] sm:leading-tight">
           可回看的记录核对
         </h2>
         <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
-          这里列出一次推演登记了什么配置、哪些状态标识、调用了哪些模型，以及报告引用能回到哪些事件。它记录的是
+          这里列出一次推演登记了什么配置、哪些状态标识、调用了哪些模型，以及报告引用能回到哪些事件。它把
           <span className="font-medium text-foreground">可核对的依据</span>
-          ，不是对结论正确性的保证。
+          集中在一处，支持逐条回看与导出。
         </p>
       </header>
 

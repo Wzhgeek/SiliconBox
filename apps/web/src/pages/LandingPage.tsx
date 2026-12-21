@@ -1,199 +1,196 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import {
-  ArrowDown,
   ArrowRight,
   ArrowUpRight,
-  FileCheck2,
-  FilePlus2,
+  BarChart3,
+  Check,
+  ClipboardList,
+  Cpu,
+  Database,
+  Factory,
+  FileText,
   GitBranch,
+  Layers,
+  ListChecks,
   Moon,
   Network,
-  ShieldCheck,
-  SlidersHorizontal,
+  ScrollText,
+  Search,
   Sun,
-  Users,
-  type LucideIcon,
+  Workflow,
 } from "lucide-react";
 import { useTheme } from "@/components/theme/ThemeProvider";
 import { BrandLockup } from "@/components/brand/BrandMark";
 import { DecisionInstrument } from "@/components/brand/DecisionInstrument";
+import { api } from "@/lib/api";
+import { scenarioBlurb } from "@/lib/scenario-blurbs";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
 
 const SECTION_LINKS = [
-  { href: "#workflow", label: "工作流" },
-  { href: "#capabilities", label: "能力" },
-  { href: "#use-cases", label: "应用场景" },
-  { href: "#boundary", label: "边界" },
+  { href: "#workflow", label: "推演流程" },
+  { href: "#capabilities", label: "工作台能力" },
+  { href: "#scenarios", label: "场景库" },
+  { href: "#principles", label: "交付标准" },
 ];
 
-const PRINCIPLES = [
+const PROMISES = ["规则推演", "方案比较", "证据回看", "行动复盘"];
+
+const VALUES: { icon: ReactNode; title: string; desc: string }[] = [
   {
-    title: "证据先于观点",
-    detail: "原始记录、模型推断与缺口分开呈现，不混在一段流畅的叙述里。",
+    icon: <GitBranch className="h-4 w-4" aria-hidden="true" />,
+    title: "规则推演",
+    desc: "把缺口、约束与补供路径写进同一张链路图，逐节点算出可交付与未满足量。",
   },
   {
-    title: "不伪造确定性",
-    detail: "分支只是情境中的模型估计，不写成胜率，也不写成预言。",
+    icon: <BarChart3 className="h-4 w-4" aria-hidden="true" />,
+    title: "方案比较",
+    desc: "同一输入快照下并排比较可交付数量、缺口与增量费用，推荐方案给出依据。",
   },
   {
-    title: "失败可见",
-    detail: "缺失、过期与未验证状态直接说出来，而不是被留白盖过去。",
+    icon: <Search className="h-4 w-4" aria-hidden="true" />,
+    title: "证据回看",
+    desc: "每个结论都能回到来源材料、实体关系、规则记录与引用片段。",
+  },
+  {
+    icon: <ListChecks className="h-4 w-4" aria-hidden="true" />,
+    title: "行动复盘",
+    desc: "推演结论沉淀为报告与行动项，回看假设、选择与后续变化。",
   },
 ];
 
-const WORKFLOW: {
-  title: string;
-  detail: string;
-  output: string;
-  icon: LucideIcon;
-}[] = [
+const WORKFLOW = [
   {
-    title: "放入材料",
-    detail: "导入事件时间线、角色档案与背景资料，把材料输入与推演设定分开。",
-    output: "证据与图谱",
-    icon: FilePlus2,
+    step: "01",
+    icon: <ClipboardList className="h-4 w-4" aria-hidden="true" />,
+    title: "建项目，选定场景",
+    desc: "从行业场景模板起步，确定交付目标、数据口径与需要回答的问题。",
+    tags: "项目 · 场景模板",
   },
   {
-    title: "设定情境",
-    detail: "选择场景模板，定义角色、互动规则与推演轮次，把讨论限定在明确的假设之内。",
-    output: "场景与规则",
-    icon: SlidersHorizontal,
+    step: "02",
+    icon: <Database className="h-4 w-4" aria-hidden="true" />,
+    title: "材料入池，提取图谱",
+    desc: "上传交付计划、产能与物料记录，提取实体与关系，形成可查证的资料底座。",
+    tags: "文档 · 实体关系",
   },
   {
-    title: "运行推演",
-    detail: "让多个角色在多轮互动中给出反应，并把不同选择展开成可比较的分支。",
-    output: "分支与互动记录",
-    icon: GitBranch,
+    step: "03",
+    icon: <GitBranch className="h-4 w-4" aria-hidden="true" />,
+    title: "规则推演，方案比较",
+    desc: "沿交付链路逐个节点核算，比较不同干预方案的可交付、缺口与增量费用。",
+    tags: "规则引擎 · 方案对比",
   },
   {
-    title: "回看记录",
-    detail: "打开报告与可信页，查看引用映射、记录缺口与未能定位的来源。",
-    output: "带引用的报告 / 可信记录",
-    icon: FileCheck2,
+    step: "04",
+    icon: <ListChecks className="h-4 w-4" aria-hidden="true" />,
+    title: "报告沉淀，行动复盘",
+    desc: "输出报告中心可查的报告与证据链，把选择理由与后续行动一起留档。",
+    tags: "报告 · 图谱 · 复盘",
   },
 ];
 
 const CAPABILITIES: {
+  icon: ReactNode;
   title: string;
-  detail: string;
-  icon: LucideIcon;
+  desc: string;
+  to: string;
+  cta: string;
+  tag: string;
 }[] = [
   {
-    title: "证据与图谱",
-    detail:
-      "时间线、角色与关系被整理成可检索的图谱，帮助发现线索之间的关联，而不是把结论悬在空中。",
-    icon: Network,
+    icon: <Workflow className="h-5 w-5" aria-hidden="true" />,
+    title: "交付链路推演",
+    desc: "在设计评审风格的深蓝画布上查看节点库存、可交付量、缺口与约束建议。",
+    to: "/industry",
+    cta: "打开工业推演",
+    tag: "Industry",
   },
   {
-    title: "角色与规则",
-    detail:
-      "为不同角色设定立场、约束与表达方式，让互动围绕明确规则发生，而不是泛泛的对话。",
-    icon: Users,
+    icon: <Network className="h-5 w-5" aria-hidden="true" />,
+    title: "图谱洞察",
+    desc: "横向查看各项目的实体规模、关系密度与主要实体类型，一键进入项目图谱。",
+    to: "/graph",
+    cta: "查看图谱洞察",
+    tag: "Graph",
   },
   {
-    title: "分支与推演",
-    detail:
-      "把不同选择放进同一情境比较。分支由模型生成，只代表情境中的可能反应，不代表结果预测。",
-    icon: GitBranch,
+    icon: <FileText className="h-5 w-5" aria-hidden="true" />,
+    title: "报告中心",
+    desc: "汇总各项目的推演报告：类型、状态、更新时间一目了然，支持在线查看与导出。",
+    to: "/reports",
+    cta: "进入报告中心",
+    tag: "Reports",
   },
   {
-    title: "报告与核对",
-    detail:
-      "报告保留引用索引；可信页集中呈现引用映射与未能定位的缺口，帮助分辨哪些记录可核对、哪些仍缺失。",
-    icon: FileCheck2,
+    icon: <Layers className="h-5 w-5" aria-hidden="true" />,
+    title: "场景库",
+    desc: "管理行业场景模板：推演阶段、参与角色与规则配置集中维护，随取随用。",
+    to: "/scenarios",
+    cta: "浏览场景库",
+    tag: "Scenarios",
+  },
+  {
+    icon: <Cpu className="h-5 w-5" aria-hidden="true" />,
+    title: "模型路由",
+    desc: "为不同任务分配推理模型，查看调用记录与用量，保障每次推演稳定执行。",
+    to: "/llm",
+    cta: "配置模型路由",
+    tag: "Routing",
+  },
+  {
+    icon: <ScrollText className="h-5 w-5" aria-hidden="true" />,
+    title: "运行日志",
+    desc: "按项目回看每次推演的执行步骤、状态与耗时，定位过程、留存运行记录。",
+    to: "/logs",
+    cta: "查看运行日志",
+    tag: "Logs",
   },
 ];
 
-const USE_CASES = [
+const PRINCIPLES = [
   {
-    tag: "模板 · 舆情推演",
-    title: "危机沟通",
-    intro: "当一条消息开始失控，先推演回应顺序，再决定说什么。",
-    points: [
-      "把回应时间、渠道与措辞放进同一情境比较",
-      "查看不同回应下，讨论焦点可能如何转移",
-      "回到时间线与原始发言，核对推演依据",
-    ],
-    linkLabel: "用舆情推演模板开始",
+    title: "证据链可回看",
+    desc: "结论、规则与来源材料逐条对应，点开任意数字都能看到它从哪里来。",
   },
   {
-    tag: "模板 · 案件推理",
-    title: "谈判与教学",
-    intro: "把一次谈判或一个案例，拆成可复盘的互动过程。",
-    points: [
-      "让不同角色在设定规则下多轮交锋",
-      "在分支里比较让步、坚持与提问的后果",
-      "用带引用的报告组织课堂讨论与复盘",
-    ],
-    linkLabel: "从案件推理模板开始",
+    title: "约束状态可识别",
+    desc: "未满足项同时带有图标、文字与警示色，不只依赖颜色传达信息。",
   },
   {
-    tag: "从已启用的场景出发",
-    title: "战略规划",
-    intro: "在投入资源之前，先把几种路径放到桌面上比较。",
-    points: [
-      "选择最接近你问题的已启用场景",
-      "为关键不确定因素建立可对照的分支",
-      "把证据缺口写进报告，作为下一步调研清单",
-    ],
-    linkLabel: "查看可用场景",
+    title: "方案可比较",
+    desc: "同一输入快照下比较可交付、缺口与费用，再给出推荐与理由。",
+  },
+  {
+    title: "行动可复盘",
+    desc: "推演记录沉淀为项目资产，报告与行动项支持回看、导出和后续跟踪。",
   },
 ];
 
-const BOUNDARIES = [
-  {
-    title: "不预测结果",
-    detail:
-      "推演给出的是情境中的可能反应，不是胜率、概率承诺或对未来的断言。",
-  },
-  {
-    title: "不把模型输出当作事实",
-    detail:
-      "未附事件引用的内容会被明确标为模型估计，读报告的人可以据此判断该信多少。",
-  },
-  {
-    title: "不隐藏缺口",
-    detail:
-      "材料缺失、引用无法定位、推演未完成——这些状态会直接显示，而不是被一句流畅的话盖过去。",
-  },
-  {
-    title: "不替你决定",
-    detail:
-      "工具不给出「应该怎么做」的指令，只把各条路径的依据与代价摆在一起。",
-  },
-];
-
-function SectionHeading({
-  index,
+function SectionHeader({
   kicker,
   title,
+  desc,
   children,
 }: {
-  index: string;
   kicker: string;
-  title: string;
+  title: ReactNode;
+  desc?: ReactNode;
   children?: ReactNode;
 }) {
   return (
-    <div className="grid gap-5 md:grid-cols-12 md:gap-8">
-      <div className="md:col-span-4">
-        <p className="editorial-kicker flex items-center gap-2.5">
-          <span className="text-brand">{index}</span>
-          <span aria-hidden="true" className="h-px w-5 bg-border" />
+    <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
+      <div className="min-w-0 max-w-2xl">
+        <p className="bp-kicker flex items-center gap-2">
+          <span className="h-px w-5 bg-primary" aria-hidden="true" />
           {kicker}
         </p>
-        <h2 className="mt-4 font-serif text-[30px] leading-[1.2] tracking-[-0.015em] sm:text-[36px]">
-          {title}
-        </h2>
+        <h2 className="mt-2 text-[24px] font-semibold leading-tight tracking-[-0.01em] sm:text-[28px]">{title}</h2>
+        {desc && <p className="mt-2.5 text-[14px] leading-relaxed text-muted-foreground">{desc}</p>}
       </div>
-      {children && (
-        <div className="md:col-span-8 md:pt-8">
-          <p className="max-w-2xl text-[15px] leading-[1.9] text-muted-foreground">
-            {children}
-          </p>
-        </div>
-      )}
+      {children}
     </div>
   );
 }
@@ -202,6 +199,20 @@ export default function LandingPage() {
   const { theme, toggleTheme } = useTheme();
   const themeLabel = theme === "dark" ? "切换为日间模式" : "切换为夜间模式";
   const year = new Date().getFullYear();
+
+  const scenariosQuery = useQuery({
+    queryKey: ["scenarios"],
+    queryFn: () => api.listScenarios(),
+    staleTime: 60_000,
+  });
+  const projectsQuery = useQuery({
+    queryKey: ["projects"],
+    queryFn: () => api.listProjects(),
+    staleTime: 60_000,
+  });
+
+  const scenarios = scenariosQuery.data ?? [];
+  const showcase = scenarios.slice(0, 4);
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -213,32 +224,25 @@ export default function LandingPage() {
       </a>
 
       {/* ── Header ─────────────────────────────────────────────────────── */}
-      <header className="relative z-40 border-b border-border bg-background md:sticky md:top-0">
+      <header className="relative z-40 border-b border-border bg-card/90 backdrop-blur md:sticky md:top-0">
         <div className="mx-auto flex h-16 w-full max-w-[1320px] items-center gap-4 px-5 sm:px-8 lg:px-10">
-          <Link
-            to="/"
-            aria-label="SiliconBox 首页"
-            className="shrink-0 rounded-sm focus-visible:outline-offset-4"
-          >
+          <Link to="/" aria-label="硅基沙盒首页" className="shrink-0 rounded-sm">
             <BrandLockup />
           </Link>
 
-          <nav
-            aria-label="页面导航"
-            className="hidden flex-1 items-center justify-center gap-7 md:flex"
-          >
+          <nav aria-label="页面导航" className="hidden flex-1 items-center justify-center gap-7 lg:flex">
             {SECTION_LINKS.map((link) => (
               <a
                 key={link.href}
                 href={link.href}
-                className="text-[13px] text-muted-foreground transition-colors hover:text-foreground"
+                className="text-[13px] text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
               >
                 {link.label}
               </a>
             ))}
           </nav>
 
-          <div className="ml-auto flex shrink-0 items-center gap-2 md:ml-0">
+          <div className="ml-auto flex shrink-0 items-center gap-2">
             <button
               type="button"
               onClick={toggleTheme}
@@ -247,440 +251,424 @@ export default function LandingPage() {
               className="relative inline-flex h-9 w-9 items-center justify-center rounded-md border border-border bg-card text-foreground transition-colors hover:bg-accent"
             >
               <Sun
-                className={cn(
-                  "h-4 w-4 transition-all",
-                  theme === "dark" && "rotate-90 scale-0"
-                )}
+                className={cn("h-4 w-4 transition-all", theme === "dark" && "rotate-90 scale-0")}
                 aria-hidden="true"
               />
               <Moon
                 className={cn(
                   "absolute h-4 w-4 transition-all",
-                  theme === "light"
-                    ? "-rotate-90 scale-0"
-                    : "rotate-0 scale-100"
+                  theme === "light" ? "-rotate-90 scale-0" : "rotate-0 scale-100",
                 )}
                 aria-hidden="true"
               />
             </button>
-            <Link
-              to="/projects"
-              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-primary px-3.5 text-[13px] font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-            >
-              打开工作台
-              <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </Link>
+            <Button asChild className="h-9 rounded-md px-3.5 text-[13px] sm:px-4">
+              <Link to="/projects">
+                进入工作台
+                <ArrowRight className="ml-1.5 h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            </Button>
           </div>
         </div>
-
-        <nav
-          aria-label="页面导航（移动端）"
-          className="border-t border-border/70 md:hidden"
-        >
-          <div className="mx-auto flex max-w-[1320px] items-center gap-6 overflow-x-auto px-5 py-2.5 sm:px-8">
-            {SECTION_LINKS.map((link) => (
-              <a
-                key={link.href}
-                href={link.href}
-                className="whitespace-nowrap text-[12.5px] text-muted-foreground transition-colors hover:text-foreground"
-              >
-                {link.label}
-              </a>
-            ))}
-          </div>
-        </nav>
       </header>
 
       <main id="landing-main">
-        {/* ── Hero ─────────────────────────────────────────────────────── */}
-        <section className="hero-wash grain-overlay relative overflow-hidden border-b border-border">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-blueprint opacity-70 mask-fade-radial"
-          />
-          <div className="relative mx-auto w-full max-w-[1320px] px-5 pb-16 pt-14 sm:px-8 sm:pb-20 sm:pt-20 lg:px-10 lg:pb-24 lg:pt-24">
-            <div className="grid items-center gap-14 lg:grid-cols-12 lg:gap-10 xl:gap-14">
-              <div className="lg:col-span-6">
-                <p className="editorial-kicker flex items-center gap-2.5">
-                  <span aria-hidden="true" className="h-px w-6 bg-brand" />
-                  SiliconBox · 情景推演工作台
-                </p>
+        {/* ── Hero: light blueprint work surface + dark linkage canvas ─── */}
+        <section className="relative overflow-hidden border-b border-border bg-blueprint">
+          <div className="mx-auto grid w-full max-w-[1320px] items-center gap-10 px-5 pb-12 pt-10 sm:px-8 sm:pb-16 sm:pt-14 lg:grid-cols-[1.02fr_1.06fr] lg:gap-12 lg:px-10">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                <span className="rounded-sm border border-primary/25 bg-brand-soft px-2 py-0.5 font-mono text-[10.5px] font-semibold uppercase tracking-[0.14em] text-primary">
+                  HB-01
+                </span>
+                <span className="bp-kicker">工业决策推演工作台</span>
+              </div>
 
-                <h1 className="mt-6 font-serif text-[42px] font-semibold leading-[1.14] tracking-[-0.025em] sm:text-[56px] lg:text-[58px] xl:text-[64px]">
-                  不是预测未来，
-                  <br />
-                  <span className="text-brand">是推演选择。</span>
-                </h1>
+              <h1 className="mt-4 text-[30px] font-semibold leading-[1.2] tracking-[-0.02em] sm:text-[32px] lg:text-[36px] lg:leading-[1.18]">
+                把一次交付决策，
+                <br className="hidden sm:block" />
+                <span className="text-primary">推演成可回看的证据链。</span>
+              </h1>
 
-                <p className="mt-6 max-w-[34rem] text-[15.5px] leading-[1.95] text-muted-foreground sm:text-[16.5px]">
-                  把材料、角色与多轮互动，组织成一条可回看的推演记录。在危机沟通、谈判教学与战略规划的讨论里，先比较不同选择，再核对留下的依据与缺口。
-                </p>
+              <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-muted-foreground sm:text-[16px]">
+                硅基沙盒把材料、规则与方案放进同一张图纸：沿交付链路逐个节点核算，比较可交付、缺口与增量费用，
+                留下可追溯的证据链与可复盘的行动记录。
+              </p>
 
-                <div className="mt-8 flex flex-wrap items-center gap-3">
-                  <Link
-                    to="/projects"
-                    className="group inline-flex h-12 items-center gap-2.5 rounded-md bg-primary px-5 text-[14px] font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-                  >
-                    进入项目工作台
-                    <ArrowRight
-                      className="h-4 w-4 transition-transform group-hover:translate-x-0.5"
-                      aria-hidden="true"
-                    />
+              <div className="mt-6 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center">
+                <Button asChild className="h-11 rounded-md px-5 text-[14px] shadow-instrument">
+                  <Link to="/projects?new=1">
+                    <span className="font-mono text-[11px] opacity-70" aria-hidden="true">
+                      01
+                    </span>
+                    <span className="mx-1.5">开始一次推演</span>
+                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </Link>
-                  <a
-                    href="#workflow"
-                    className="inline-flex h-12 items-center gap-2 rounded-md border border-border bg-card/70 px-5 text-[14px] text-foreground transition-colors hover:border-foreground/25 hover:bg-card"
-                  >
-                    看看推演如何发生
-                    <ArrowDown
-                      className="h-4 w-4 text-muted-foreground"
-                      aria-hidden="true"
-                    />
-                  </a>
+                </Button>
+                <Button asChild variant="outline" className="h-11 rounded-md bg-card px-5 text-[14px]">
+                  <Link to="/projects">
+                    浏览项目总览
+                    <ArrowUpRight className="ml-1.5 h-4 w-4" aria-hidden="true" />
+                  </Link>
+                </Button>
+              </div>
+
+              <ul className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2" aria-label="工作台价值">
+                {PROMISES.map((p) => (
+                  <li key={p} className="flex items-center gap-1.5 text-[12.5px] font-medium text-foreground">
+                    <span className="flex h-4 w-4 items-center justify-center rounded-full bg-brand-soft text-primary">
+                      <Check className="h-2.5 w-2.5" aria-hidden="true" />
+                    </span>
+                    {p}
+                  </li>
+                ))}
+              </ul>
+
+              <dl className="mt-7 grid max-w-lg grid-cols-3 gap-px overflow-hidden rounded-lg border border-border bg-border">
+                {[
+                  { k: "推演阶段", v: "4", u: "步闭环" },
+                  {
+                    k: "场景模板",
+                    v: projectsQuery.isSuccess || scenariosQuery.isSuccess ? String(scenarios.length) : "—",
+                    u: "套可用",
+                  },
+                  { k: "决策资产", v: "3", u: "类可回溯" },
+                ].map((s) => (
+                  <div key={s.k} className="bg-card px-3.5 py-3">
+                    <dt className="text-[11px] text-muted-foreground">{s.k}</dt>
+                    <dd className="mt-1 flex items-baseline gap-1.5">
+                      <span className="bp-num text-[22px] font-semibold leading-none">{s.v}</span>
+                      <span className="text-[10.5px] text-muted-foreground">{s.u}</span>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+
+            {/* Dark blueprint canvas */}
+            <div className="relative min-w-0">
+              <div className="bp-canvas relative overflow-hidden rounded-xl p-2 shadow-blueprint sm:p-3">
+                <div className="flex items-center justify-between gap-3 px-3 pb-3 pt-2">
+                  <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-canvas-foreground/55">
+                    <span className="flex gap-1" aria-hidden="true">
+                      <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+                      <span className="h-1.5 w-1.5 rounded-full bg-canvas-foreground/25" />
+                      <span className="h-1.5 w-1.5 rounded-full bg-canvas-foreground/25" />
+                    </span>
+                    Blueprint · Linkage Map
+                  </div>
+                  <span className="rounded-sm border border-canvas-foreground/15 px-2 py-0.5 font-mono text-[10px] text-canvas-foreground/70">
+                    方案 C · 推荐
+                  </span>
                 </div>
-
-                <ul className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-2 text-[12.5px] text-muted-foreground">
-                  {["引用映射", "缺口直说", "分支标注为模型估计"].map(
-                    (item) => (
-                      <li key={item} className="flex items-center gap-2">
-                        <span
-                          aria-hidden="true"
-                          className="h-1.5 w-1.5 shrink-0 bg-brand"
-                        />
-                        {item}
-                      </li>
-                    )
-                  )}
-                </ul>
+                <div className="rounded-lg border border-canvas-foreground/10 bg-canvas/40 p-4 sm:p-5">
+                  <DecisionInstrument />
+                </div>
               </div>
-
-              <div className="lg:col-span-6">
-                <DecisionInstrument className="animate-rise lg:ml-auto lg:mr-0" />
-              </div>
+              <p className="mt-3 px-1 text-[11.5px] leading-relaxed text-muted-foreground">
+                示例：车载显示模组缺料保交付 — 黄石 → 武汉 → 襄阳 / 十堰 的交付链路推演。
+              </p>
             </div>
           </div>
         </section>
 
-        {/* ── Principles band ──────────────────────────────────────────── */}
-        <section
-          aria-label="设计原则"
-          className="border-b border-border bg-card/60"
-        >
-          <div className="mx-auto grid w-full max-w-[1320px] divide-y divide-border px-5 sm:px-8 md:grid-cols-3 md:divide-x md:divide-y-0 lg:px-10">
-            {PRINCIPLES.map((principle, i) => (
-              <div
-                key={principle.title}
-                className={cn(
-                  "py-7 md:px-7",
-                  i === 0 && "md:pl-0",
-                  i === 2 && "md:pr-0"
-                )}
-              >
-                <p className="font-mono text-[10px] tracking-[0.2em] text-brand">
-                  {String(i + 1).padStart(2, "0")}
-                </p>
-                <p className="mt-2 text-[14px] font-medium text-foreground">
-                  {principle.title}
-                </p>
-                <p className="mt-1 text-[12.5px] leading-relaxed text-muted-foreground">
-                  {principle.detail}
-                </p>
+        {/* ── Value strip ──────────────────────────────────────────────── */}
+        <section className="border-b border-border bg-card">
+          <div className="mx-auto grid w-full max-w-[1320px] gap-px bg-border px-0 sm:grid-cols-2 lg:grid-cols-4">
+            {VALUES.map((v) => (
+              <div key={v.title} className="min-w-0 bg-card px-5 py-6 sm:px-7 lg:px-8">
+                <div className="flex items-center gap-2.5">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-md bg-brand-soft text-primary">
+                    {v.icon}
+                  </span>
+                  <h3 className="text-[15px] font-semibold">{v.title}</h3>
+                </div>
+                <p className="mt-3 text-[13px] leading-relaxed text-muted-foreground">{v.desc}</p>
               </div>
             ))}
           </div>
         </section>
 
-        {/* ── 01 Workflow ──────────────────────────────────────────────── */}
+        {/* ── Workflow ─────────────────────────────────────────────────── */}
         <section id="workflow" className="scroll-mt-24 border-b border-border">
-          <div className="mx-auto w-full max-w-[1320px] px-5 py-16 sm:px-8 sm:py-20 lg:px-10 lg:py-24">
-            <SectionHeading
-              index="01"
-              kicker="Workflow"
-              title="从一份材料，到一份能回看的报告。"
-            >
-              每一步都留下记录。哪些来自材料，哪些是模型的情境推演，哪些还缺证据——在同一个推演记录里对照。
-            </SectionHeading>
-
-            <ol className="mt-12 grid gap-px overflow-hidden rounded-md border border-border bg-border sm:grid-cols-2 lg:grid-cols-4">
-              {WORKFLOW.map((step, i) => {
-                const Icon = step.icon;
-                return (
-                  <li
-                    key={step.title}
-                    className="flex min-h-[236px] flex-col bg-card p-6 transition-colors hover:bg-background/60"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono text-[10px] tracking-[0.22em] text-muted-foreground">
-                        STEP {String(i + 1).padStart(2, "0")}
-                      </span>
-                      <Icon className="h-4 w-4 text-brand" aria-hidden="true" />
-                    </div>
-                    <h3 className="mt-5 font-serif text-[22px] leading-tight tracking-[-0.01em]">
-                      {step.title}
-                    </h3>
-                    <p className="mt-2.5 text-[13px] leading-[1.85] text-muted-foreground">
-                      {step.detail}
-                    </p>
-                    <p className="mt-auto pt-5 font-mono text-[9.5px] uppercase tracking-[0.12em] text-muted-foreground/80">
-                      <span aria-hidden="true" className="mr-1.5 text-brand">
-                        →
-                      </span>
-                      产出 · {step.output}
-                    </p>
-                  </li>
-                );
-              })}
+          <div className="mx-auto w-full max-w-[1320px] px-5 py-14 sm:px-8 sm:py-16 lg:px-10">
+            <SectionHeader
+              kicker="Workflow · 推演流程"
+              title="从材料到行动，四步走完一次推演"
+              desc="每一步都留下可复核的输出：项目设定、图谱实体、规则结论与报告记录，前后衔接成一条完整链路。"
+            />
+            <ol className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              {WORKFLOW.map((w, i) => (
+                <li key={w.step} className="bp-card relative flex min-w-0 flex-col p-5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="bp-num text-[26px] font-semibold leading-none text-primary/85">{w.step}</span>
+                    <span className="flex h-8 w-8 items-center justify-center rounded-md border border-border bg-muted text-foreground">
+                      {w.icon}
+                    </span>
+                  </div>
+                  <div className="mt-4 flex items-center gap-2">
+                    <h3 className="text-[16px] font-semibold leading-snug">{w.title}</h3>
+                  </div>
+                  <p className="mt-2 flex-1 text-[13px] leading-relaxed text-muted-foreground">{w.desc}</p>
+                  <div className="mt-4 flex items-center gap-2 border-t border-border pt-3">
+                    <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
+                      {w.tags}
+                    </span>
+                    {i < WORKFLOW.length - 1 && (
+                      <ArrowRight className="ml-auto h-3.5 w-3.5 text-primary/70" aria-hidden="true" />
+                    )}
+                  </div>
+                </li>
+              ))}
             </ol>
           </div>
         </section>
 
-        {/* ── 02 Capabilities ──────────────────────────────────────────── */}
-        <section
-          id="capabilities"
-          className="scroll-mt-24 border-b border-border bg-card/40"
-        >
-          <div className="mx-auto w-full max-w-[1320px] px-5 py-16 sm:px-8 sm:py-20 lg:px-10 lg:py-24">
-            <SectionHeading
-              index="02"
-              kicker="Capabilities"
-              title="四个部件，围绕同一份依据工作。"
+        {/* ── Capabilities ─────────────────────────────────────────────── */}
+        <section id="capabilities" className="scroll-mt-24 border-b border-border bg-blueprint-fine">
+          <div className="mx-auto w-full max-w-[1320px] px-5 py-14 sm:px-8 sm:py-16 lg:px-10">
+            <SectionHeader
+              kicker="Capabilities · 工作台能力"
+              title="一张工作台，承载决策全流程"
+              desc="从项目总览到工业推演、报告与图谱，每个入口都连到真实的数据与可执行的操作。"
             >
-              不是又一个聊天窗口。SiliconBox 把材料、角色、分支与报告放在同一条记录里，让它们彼此对得上。
-            </SectionHeading>
+              <Button asChild variant="outline" className="h-9 rounded-md bg-card">
+                <Link to="/projects">
+                  查看全部入口
+                  <ArrowUpRight className="ml-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                </Link>
+              </Button>
+            </SectionHeader>
 
-            <div className="mt-12 grid gap-px overflow-hidden rounded-md border border-border bg-border sm:grid-cols-2">
-              {CAPABILITIES.map((capability, i) => {
-                const Icon = capability.icon;
-                return (
-                  <article
-                    key={capability.title}
-                    className="bg-card p-6 sm:p-8"
-                  >
-                    <div className="flex items-center gap-3">
-                      <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[3px] border border-border bg-background/70 text-brand">
-                        <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
-                      </span>
-                      <span className="font-mono text-[10px] tracking-[0.2em] text-muted-foreground">
-                        {String(i + 1).padStart(2, "0")} / 04
-                      </span>
-                    </div>
-                    <h3 className="mt-5 font-serif text-[23px] leading-tight tracking-[-0.01em]">
-                      {capability.title}
-                    </h3>
-                    <p className="mt-3 max-w-xl text-[13.5px] leading-[1.9] text-muted-foreground">
-                      {capability.detail}
-                    </p>
-                  </article>
-                );
-              })}
-            </div>
-          </div>
-        </section>
-
-        {/* ── 03 Use cases ─────────────────────────────────────────────── */}
-        <section id="use-cases" className="scroll-mt-24 border-b border-border">
-          <div className="mx-auto w-full max-w-[1320px] px-5 py-16 sm:px-8 sm:py-20 lg:px-10 lg:py-24">
-            <SectionHeading
-              index="03"
-              kicker="Use cases"
-              title="先在一个具体的问题上用起来。"
-            >
-              从已经启用的场景模板出发，或者挑选最接近你问题的那个。每个模板都带着自己的推演角色与规则。
-            </SectionHeading>
-
-            <div className="mt-12 grid gap-px overflow-hidden rounded-md border border-border bg-border lg:grid-cols-3">
-              {USE_CASES.map((useCase, i) => (
-                <article
-                  key={useCase.title}
-                  className="flex flex-col bg-card p-6 sm:p-8"
+            <div className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              {CAPABILITIES.map((c) => (
+                <Link
+                  key={c.title}
+                  to={c.to}
+                  className="bp-card group flex min-w-0 flex-col p-5 transition-colors hover:border-primary/45 focus-visible:outline-offset-2"
                 >
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="font-mono text-[10px] tracking-[0.18em] text-brand">
-                      {String(i + 1).padStart(2, "0")}
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="flex h-10 w-10 items-center justify-center rounded-md bg-brand-soft text-primary">
+                      {c.icon}
                     </span>
-                    <span className="rounded-[3px] border border-border bg-background/70 px-2 py-1 font-mono text-[9.5px] tracking-[0.08em] text-muted-foreground">
-                      {useCase.tag}
+                    <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+                      {c.tag}
                     </span>
                   </div>
-                  <h3 className="mt-6 font-serif text-[28px] leading-tight tracking-[-0.015em]">
-                    {useCase.title}
-                  </h3>
-                  <p className="mt-3 text-[14px] leading-[1.85] text-foreground/85">
-                    {useCase.intro}
-                  </p>
-                  <ul className="mt-5 space-y-2.5 border-t border-border pt-5">
-                    {useCase.points.map((point) => (
-                      <li
-                        key={point}
-                        className="flex items-start gap-2.5 text-[13px] leading-[1.8] text-muted-foreground"
-                      >
-                        <span
-                          aria-hidden="true"
-                          className="mt-[9px] h-1 w-1 shrink-0 bg-brand"
-                        />
-                        {point}
-                      </li>
-                    ))}
-                  </ul>
-                  <Link
-                    to="/projects"
-                    className="group mt-7 inline-flex items-center gap-1.5 self-start border-b border-brand/40 pb-0.5 text-[13px] font-medium text-brand transition-colors hover:border-brand"
-                  >
-                    {useCase.linkLabel}
-                    <ArrowUpRight
-                      className="h-3.5 w-3.5 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5"
+                  <h3 className="mt-4 text-[16.5px] font-semibold leading-snug">{c.title}</h3>
+                  <p className="mt-2 flex-1 text-[13px] leading-relaxed text-muted-foreground">{c.desc}</p>
+                  <span className="mt-4 inline-flex items-center gap-1 border-t border-border pt-3 text-[12.5px] font-medium text-primary">
+                    {c.cta}
+                    <ArrowRight
+                      className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5"
                       aria-hidden="true"
                     />
-                  </Link>
-                </article>
+                  </span>
+                </Link>
               ))}
             </div>
           </div>
         </section>
 
-        {/* ── 04 Trust boundary ────────────────────────────────────────── */}
-        <section
-          id="boundary"
-          className="scroll-mt-24 border-b border-border bg-card/50"
-        >
-          <div className="mx-auto w-full max-w-[1320px] px-5 py-16 sm:px-8 sm:py-20 lg:px-10 lg:py-24">
-            <div className="grid gap-10 lg:grid-cols-12 lg:gap-12">
-              <div className="lg:col-span-5">
-                <p className="editorial-kicker flex items-center gap-2.5">
-                  <span className="text-brand">04</span>
-                  <span aria-hidden="true" className="h-px w-5 bg-border" />
-                  Trust boundary
-                </p>
-                <h2 className="mt-4 font-serif text-[30px] leading-[1.2] tracking-[-0.015em] sm:text-[38px]">
-                  它能做的，
-                  <br className="hidden sm:block" />
-                  和它不做的。
-                </h2>
-                <p className="mt-5 max-w-md text-[14.5px] leading-[1.9] text-muted-foreground">
-                  一个可信的推演工具，首先要说清楚自己的边界。SiliconBox
-                  帮你整理依据、比较选择；判断，仍然属于你。
-                </p>
-                <div className="mt-8 inline-flex -rotate-2 items-center gap-3 border-2 border-brand/50 px-4 py-2.5 font-mono text-[10px] uppercase tracking-[0.2em] text-brand">
-                  <span
-                    aria-hidden="true"
-                    className="h-1.5 w-1.5 rounded-full bg-brand"
-                  />
-                  Not a forecast · 不作预测
-                </div>
+        {/* ── Scenarios from real API ──────────────────────────────────── */}
+        <section id="scenarios" className="scroll-mt-24 border-b border-border">
+          <div className="mx-auto w-full max-w-[1320px] px-5 py-14 sm:px-8 sm:py-16 lg:px-10">
+            <SectionHeader
+              kicker="Scenarios · 场景库"
+              title="从场景模板起步，把行业约束带进推演"
+              desc="场景模板定义了推演阶段、参与角色与规则配置；选定一个模板，就能开始一次结构清晰的推演。"
+            >
+              <div className="flex flex-wrap gap-2">
+                <Button asChild variant="outline" className="h-9 rounded-md bg-card">
+                  <Link to="/scenarios">
+                    <Layers className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                    场景库
+                  </Link>
+                </Button>
+                <Button asChild className="h-9 rounded-md">
+                  <Link to="/industry">
+                    <Factory className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                    工业推演
+                  </Link>
+                </Button>
               </div>
+            </SectionHeader>
 
-              <div className="lg:col-span-7">
-                <ul className="border-t border-border">
-                  {BOUNDARIES.map((boundary, i) => (
-                    <li
-                      key={boundary.title}
-                      className="grid grid-cols-[28px_minmax(0,1fr)] gap-x-4 border-b border-border py-5 sm:grid-cols-[36px_minmax(0,1fr)]"
-                    >
-                      <span className="pt-1 font-mono text-[10px] tracking-[0.18em] text-brand">
-                        {String(i + 1).padStart(2, "0")}
+            {scenariosQuery.isLoading ? (
+              <div className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4" role="status" aria-live="polite">
+                <span className="sr-only">正在读取场景模板…</span>
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <div key={i} className="bp-card p-5" aria-hidden="true">
+                    <div className="h-2.5 w-16 animate-pulse rounded-sm bg-muted" />
+                    <div className="mt-3 h-5 w-2/3 animate-pulse rounded-sm bg-muted" />
+                    <div className="mt-4 h-2.5 w-full animate-pulse rounded-sm bg-muted/70" />
+                    <div className="mt-2 h-2.5 w-4/5 animate-pulse rounded-sm bg-muted/70" />
+                  </div>
+                ))}
+              </div>
+            ) : showcase.length === 0 ? (
+              <div className="bp-card mt-8 flex flex-wrap items-center justify-between gap-4 p-6">
+                <div className="min-w-0">
+                  <h3 className="text-[15px] font-semibold">从模板库挑选适合你业务的推演起点</h3>
+                  <p className="mt-1 text-[13px] text-muted-foreground">
+                    在场景库中查看可用模板，配置推演阶段与规则，或直接开始工业交付推演。
+                  </p>
+                </div>
+                <Button asChild className="h-9 rounded-md">
+                  <Link to="/scenarios">
+                    前往场景库
+                    <ArrowRight className="ml-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                  </Link>
+                </Button>
+              </div>
+            ) : (
+              <div className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                {showcase.map((sc) => (
+                  <Link
+                    key={sc.id}
+                    to="/scenarios"
+                    className="bp-card group flex min-w-0 flex-col p-5 transition-colors hover:border-primary/45 focus-visible:outline-offset-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate font-mono text-[10px] uppercase tracking-[0.12em] text-primary">
+                        {sc.scenario_type}
                       </span>
-                      <div>
-                        <h3 className="font-serif text-[19px] leading-snug tracking-[-0.005em]">
-                          {boundary.title}
-                        </h3>
-                        <p className="mt-1.5 text-[13.5px] leading-[1.85] text-muted-foreground">
-                          {boundary.detail}
-                        </p>
+                      <span
+                        className={cn(
+                          "shrink-0 rounded-sm border px-1.5 py-0.5 text-[10.5px]",
+                          sc.enabled
+                            ? "border-primary/25 bg-brand-soft text-primary"
+                            : "border-border bg-muted text-muted-foreground",
+                        )}
+                      >
+                        {sc.enabled ? "已启用" : "已停用"}
+                      </span>
+                    </div>
+                    <h3 className="mt-3 line-clamp-2 text-[16px] font-semibold leading-snug">{sc.display_name}</h3>
+                    <p className="mt-2 line-clamp-3 flex-1 text-[12.5px] leading-relaxed text-muted-foreground">
+                      {scenarioBlurb(sc.scenario_type, sc.description)}
+                    </p>
+                    <div className="mt-4 flex items-center justify-between gap-2 border-t border-border pt-3">
+                      <span className="font-mono text-[10.5px] text-muted-foreground">v{sc.version_no}</span>
+                      <span className="inline-flex items-center gap-1 text-[12px] font-medium text-primary">
+                        查看模板
+                        <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                      </span>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* ── Principles: dark blueprint band ──────────────────────────── */}
+        <section id="principles" className="scroll-mt-24 border-b border-border">
+          <div className="mx-auto w-full max-w-[1320px] px-5 py-14 sm:px-8 sm:py-16 lg:px-10">
+            <div className="bg-blueprint-dark relative overflow-hidden rounded-xl border border-canvas px-5 py-8 shadow-blueprint sm:px-9 sm:py-10">
+              <div className="grid gap-8 lg:grid-cols-[0.85fr_1.15fr] lg:gap-12">
+                <div className="min-w-0">
+                  <p className="flex items-center gap-2 font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-canvas-foreground/60">
+                    <span className="h-px w-5 bg-primary" aria-hidden="true" />
+                    Standards · 交付标准
+                  </p>
+                  <h2 className="mt-3 text-[24px] font-semibold leading-tight tracking-[-0.01em] text-canvas-foreground sm:text-[28px]">
+                    一套可以复盘的标准
+                  </h2>
+                  <p className="mt-3 max-w-md text-[14px] leading-relaxed text-canvas-foreground/70">
+                    数字有来处，结论有依据，选择有记录。每一次推演都按同一套标准沉淀为可查阅的决策资产。
+                  </p>
+                  <Button asChild className="mt-6 h-10 rounded-md px-4">
+                    <Link to="/projects">
+                      进入工作台
+                      <ArrowRight className="ml-1.5 h-4 w-4" aria-hidden="true" />
+                    </Link>
+                  </Button>
+                </div>
+                <ol className="grid gap-px overflow-hidden rounded-lg border border-canvas-foreground/12 bg-canvas-foreground/12 sm:grid-cols-2">
+                  {PRINCIPLES.map((p, i) => (
+                    <li key={p.title} className="bg-canvas px-5 py-5">
+                      <div className="flex items-center gap-2">
+                        <span className="bp-num text-[11px] font-semibold text-primary">
+                          {String(i + 1).padStart(2, "0")}
+                        </span>
+                        <h3 className="text-[15px] font-semibold text-canvas-foreground">{p.title}</h3>
                       </div>
+                      <p className="mt-2 text-[12.5px] leading-relaxed text-canvas-foreground/65">{p.desc}</p>
                     </li>
                   ))}
-                </ul>
-                <p className="mt-5 flex items-start gap-2.5 text-[12.5px] leading-relaxed text-muted-foreground">
-                  <ShieldCheck
-                    className="mt-0.5 h-4 w-4 shrink-0 text-brand"
-                    aria-hidden="true"
-                  />
-                  它能做的：整理证据、展开分支、标注不确定，把推导过程留在可回看的记录里。
-                </p>
+                </ol>
               </div>
             </div>
           </div>
         </section>
 
         {/* ── Closing CTA ──────────────────────────────────────────────── */}
-        <section className="hero-wash relative overflow-hidden border-b border-border">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-blueprint opacity-50 mask-fade-radial"
-          />
-          <div className="relative mx-auto grid w-full max-w-[1320px] gap-8 px-5 py-16 sm:px-8 sm:py-20 lg:grid-cols-12 lg:items-end lg:px-10 lg:py-24">
-            <div className="lg:col-span-7">
-              <p className="editorial-kicker">Start with the evidence</p>
-              <h2 className="mt-4 font-serif text-[32px] leading-[1.2] tracking-[-0.02em] sm:text-[42px]">
-                下一次判断，
-                <br className="sm:hidden" />
-                先把依据摆上桌。
+        <section className="border-b border-border bg-blueprint">
+          <div className="mx-auto flex w-full max-w-[1320px] flex-wrap items-center justify-between gap-6 px-5 py-12 sm:px-8 lg:px-10">
+            <div className="min-w-0 max-w-2xl">
+              <p className="bp-kicker">Start here</p>
+              <h2 className="mt-2 text-[24px] font-semibold leading-tight tracking-[-0.01em] sm:text-[28px]">
+                把下一次决策，搬上工作台。
               </h2>
-              <p className="mt-4 max-w-xl text-[14.5px] leading-[1.9] text-muted-foreground">
-                从一个项目开始：选择场景模板、放入手头已有的材料，然后让推演留下可以核对的记录。
+              <p className="mt-2 text-[14px] leading-relaxed text-muted-foreground">
+                新建项目，选定场景，把材料、规则与方案放进同一条可回看的链路。
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-3 lg:col-span-5 lg:justify-end">
-              <Link
-                to="/projects?new=1"
-                className="group inline-flex h-12 items-center gap-2.5 rounded-md bg-primary px-5 text-[14px] font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-              >
-                开始一个推演项目
-                <ArrowRight
-                  className="h-4 w-4 transition-transform group-hover:translate-x-0.5"
-                  aria-hidden="true"
-                />
-              </Link>
-              <Link
-                to="/scenarios"
-                className="inline-flex h-12 items-center gap-2 rounded-md border border-border bg-card/70 px-5 text-[14px] text-foreground transition-colors hover:border-foreground/25 hover:bg-card"
-              >
-                查看场景模板
-              </Link>
+            <div className="flex flex-wrap gap-2.5">
+              <Button asChild className="h-11 rounded-md px-5 text-[14px]">
+                <Link to="/projects?new=1">
+                  新建推演项目
+                  <ArrowRight className="ml-1.5 h-4 w-4" aria-hidden="true" />
+                </Link>
+              </Button>
+              <Button asChild variant="outline" className="h-11 rounded-md bg-card px-5 text-[14px]">
+                <Link to="/scenarios">先看场景库</Link>
+              </Button>
             </div>
           </div>
         </section>
       </main>
 
       {/* ── Footer ─────────────────────────────────────────────────────── */}
-      <footer className="bg-background">
-        <div className="mx-auto flex w-full max-w-[1320px] flex-col gap-8 px-5 py-10 sm:px-8 lg:flex-row lg:items-start lg:justify-between lg:px-10">
-          <div className="max-w-sm">
-            <Link
-              to="/"
-              aria-label="SiliconBox 首页"
-              className="inline-flex rounded-sm focus-visible:outline-offset-4"
-            >
-              <BrandLockup />
-            </Link>
-            <p className="mt-4 text-[12px] leading-relaxed text-muted-foreground">
-              仅反映已登记记录，不代表外部事实核验或结果正确性。
-            </p>
-          </div>
-          <nav
-            aria-label="页脚导航"
-            className="grid grid-cols-2 gap-x-10 gap-y-2.5 text-[13px] sm:grid-cols-4 lg:gap-x-8"
-          >
-            {[
-              { to: "/projects", label: "项目工作台" },
-              { to: "/scenarios", label: "场景模板" },
-              { to: "/llm", label: "LLM 配置" },
-              { to: "/logs", label: "运行日志" },
-            ].map((link) => (
-              <Link
-                key={link.to}
-                to={link.to}
-                className="text-muted-foreground transition-colors hover:text-foreground"
-              >
-                {link.label}
+      <footer className="bg-card">
+        <div className="mx-auto w-full max-w-[1320px] px-5 py-10 sm:px-8 lg:px-10">
+          <div className="flex flex-wrap items-start justify-between gap-8">
+            <div className="min-w-0 max-w-sm">
+              <Link to="/" aria-label="硅基沙盒首页" className="inline-block rounded-sm">
+                <BrandLockup />
               </Link>
-            ))}
-          </nav>
-        </div>
-        <div className="border-t border-border">
-          <div className="mx-auto flex w-full max-w-[1320px] flex-col gap-1.5 px-5 py-4 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-8 lg:px-10">
-            <span>© {year} SiliconBox · Decision Instrument</span>
-            <span>证据先于观点 · 不伪造确定性</span>
+              <p className="mt-3 text-[12.5px] leading-relaxed text-muted-foreground">
+                规则推演 · 证据回看 · 行动复盘。把工业交付决策过程中的材料、比较与结论，沉淀为可追溯的决策资产。
+              </p>
+            </div>
+            <nav aria-label="页脚导航" className="grid grid-cols-2 gap-x-10 gap-y-2 text-[13px] sm:grid-cols-3">
+              {[
+                { to: "/projects", label: "项目总览" },
+                { to: "/industry", label: "工业推演" },
+                { to: "/scenarios", label: "场景库" },
+                { to: "/reports", label: "报告中心" },
+                { to: "/graph", label: "图谱洞察" },
+                { to: "/llm", label: "模型路由" },
+                { to: "/logs", label: "运行日志" },
+              ].map((l) => (
+                <Link key={l.to} to={l.to} className="text-muted-foreground transition-colors hover:text-primary">
+                  {l.label}
+                </Link>
+              ))}
+            </nav>
+          </div>
+          <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5">
+            <p className="text-[11.5px] text-muted-foreground">
+              © {year} 硅基沙盒 SiliconBox · 工业决策推演工作台
+            </p>
+            <a
+              href="#"
+              className="inline-flex items-center gap-1 text-[11.5px] text-muted-foreground transition-colors hover:text-primary"
+            >
+              回到顶部
+              <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+            </a>
           </div>
         </div>
       </footer>
