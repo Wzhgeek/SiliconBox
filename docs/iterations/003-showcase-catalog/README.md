@@ -100,3 +100,18 @@ PYTHONPATH=. python scripts/seed_hb01_evolution.py --project-id <HB-01 项目 UU
 - 加上原有 2 个项目，项目总览 15 个；图谱洞察统计为 15 个已建图谱、2,023 个节点、3,469 条关系。
 
 部署前的预览库备份位于 `/srv/siliconbox-preview-backups/20261222-012336/`。生产服务未改动。
+
+## 演化历史线上验收 · 2026-12-23
+
+预览环境已完成演化历史演示数据种入：
+
+- L01–L12 每个案例与 HB-01 都有 2 条 `success` 运行（主推演 / 备选路径），每条运行 4 个 `world_states`、4 个 `timeline_events`、3 个角色 Agent；
+- L12 的图谱随轮次为 520/920、523/927、526/934、529/941、532/948（节点/关系），初始化图谱与四轮快照均可切换；
+- HB-01 以 28/55 为基线，逐轮到 40/83；原有比较、决策与报告记录保持不变；
+- 「演化」页自动载入最新运行，「历史」页自动选中主推演并填充逐轮面板，时间线可看到第 1–4 轮事件；
+- 全量 API 测试 274 passed / 2 skipped，远端浏览器验收无控制台错误。
+
+为兼容从生产恢复的旧约束，演化种子会写入 `Agent.init_source="template"` 并在
+`persona_json.demo_seed` 保留演示标记；`SimulationRun.status` 使用旧的合法值
+`success`，事件类型写入 `simulated`，不依赖删改线上检查约束。重新运行
+`seed_showcase_projects.py` / `seed_hb01_evolution.py` 即可幂等刷新本批历史数据。
