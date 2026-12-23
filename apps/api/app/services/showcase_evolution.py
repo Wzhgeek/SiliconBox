@@ -27,6 +27,10 @@ from app.services.showcase_catalog import ShowcaseCase
 
 EVOLUTION_NAMESPACE = uuid.uuid5(uuid.NAMESPACE_URL, "siliconbox:showcase-evolution-demo")
 DEMO_INIT_SOURCE = "showcase_evolution_demo"
+# Preview/existing databases only allow template/llm/manual in
+# ``agents_init_source_check``. "template" is the closest supported value for
+# these deterministic demo agents; the demo marker lives in persona_json.
+DEMO_AGENT_INIT_SOURCE = "template"
 ROUND_COUNT = 4
 
 AGENT_ROLES = ("统筹协调", "资源调度", "风险复核")
@@ -386,8 +390,9 @@ def build_evolution_rows(
                     "display_name": entity.name,
                     "background": f"{entity.name}在{domain}中负责{role}工作。",
                     "decision_style": "先核对约束，再匹配资源与行动方案",
+                    "demo_seed": DEMO_INIT_SOURCE,
                 },
-                init_source=DEMO_INIT_SOURCE,
+                init_source=DEMO_AGENT_INIT_SOURCE,
                 created_at=created,
                 updated_at=created,
             )
@@ -414,7 +419,9 @@ def build_evolution_rows(
             project_id=project.id,
             run_name=run_name,
             scenario_type=project.scenario_type,
-            status="completed",
+            # The shared preview schema restricts run status to
+            # queued/running/success/failed rather than "completed".
+            status="success",
             max_rounds=ROUND_COUNT,
             current_round=ROUND_COUNT,
             stop_reason="completed",
@@ -525,7 +532,10 @@ def build_evolution_rows(
                 project_id=project.id,
                 run_id=run_id,
                 event_code=f"EVO-{code}-{variant_tag}-R{round_no}",
-                event_type=("扰动识别", "资源调配", "协同处置", "收敛确认")[round_index],
+                # Keep the persisted event type inside the common enum; the
+                # round-specific semantics stay in title/description and
+                # metrics below.
+                event_type="simulated",
                 title=story.event_titles[round_index],
                 description=story.event_descriptions[round_index],
                 happened_at_label=f"T+{round_index * 8:02d}h",
@@ -824,12 +834,14 @@ def seed_evolution_rows(
         if old_run_ids:
             db.execute(delete(TimelineEvent).where(TimelineEvent.run_id.in_(old_run_ids)))
             db.execute(delete(SimulationRun).where(SimulationRun.id.in_(old_run_ids)))
-        db.execute(
-            delete(Agent).where(
-                Agent.project_id == project.id,
-                Agent.init_source == DEMO_INIT_SOURCE,
-            )
-        )
+        for agent in db.scalars(select(Agent).where(Agent.project_id == project.id)).all():
+            # Keep older local demos (init_source=marker) and legacy-schema
+            # demos (init_source=template, persona_json.demo_seed=marker)
+            # replaceable without touching real agents in the project.
+            if agent.init_source == DEMO_INIT_SOURCE or (
+                (agent.persona_json or {}).get("demo_seed") == DEMO_INIT_SOURCE
+            ):
+                db.delete(agent)
         db.flush()
 
     db.add_all(rows["agents"])

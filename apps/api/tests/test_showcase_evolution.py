@@ -18,13 +18,18 @@ def test_showcase_evolution_fills_every_round_and_run() -> None:
         assert len(rows["states"]) == 8, case.level
         assert len(rows["events"]) == 8, case.level
         assert len({str(agent.id) for agent in rows["agents"]}) == 3, case.level
+        assert all(agent.init_source == "template" for agent in rows["agents"]), case.level
+        assert all(
+            agent.persona_json["demo_seed"] == "showcase_evolution_demo"
+            for agent in rows["agents"]
+        ), case.level
 
         run_names = {item["run"].run_name for item in rows["runs"]}
         assert run_names == {"主推演 · 四轮协同响应", "备选路径 · 约束压力测试"}
 
         for item in rows["runs"]:
             run = item["run"]
-            assert run.status == "completed"
+            assert run.status == "success"
             assert run.current_round == run.max_rounds == 4
             assert len(item["states"]) == len(item["events"]) == 4
             assert run.summary_json["seeded_demo"] is True
@@ -54,6 +59,7 @@ def test_showcase_evolution_fills_every_round_and_run() -> None:
             for round_index, event in enumerate(item["events"], start=1):
                 assert event.round_no == round_index
                 assert event.run_id == run.id
+                assert event.event_type == "simulated"
                 assert len(event.related_entity_ids) == 4
                 assert all(isinstance(value, str) and value for value in event.related_entity_ids)
                 assert event.happened_at_label == f"T+{((round_index - 1) * 8):02d}h"
