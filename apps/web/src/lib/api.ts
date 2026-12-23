@@ -187,6 +187,7 @@ export interface SimulationRun {
 export interface SimulationDetailResponse {
   run: SimulationRun; states: { id: string; round_no: number; snapshot_json: Record<string, unknown> }[];
   events: TimelineEvent[];
+  round_summaries?: Array<Record<string, unknown>>;
 }
 
 export interface SimulationRoundGraphResponse {

@@ -27,6 +27,7 @@
 - 8–9 种图谱节点：`person` / `org` / `place` / `resource` / `order` / `constraint` / `event` / `offer` / `evidence`；
 - 可追溯的中文节点摘要、证据编号与关系说明；
 - 保证连通的网络结构，按级别递增节点与关系数量。
+- 两条四轮演化演示记录：主推演与备选路径各有 4 个世界状态、4 个事件、3 位 Agent 的逐轮行为与自然语言节点摘要。
 
 ## 前端入口
 
@@ -55,10 +56,30 @@ PYTHONPATH=. python scripts/seed_showcase_projects.py --only L08,L12
 
 ```bash
 cd apps/api
-python -m pytest -q tests/test_showcase_catalog.py
+python -m pytest -q tests/test_showcase_catalog.py tests/test_showcase_evolution.py
 ```
 
 覆盖：案例数量与领域多样性、节点/关系精确数量、唯一 ID/编码/去重键、全图连通性、节点类型覆盖、名称唯一性与 ORM 行类型。
+
+## 演化历史
+
+12 个案例在种入图谱之后，也会种入确定性的演化历史。每条历史由三部分组成：
+
+- 3 位角色 Agent（统筹协调、资源调度、风险复核），包含逐轮 state、认知日志、行动摘要与关系变化；
+- 2 条独立可回放的运行（`主推演 · 四轮协同响应`、`备选路径 · 约束压力测试`），每条运行有 4 轮；
+- 每轮 1 个事件、3 个新增图谱节点、7 条新增关系，以及写入 `summary_json.round_summaries` 的逐轮说明。
+
+在项目的「演化」页签会自动载入最新演示运行并默认选中第 4 轮，可以在「初始化图谱 / Round 1–4」之间切换；切回初始化图谱会加载该案例的基线图（例如 L12 为 520 个实体和 920 条关系）。
+在「历史」页签会自动选中最新运行并填充逐轮面板。回放会按 `Round 0 → 4` 依次切换图谱、事件、Agent 行为与新增节点/关系。
+
+HB-01 交付项目也种入同样结构的两条四轮记录，使用现有的 28 个决策图谱实体与 55 条关系作为基线，不覆盖原有比较、决策与报告记录：
+
+```bash
+cd apps/api
+PYTHONPATH=. python scripts/seed_hb01_evolution.py --project-id <HB-01 项目 UUID>
+```
+
+图谱 API 的逐轮返回会包含 `simulation_event` 节点（每轮 1 个），因此界面上每轮显示 `+3 节点 / +7 关系`；持久化的 snapshot 中固定保存 2 个新增节点和 2 条关系，其余由 `SimulationGraphService` 根据本轮事件与关系 delta 补全。
 
 ## 预览库兼容
 

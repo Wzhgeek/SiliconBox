@@ -24,6 +24,10 @@ from app.services.showcase_catalog import (
     SHOWCASE_CREATED_BY,
     build_showcase_case,
 )
+from app.services.showcase_evolution import (
+    build_showcase_evolution,
+    seed_evolution_rows,
+)
 
 
 def seed_showcase_projects(db: Session, levels: set[str] | None = None) -> list[tuple[str, str, int, int, str]]:
@@ -55,9 +59,14 @@ def seed_showcase_projects(db: Session, levels: set[str] | None = None) -> list[
         db.flush()
         db.add_all(rowset["relationships"])
         db.flush()
+        evolution_rows = build_showcase_evolution(case, rowset)
+        seed_evolution_rows(db, project, evolution_rows)
         counts = rowset["counts"]
         results.append((case.level, project.name, counts["nodes"], counts["edges"], "seeded"))
-        print(f"[seed] {case.level} {project.name}: {counts['nodes']} nodes / {counts['edges']} edges")
+        print(
+            f"[seed] {case.level} {project.name}: {counts['nodes']} nodes / {counts['edges']} edges"
+            f" / {len(evolution_rows['runs'])} evolution runs"
+        )
 
     db.commit()
     return results

@@ -32,6 +32,7 @@ export function EvolutionTab({
   steps, simMode, graphNodeLabelById, evoGraphRepaintKey, graphLayoutKey,
   onTapNode, onSelectRound, onGoCreateReport,
 }: EvolutionTabProps) {
+  const roundCount = evolutionEntries.filter((entry) => entry.kind === "round").length;
   if (!evolutionRunning && evolutionGraph == null && evolutionEntries.length === 0 && steps.simulate.status !== "loading") {
     return (
       <div className="rounded-xl border border-dashed border-border bg-muted/20 px-6 py-16 text-center text-sm text-muted-foreground">
@@ -91,7 +92,7 @@ export function EvolutionTab({
             <div className="text-sm font-semibold flex items-center gap-2">
               <Bot className="w-4 h-4 text-emerald-500" />过程面板
             </div>
-            <div className="text-xs text-muted-foreground font-mono">{evolutionEntries.length} 轮</div>
+            <div className="text-xs text-muted-foreground font-mono">{roundCount} 轮</div>
           </div>
 
           <div className="h-[clamp(460px,calc(100dvh-240px),860px)] overflow-y-auto pr-1">

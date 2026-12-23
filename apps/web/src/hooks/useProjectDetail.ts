@@ -602,9 +602,31 @@ export function useProjectDetail(pid: string) {
     const roundSet = new Set<number>();
     for (const s of detail.states) roundSet.add(s.round_no);
     for (const ev of detail.events) if (ev.round_no != null) roundSet.add(ev.round_no);
-    const rounds = Array.from(roundSet).sort((a, b) => a - b);
+    const summaryByRound = new Map<number, string>();
+    for (const summary of detail.round_summaries ?? []) {
+      const roundNo = Number(summary.round_no);
+      if (!Number.isFinite(roundNo)) continue;
+      if (roundNo > 0) roundSet.add(roundNo);
+      const narrative = typeof summary.narrative_summary === "string" ? summary.narrative_summary.trim() : "";
+      if (narrative) summaryByRound.set(roundNo, narrative);
+    }
+    const rounds = Array.from(roundSet).filter((roundNo) => roundNo > 0).sort((a, b) => a - b);
     let prev: GraphData | null = null;
     const out: EvolutionEntry[] = [];
+    const baseGraph = await api.getSimulationRoundGraph(pid, rid, 0).catch(() => null);
+    if (baseGraph) {
+      prev = baseGraph;
+      out.push({
+        kind: "initial",
+        title: "初始化图谱",
+        summary: `基线快照 · ${baseGraph.nodes.length} 个实体 / ${baseGraph.edges.length} 条关系`,
+        round_no: 0,
+        events: [],
+        agentBehaviors: [],
+        nodesAdded: baseGraph.nodes,
+        edgesAdded: baseGraph.edges,
+      });
+    }
     for (const rno of rounds) {
       if (!aliveRef.current) break;
       const rg = await api.getSimulationRoundGraph(pid, rid, rno);
@@ -618,7 +640,15 @@ export function useProjectDetail(pid: string) {
       const cognitionLogs = getObjectArrayField(snapshot, "agent_cognition_logs");
       const agentBehaviors = mapRoundAgentBehaviors(agents, agentStates, cognitionLogs);
       const roundEvents = detail.events.filter((ev) => ev.round_no === rno);
-      out.push({ kind: "round", round_no: rno, events: roundEvents, agentBehaviors, nodesAdded, edgesAdded });
+      out.push({
+        kind: "round",
+        round_no: rno,
+        summary: summaryByRound.get(rno),
+        events: roundEvents,
+        agentBehaviors,
+        nodesAdded,
+        edgesAdded,
+      });
       prev = rg;
     }
     return out;
@@ -696,15 +726,50 @@ export function useProjectDetail(pid: string) {
       const detail = await api.getSimulation(pid, rid);
       setSimulation(detail);
       setActiveTab("history");
-      const rounds = new Set<number>();
-      for (const s of detail.states) rounds.add(s.round_no);
-      for (const ev of detail.events) if (ev.round_no != null) rounds.add(ev.round_no);
-      const firstRound = Array.from(rounds).sort((a, b) => a - b)[0] ?? null;
+      setReplayLoading(true);
+      const entries = await buildReplayEntries(rid, detail);
+      setReplayEntries(entries);
+      const firstRound = entries.find((entry) => entry.kind === "round")?.round_no ?? null;
       setReplayRound(firstRound);
+      setSelectedRound(firstRound);
+      setReplayCurrentRound(firstRound);
+      setReplayLoading(false);
     } catch (e) {
+      setReplayLoading(false);
       upStep("simulate", { status: "error", message: formatApiError(e, "打开历史仿真失败") });
     }
-  }, [pid, upStep]);
+  }, [pid, upStep, buildReplayEntries]);
+
+  // When entering either evolution or history without a chosen run, select the
+  // newest run automatically so the views immediately show replayable data.
+  useEffect(() => {
+    if (activeTab !== "evolution" && activeTab !== "history") return;
+    if (simulationRuns.length === 0) return;
+    if (evolutionRunning || steps.simulate.status === "loading") return;
+    const firstId = String(simulationRuns[0].id);
+
+    if (activeTab === "evolution") {
+      if (evolutionGraph != null || evolutionEntries.length > 0) return;
+      const currentExists = runId != null && simulationRuns.some((run) => String(run.id) === String(runId));
+      if (!currentExists) setRunId(firstId);
+      return;
+    }
+
+    if (!simulation) {
+      const currentExists = runId != null && simulationRuns.some((run) => String(run.id) === String(runId));
+      void handleOpenHistoryRun(currentExists ? String(runId) : firstId);
+    }
+  }, [
+    activeTab,
+    simulationRuns,
+    evolutionRunning,
+    steps.simulate.status,
+    evolutionGraph,
+    evolutionEntries.length,
+    runId,
+    simulation,
+    handleOpenHistoryRun,
+  ]);
 
   const handleReplay = useCallback(async (rid: string) => {
     try {
@@ -780,7 +845,7 @@ export function useProjectDetail(pid: string) {
 
   const handleReplayPlay = useCallback(async () => {
     if (!simulation) return;
-    const sorted = Array.from(new Set(roundNos)).sort((a, b) => a - b);
+    const sorted = Array.from(new Set(replayEntries.map((entry) => entry.round_no))).sort((a, b) => a - b);
     if (sorted.length === 0) return;
     setReplayPlaying(true);
     try {
@@ -795,7 +860,7 @@ export function useProjectDetail(pid: string) {
     } finally {
       setReplayPlaying(false);
     }
-  }, [simulation, roundNos, replayRound, scrollReplayToRound]);
+  }, [simulation, replayEntries, replayRound, scrollReplayToRound]);
 
   const handleCreateReport = useCallback(async () => {
     try {
@@ -821,7 +886,7 @@ export function useProjectDetail(pid: string) {
     }
     try {
       if (roundNo <= 0) {
-        const baseGraph = await api.getSimulationGraph(pid, runId);
+        const baseGraph = await api.getSimulationRoundGraph(pid, runId, 0);
         setEvolutionGraph(baseGraph);
         return;
       }

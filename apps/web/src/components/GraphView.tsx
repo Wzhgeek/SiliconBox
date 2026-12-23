@@ -24,6 +24,7 @@ const COLOR_MAP: Record<string, string> = {
   order: "#d97706",
   offer: "#2563eb",
   constraint: "#be123c",
+  simulation_event: "#e11d48",
 };
 
 /** 统一字体栈：英文 Inter，中文回落到苹方 / 微软雅黑 / 系统字体 */
@@ -145,6 +146,7 @@ const TYPE_LABEL: Record<string, string> = {
   order: "订单",
   offer: "方案",
   constraint: "约束",
+  simulation_event: "演化事件",
 };
 
 /**
